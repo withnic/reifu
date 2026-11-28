@@ -21,6 +21,28 @@ import (
 	"github.com/withnic/reifu/internal/sysenv"
 )
 
+// watchRunSignals cancels the run on the first interrupt. Interrupts that
+// arrive while the run is still stopping are ignored so the on-finish command
+// still runs for canceled runs; once the command is running, an interrupt
+// stops it.
+func watchRunSignals(signals <-chan os.Signal, finishing *atomic.Bool, cancelRun, cancelFinish func(), done <-chan struct{}) {
+	canceled := false
+	for {
+		select {
+		case <-done:
+			return
+		case <-signals:
+			switch {
+			case finishing.Load():
+				cancelFinish()
+			case !canceled:
+				canceled = true
+				cancelRun()
+			}
+		}
+	}
+}
+
 type notifyFlag model.NotifyMode
 
 func (n *notifyFlag) IsBoolFlag() bool { return true }
@@ -154,22 +176,7 @@ func (c CLI) runPhases(args []string) (runErr error) {
 	}
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 	// Keep signal handling active while the finish command is running.
-	go func() {
-		signaled := false
-		for {
-			select {
-			case <-finishCtx.Done():
-				return
-			case <-signals:
-				if signaled || finishing.Load() {
-					cancelFinish()
-					continue
-				}
-				signaled = true
-				cancel()
-			}
-		}
-	}()
+	go watchRunSignals(signals, &finishing, cancel, cancelFinish, finishCtx.Done())
 	if *cancelOnStdinEOF && !opts.DryRun && c.Stdin != nil {
 		go func() {
 			var buf [256]byte
