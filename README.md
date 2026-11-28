@@ -120,7 +120,7 @@ reifu status ./my-app --json
 reifu run ./my-app --implementer codex --reviewer claude --stream-json --cancel-on-stdin-eof
 ```
 
-操作コマンドは単一 JSON 値を標準出力に返す。`link --check` はリンクに問題があると JSON を出して Exit 3 になる。`status` の `runner` で Git、フェーズ、エージェント、最新ランを確認できる。同期とセットアップの警告は `warnings` に入る。
+操作コマンドは単一 JSON 値を標準出力に返す。`link --check` はリンクに問題があると JSON を出して Exit 3 になる。`status` の `runner` で Git、フェーズ、未完了フェーズ（`pending_phases`）、エージェント、最新ランを確認できる。`pending_phases` と `run --skip-completed` は `.reifu.run.json` と `.reifu/runs/<run_id>/run.json` の全ラン履歴から、同一 `run_id` はチェックポイント優先・`started_at` の新しい順（同値は `run_id` 降順）で各フェーズを含む最も新しいランを見て完了／未完了を判断する（大文字小文字非区別、壊れた `run.json` は飛ばす）。同期とセットアップの警告は `warnings` に入る。
 
 `run --stream-json` は 1 行 1 イベントで、各行に `elapsed_ms` が入る。所要時間を報告するのは `heartbeat`、`step_completed`、`phase_completed`、`phase_failed` で、それ以外では `0` になる。終端は `run_plan` / `run_completed` / `run_failed` のいずれか 1 行で、早期エラーでは CLI が `run_failed` を補う。ブロックによる Exit 2 は `blocked`、それ以外のフォールバックは `failed`。`agy` のヘッドレス自動拒否で停止した場合は `phase_failed` / `run_failed` に `denied_commands` が含まれ、`reifu logs` および `.reifu/runs/<run-id>/<phase>_commands.json` でも確認できる。`implement_commit` / `review_commit` から再開したステップは `commit` / `step_completed` のみを発行する。端末通知のフォールバックは標準エラーに出力され、ストリーム時のランサマリ書き込み警告などは破棄される。
 

@@ -214,7 +214,7 @@ reifu/
 * **子プロセスツリーの終了**: タイムアウトや Ctrl+C では、直下の子だけでなくプロセスツリー全体を止める（`sysenv.KillTreeOnCancel`）。Windows では `claude` / `codex` / `gemini` が `.cmd` シム（`cmd.exe` → `node`）であることが多く、直下の子だけを止めると本体が作業ツリーの編集を続けてしまう。Windows は `taskkill /T /F`、Linux / macOS はプロセスグループ（`Setpgid`）への `SIGKILL` で止める。制限付きアカウント（サンドボックス用ユーザー等）では、自分が起動したプロセスでも `taskkill` がアクセス拒否になることがあるため、失敗時は Toolhelp スナップショットで子孫を辿って `TerminateProcess` し、最後に直下の子を止める。PID 再利用で無関係なプロセスを止めないよう、親より前に作成されたプロセスは子孫とみなさない。
 * **エージェントのパス解決**: `runner.agents` の先頭要素は、名前だけなら `PATH` から探す。相対パス（`./scripts/agent` 等）は、エージェントの作業ディレクトリと同じプロジェクトルートを基準に解決する。
 * **再開時の作業ツリー**: `--resume` でも未コミット変更の検査は省かない。失敗したステップが残した変更をそのままコミットしないよう、確認した上で `--allow-dirty` を付けて再開する。再開時の `no_review` / `no_commit` は `.reifu.run.json` に記録した値を使う。
-* **完了済みフェーズの引き継ぎ**: `--skip-completed` はランロックの取得後に `.reifu.run.json` を読み、新しく検出したフェーズに完了済みの記録を名前で対応付ける。未完了のフェーズは `pending` で開始する。引き継いだログは元のランのディレクトリを参照する。全完了ならエージェントや Git の実行前検査を省き、新しいランを保存する。dry-run は計画の作成までを行い、状態を書き込まない。
+* **完了済みフェーズの引き継ぎ**: `--skip-completed`（`carryCompleted`）と `status --json`（`InspectStatus` の `runner.pending_phases`）は共通の履歴解決処理を使い、`.reifu.run.json` と `.reifu/runs/<run_id>/run.json` を集約（同一 `run_id` はチェックポイント優先、`started_at` 降順・同値は `run_id` 降順）して、各フェーズを含む最も新しいランの状態で完了済みかを決める（大文字小文字非区別、全フェーズ確定時点で走査終了）。読めない・壊れた `run.json` は停止せずスキップする（`run` は stderr に 1 行ずつ警告、`status` は無警告）。`--skip-completed` はランロック取得後に未完了フェーズを `pending` で開始し、引き継いだログは元のランのディレクトリを参照する。全完了ならエージェントや Git の実行前検査を省き、新しいランを保存する。dry-run は計画の作成までを行い、状態を書き込まない。
 * **コミット済みチェックポイント**: コミット直前に `commit_base`（その時点の HEAD）を保存する。コミット後・状態保存前に中断された場合、再開時に HEAD の親とコミット件名が一致すればそのコミットを再利用し、二重コミットしない。
 * **通知** — ランナーは `--notify` と `runner.notify` から通知のタイミングを決め、`internal/sysenv` が本文をサニタイズして OS ごとの通知を送る。Windows は MessageBeep と OSC 9、macOS は端末ベルと `osascript`、Linux / WSL2 は端末ベルと `notify-send` を使う。端末向けの出力は標準エラーが端末の場合に限る。Windows の OSC 9 は、コンソールの VT 処理（`ENABLE_VIRTUAL_TERMINAL_PROCESSING`）を有効にできた場合だけ書き込み、書き込み後に元のモードへ戻す（旧コンソールにエスケープが生のまま表示されるのを防ぐ）。通知処理はベストエフォートで、外部コマンドは最大 3 秒で打ち切る。`--dry-run`、`CI`、`REIFU_NO_NOTIFY` は通知を抑止する。
 
@@ -270,6 +270,15 @@ reifu/
   2. 各プリセットに従来の個別コマンド許可リストを `permissions.strict_allow_commands` として保持し、`reifu new --strict` / `reifu init --strict` 指定時のみ `allow_commands` へ展開する（生成される `.reifu.jsonc` には `strict_allow_commands` を出力せず `version: 1` スキーマを維持）。
   3. `agy` 向け `deny_commands` コンパイル（`internal/compiler/agy.go`）では、Windows の大文字小文字非区別コマンド（`Remove-Item` / `rd` / `rmdir` / `del` / `erase`）にトークン単位の `(?i)` を付与し、`remove-item -recurse` や `RD /S` のような表記揺れも確実に拒否する（`git branch -D` は安全な `-d` と区別するため大文字小文字を維持）。
 * **既知の制約**: Windows の `agy` では `echo hi && git push` のように連結されたコマンドが単一行マッチへフォールバックする場合があり、先頭一致の `deny` ルールだけではすり抜けうる。不可逆なリモート反映を防ぐにはリモート未設定・認証分離・`--strict` の併用を推奨する。
+
+### ADR-006: 完了済みフェーズの判定を全ラン履歴へ拡大（2026-11-29）
+
+* **背景**: 005 実装時点では `run --skip-completed` と `status --json` の `runner.pending_phases` が最新チェックポイント（`.reifu.run.json`）のみを参照していたため、`--from` や `--phase` で一部フェーズだけを実行したあとに過去のランで完了済みのフェーズまで未完了扱いになり、コンパニオン（shikiban）の既定実行で過去フェーズが再実行される問題が起きた。
+* **決定**:
+  1. `internal/runner` に共通の履歴解決処理（`loadRunHistory` / `completedPhasesFromHistory`）を設け、`.reifu.run.json` と `.reifu/runs/<run_id>/run.json` の全記録を集約する。同一 `run_id` はチェックポイントを優先し、`started_at` 降順・同値は `run_id` 降順（`ListRuns` と同一順序）で並べ、各フェーズを含む最も新しいランの `status == completed` のみを完了済みと判定する（大文字小文字非区別、全フェーズ確定時点で走査終了）。
+  2. `carryCompleted`（`run --skip-completed`）と `InspectStatus`（`runner.pending_phases`）の双方をこの共通処理へ統一する。`runner.latest_run` の決め方は変えない。
+  3. 読めない・壊れた `run.json` で停止せずスキップし、呼び出し側で警告出力の有無を切り替えられるようにする（`run` は stderr に 1 行ずつ警告、`status` は無警告のベストエフォート）。初回保存前の `run.json` 未作成は警告なしで飛ばす。既存の `ListRuns` は厳格エラーのまま変更しない。
+* **採用理由**: 既存のフラグ・終了コード・JSON スキーマを保ちながら、`--from` / `--phase` と `--skip-completed` を混在させた運用でも正確な未完了フェーズ一覧と引き継ぎを実現できる。また判定ロジックを 1 箇所に集約することで `status` と `run` の挙動の不一致を防げる。
 
 # **5\. エージェントディレクトリ存在判定ポリシー**
 

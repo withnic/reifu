@@ -354,23 +354,12 @@ func (e *execution) prepare() error {
 	return nil
 }
 
-func completedPhases(run model.RunState) map[string]model.PhaseRunRecord {
-	completed := make(map[string]model.PhaseRunRecord)
-	for _, phase := range run.Phases {
-		if phase.Status == model.PhaseCompleted {
-			completed[strings.ToLower(phase.Name)] = phase
-		}
-	}
-	return completed
-}
-
 func (e *execution) carryCompleted() {
-	previous, err := loadState(e.Root, checkpoint)
-	if err != nil {
-		fmt.Fprintf(e.Diagnostics, "warning: could not read %s; starting all phases: %v\n", checkpoint, err)
-		return
+	names := make([]string, len(e.run.Phases))
+	for i, phase := range e.run.Phases {
+		names[i] = phase.Name
 	}
-	completed := completedPhases(previous)
+	completed := completedPhasesFromHistory(e.Root, names, e.Diagnostics)
 	for i := range e.run.Phases {
 		phase := &e.run.Phases[i]
 		if prior, ok := completed[strings.ToLower(phase.Name)]; ok {

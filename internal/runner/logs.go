@@ -104,6 +104,92 @@ func validPhaseArtifacts(runDir string, phase model.PhaseRunRecord) bool {
 		phase.ReviewReport == dir+"/"+name+"_review.md" &&
 		(phase.CommandsLog == "" || phase.CommandsLog == dir+"/"+name+"_commands.json")
 }
+func loadRunHistory(root string, warn io.Writer) []model.RunState {
+	var runs []model.RunState
+	seenIDs := make(map[string]bool)
+	var warned bool
+	warnf := func(format string, args ...any) {
+		warned = true
+		if warn != nil {
+			fmt.Fprintf(warn, format, args...)
+		}
+	}
+
+	cpRun, cpErr := loadState(root, checkpoint)
+	if cpErr == nil {
+		runs = append(runs, cpRun)
+		seenIDs[cpRun.RunID] = true
+	} else if !errors.Is(cpErr, os.ErrNotExist) {
+		warnf("warning: could not read %s: %v\n", checkpoint, cpErr)
+	}
+
+	if path, err := projectPath(root, runsDir); err != nil {
+		warnf("warning: could not read %s: %v\n", runsDir, err)
+	} else if entries, err := os.ReadDir(path); err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			warnf("warning: could not read %s: %v\n", runsDir, err)
+		}
+	} else {
+		for _, entry := range entries {
+			id := entry.Name()
+			if model.ValidateRunID(id) != nil || seenIDs[id] {
+				continue
+			}
+			rel := runsDir + "/" + id + "/run.json"
+			run, err := loadState(root, rel)
+			if errors.Is(err, os.ErrNotExist) {
+				continue // The runner may still be creating its initial snapshot.
+			}
+			if err != nil {
+				warnf("warning: could not read %s: %v\n", rel, err)
+				continue
+			}
+			runs = append(runs, run)
+			seenIDs[run.RunID] = true
+		}
+	}
+
+	if len(runs) == 0 && !warned && cpErr != nil {
+		warnf("warning: could not read %s; starting all phases: %v\n", checkpoint, cpErr)
+	}
+
+	slices.SortFunc(runs, func(a, b model.RunState) int {
+		if order := b.StartedAt.Compare(a.StartedAt); order != 0 {
+			return order
+		}
+		return strings.Compare(b.RunID, a.RunID)
+	})
+	return runs
+}
+
+func completedPhasesFromHistory(root string, phaseNames []string, warn io.Writer) map[string]model.PhaseRunRecord {
+	completed := make(map[string]model.PhaseRunRecord)
+	if len(phaseNames) == 0 {
+		return completed
+	}
+	runs := loadRunHistory(root, warn)
+	remaining := make(map[string]struct{}, len(phaseNames))
+	for _, name := range phaseNames {
+		remaining[strings.ToLower(name)] = struct{}{}
+	}
+	for _, run := range runs {
+		if len(remaining) == 0 {
+			break
+		}
+		for _, phase := range run.Phases {
+			key := strings.ToLower(phase.Name)
+			if _, ok := remaining[key]; !ok {
+				continue
+			}
+			delete(remaining, key)
+			if phase.Status == model.PhaseCompleted {
+				completed[key] = phase
+			}
+		}
+	}
+	return completed
+}
+
 func ListRuns(root string) ([]model.RunSummary, error) {
 	summaries := []model.RunSummary{}
 	path, err := projectPath(root, runsDir)

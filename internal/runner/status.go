@@ -66,13 +66,15 @@ func InspectStatus(ctx context.Context, root string, cfg model.ReifuConfig) mode
 		}
 		status.Agents = append(status.Agents, agent)
 	}
-	run, err := loadState(root, checkpoint)
-	completed := completedPhases(run)
-	for _, name := range status.Phases {
-		if _, ok := completed[strings.ToLower(name)]; err != nil || !ok {
-			status.PendingPhases = append(status.PendingPhases, name)
+	if len(status.Phases) > 0 {
+		completed := completedPhasesFromHistory(root, status.Phases, nil)
+		for _, name := range status.Phases {
+			if _, ok := completed[strings.ToLower(name)]; !ok {
+				status.PendingPhases = append(status.PendingPhases, name)
+			}
 		}
 	}
+	run, err := loadState(root, checkpoint)
 	if errors.Is(err, os.ErrNotExist) {
 		run, err = LoadRun(root, "")
 	}
