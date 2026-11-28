@@ -129,14 +129,20 @@ func MarkPhases(ctx context.Context, opts MarkOptions) (MarkResult, error) {
 		return result, err
 	}
 	apply := func() error {
-		ledger, existed, err := ledgerForWrite(opts.Root, nil)
+		ledger, existed, err := ledgerForWrite(opts.Root, opts.Diagnostics)
 		if err != nil {
 			return err
 		}
+		var decisions map[string]phaseDecision
+		if existed {
+			decisions = decidePhases(opts.Root, names, ledger, nil)
+		}
+		wantCompleted := opts.Status == model.LedgerCompleted
 		now := opts.Now()
 		for _, name := range names {
 			if existed {
-				if _, entry, ok := ledgerEntry(ledger, name); ok && entry.Status == opts.Status {
+				if _, entry, ok := ledgerEntry(ledger, name); ok && entry.Status == opts.Status &&
+					decisions[strings.ToLower(name)].completed == wantCompleted {
 					result.Report.Unchanged = append(result.Report.Unchanged, name)
 					continue
 				}
@@ -165,8 +171,10 @@ func MarkPhases(ctx context.Context, opts MarkOptions) (MarkResult, error) {
 		if err != nil {
 			return result, err
 		}
-		if _, err := os.Stat(dir); err != nil {
+		if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
 			return result, apply() // Nothing has run here yet, so no lock to check.
+		} else if err != nil {
+			return result, err
 		}
 	} else if err := fsx.EnsureDirWithinRoot(opts.Root, ".reifu"); err != nil {
 		return result, err
@@ -179,12 +187,25 @@ func MarkPhases(ctx context.Context, opts MarkOptions) (MarkResult, error) {
 }
 
 func commitLedger(ctx context.Context, root string, status model.LedgerStatus, names []string, diag io.Writer) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	if repo, err := IsGitRepo(ctx, root); err != nil || !repo {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
 		fmt.Fprintf(diag, "%q is not a Git worktree; wrote %s but did not commit\n", root, ledgerPath)
 		return "", nil
 	}
 	if _, err := git(ctx, root, "add", "--", ledgerPath); err != nil {
 		return "", err
+	}
+	dirty, err := hasDiff(ctx, root, "diff", "--cached", "--quiet", "--", ledgerPath)
+	if err != nil {
+		return "", err
+	}
+	if !dirty {
+		return "", nil
 	}
 	message := fmt.Sprintf("chore(phase): mark %s %s", status, strings.Join(names, ", "))
 	// A pathspec commits only the ledger, leaving other staged changes staged.
@@ -234,7 +255,7 @@ func similarNames(current []string, want string) []string {
 	for _, name := range current {
 		cand := strings.ToLower(name)
 		dist := editDistance(lower, cand)
-		if strings.Contains(cand, lower) || strings.Contains(lower, cand) || dist <= max(2, len([]rune(lower))/3) {
+		if (lower != "" && (strings.Contains(cand, lower) || strings.Contains(lower, cand))) || dist <= max(2, len([]rune(lower))/3) {
 			found = append(found, candidate{name, dist})
 		}
 	}

@@ -362,7 +362,7 @@ func (e *execution) prepare() error {
 		}
 	}
 	for _, phase := range e.run.Phases {
-		if e.SkipCompleted && phase.Status == model.PhaseCompleted {
+		if phase.Status == model.PhaseCompleted {
 			continue
 		}
 		for _, rel := range []string{phase.File, phase.ImplementLog, phase.ReviewReport, e.run.RunDir + "/" + phase.Name + "_commands.json"} {

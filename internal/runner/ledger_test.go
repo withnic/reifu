@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -211,6 +214,17 @@ func TestLedgerDecisions(t *testing.T) {
 			runs: []model.RunState{makeRunFixture("20261129T010000Z-0000000000000001", t0,
 				model.PhaseRunRecord{Name: "01_alpha", Status: model.PhaseReviewing})},
 			ledger: ledgerJSON(entry("01_alpha", model.LedgerCompleted, t0.Add(time.Minute), model.LedgerSourceRun, "20261129T010000Z-0000000000000001")),
+			want:   []check{{"01_alpha", false, model.DecidedByRun}},
+		},
+		{
+			name: "sub-second ledger timestamp compares at second precision",
+			runs: []model.RunState{
+				makeRunFixture("20261129T010000Z-0000000000000001", t0.Add(100*time.Millisecond),
+					model.PhaseRunRecord{Name: "01_alpha", Status: model.PhaseCompleted}),
+				makeRunFixture("20261129T010000Z-0000000000000002", t0.Add(700*time.Millisecond),
+					model.PhaseRunRecord{Name: "01_alpha", Status: model.PhaseFailed}),
+			},
+			ledger: `{"version":1,"phases":{"01_alpha":{"status":"completed","at":"2026-11-29T01:00:00.500Z","source":"run","run_id":"20261129T010000Z-0000000000000001"}}}`,
 			want:   []check{{"01_alpha", false, model.DecidedByRun}},
 		},
 		{
@@ -425,6 +439,36 @@ func TestRunWritesLedger(t *testing.T) {
 		}
 	})
 
+	t.Run("--resume succeeds after --skip-completed carried a ledger-only phase", func(t *testing.T) {
+		opts, progress := fixture(t, true)
+		writeLedgerFixture(t, opts.Root, `{"version":1,"phases":{"01_alpha":{"status":"completed","at":"2026-11-29T01:00:00Z","source":"manual"}}}`+"\n")
+		gitOK(t, opts.Root, "add", ledgerPath)
+		gitOK(t, opts.Root, "commit", "-m", "ledger")
+		t.Setenv("REIFU_HELPER_MODE", "fail-review")
+		skip := opts
+		skip.SkipCompleted = true
+		if _, err := Run(context.Background(), skip); err == nil {
+			t.Fatal("expected 02_beta review to fail")
+		}
+		t.Setenv("REIFU_HELPER_MODE", "")
+		resume := opts
+		resume.Resume, resume.AllowDirty = true, true
+		res, err := Run(context.Background(), resume)
+		if err != nil {
+			t.Fatalf("resume after ledger-only carry: %v\n%s", err, progress)
+		}
+		if res.State.Summary().Completed != 2 {
+			t.Fatalf("unexpected resumed state: %+v", res.State)
+		}
+		if _, err := os.Lstat(filepath.Join(opts.Root, "01_alpha-implement.txt")); !os.IsNotExist(err) {
+			t.Fatal("ledger-only phase was re-executed during resume")
+		}
+		ledger := readLedgerFixture(t, opts.Root)
+		if ledger.Phases["01_alpha"].Source != model.LedgerSourceManual || ledger.Phases["02_beta"].RunID != res.State.RunID {
+			t.Fatalf("unexpected ledger after resume: %+v", ledger)
+		}
+	})
+
 	t.Run("first write imports completed phases from run history", func(t *testing.T) {
 		opts, progress := fixture(t, true)
 		t0 := time.Date(2026, 11, 28, 18, 49, 27, 500, time.UTC)
@@ -496,6 +540,95 @@ func TestPhaseMarkAndListEdgeCases(t *testing.T) {
 		}
 		if len(report.Phases) != 0 || !slices.Equal(report.Orphans, []string{"01_old"}) {
 			t.Fatalf("unexpected report: %+v", report)
+		}
+	})
+
+	t.Run("mark refreshes ledger when a newer failed run overrode completed status", func(t *testing.T) {
+		root := t.TempDir()
+		writePhaseFiles(t, root, "01_alpha")
+		t0 := time.Date(2026, 11, 29, 1, 0, 0, 0, time.UTC)
+		writeLedgerFixture(t, root, `{"version":1,"phases":{"01_alpha":{"status":"completed","at":"2026-11-29T01:00:00Z","source":"run","run_id":"20261129T010000Z-0000000000000001"}}}`+"\n")
+		failed := makeRunFixture("20261129T020000Z-0000000000000002", t0.Add(time.Hour),
+			model.PhaseRunRecord{Name: "01_alpha", Status: model.PhaseFailed})
+		writeRunFixture(t, root, failed.RunDir+"/run.json", failed)
+
+		before, err := ListPhases(root)
+		if err != nil || before.Phases[0].Status != model.LedgerPending || before.Phases[0].DecidedBy != model.DecidedByRun {
+			t.Fatalf("expected pending before mark, got %+v (%v)", before, err)
+		}
+		res, err := MarkPhases(context.Background(), MarkOptions{
+			Root: root, Names: []string{"01_alpha"}, Status: model.LedgerCompleted, NoCommit: true,
+			Now: func() time.Time { return t0.Add(2 * time.Hour) },
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(res.Report.Changed, []string{"01_alpha"}) || len(res.Report.Unchanged) != 0 {
+			t.Fatalf("mark should update overridden ledger entry: %+v", res.Report)
+		}
+		after, err := ListPhases(root)
+		if err != nil || after.Phases[0].Status != model.LedgerCompleted || after.Phases[0].DecidedBy != model.DecidedByLedger {
+			t.Fatalf("expected completed after mark, got %+v (%v)", after, err)
+		}
+	})
+
+	t.Run("unborn git repo commits only the ledger and preserves other staged files", func(t *testing.T) {
+		root := t.TempDir()
+		t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+		t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(root, "absent-git-config"))
+		writePhaseFiles(t, root, "01_alpha")
+		gitOK(t, root, "init")
+		gitOK(t, root, "config", "user.name", "Runner Test")
+		gitOK(t, root, "config", "user.email", "runner@example.invalid")
+		put(t, root, "staged.txt", "staged\n")
+		gitOK(t, root, "add", "staged.txt")
+
+		res, err := MarkPhases(context.Background(), MarkOptions{
+			Root: root, Names: []string{"01_alpha"}, Status: model.LedgerCompleted,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Report.Commit == "" || !slices.Equal(ledgerCommitFiles(t, root, "HEAD"), []string{ledgerPath}) {
+			t.Fatalf("unexpected unborn commit: %+v, files=%v", res.Report, ledgerCommitFiles(t, root, "HEAD"))
+		}
+		if got := gitOK(t, root, "diff", "--cached", "--name-only"); got != "staged.txt" {
+			t.Fatalf("other staged file was disturbed: %q", got)
+		}
+	})
+
+	t.Run("external symlink at prompts/phases is rejected", func(t *testing.T) {
+		root := t.TempDir()
+		outside := t.TempDir()
+		put(t, outside, "01_outside.md", "outside\n")
+		put(t, outside, "completed.json", `{"version":1,"phases":{"01_outside":{"status":"completed","at":"2026-11-29T01:00:00Z","source":"manual"}}}`+"\n")
+		if err := os.MkdirAll(filepath.Join(root, "prompts"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(root, "prompts", "phases")
+		if err := os.Symlink(outside, link); err != nil {
+			if runtime.GOOS != "windows" || !errors.Is(err, syscall.Errno(1314)) {
+				t.Fatal(err)
+			}
+			cmd := exec.Command("cmd.exe", "/d", "/c", "mklink", "/J", link, outside)
+			if out, jErr := cmd.CombinedOutput(); jErr != nil {
+				t.Fatalf("create junction: %v (%s)", jErr, out)
+			}
+		}
+		if _, err := loadLedger(root); err == nil {
+			t.Fatal("loadLedger accepted external symlink")
+		}
+		if _, err := ListPhases(root); err == nil {
+			t.Fatal("ListPhases accepted external symlink")
+		}
+		if _, err := MarkPhases(context.Background(), MarkOptions{
+			Root: root, Names: []string{"01_outside"}, Status: model.LedgerCompleted, NoCommit: true,
+		}); err == nil {
+			t.Fatal("MarkPhases accepted external symlink")
+		}
+		status := InspectStatus(context.Background(), root, model.ReifuConfig{})
+		if len(status.Phases) != 0 || len(status.PendingPhases) != 0 {
+			t.Fatalf("status leaked phases through external symlink: %+v", status)
 		}
 	})
 }

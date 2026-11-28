@@ -554,7 +554,7 @@ type ReifuConfig struct {
 | `AgentStatus` | `name`, `available`, `is_custom`, `executable`（検出した場合の絶対パス） |
 | `RunSummary` | `run_id`, `started_at`, `updated_at`, `status`, `completed`, `total` |
 | `PhaseListReport` | `root`, `phases`（昇順の `PhaseListEntry` 必須配列）, `orphans`（台帳にあるが対応する `.md` がない名前の昇順必須配列）。`PhaseListEntry` は `name`, `status`（`completed` / `pending`）, `decided_by`（`ledger` / `run` / `none`）, `at`（任意）, `run_id`（任意） |
-| `PhaseMarkReport` | `root`, `changed`（更新されたフェーズ名の昇順必須配列）, `unchanged`（台帳で既に同じ `status` だった名前の昇順必須配列）, `commit`（作成した短い SHA または空文字）, `dry_run` |
+| `PhaseMarkReport` | `root`, `changed`（更新されたフェーズ名の昇順必須配列）, `unchanged`（台帳と現在の判定が既に同じ `status` だった名前の昇順必須配列。新しいランで台帳と逆の状態に上書きされている場合は時刻を更新して `changed` にする）, `commit`（作成した短い SHA または空文字）, `dry_run` |
 
 `status --json` は既存のレポートに `runner` を追加する。`runner.pending_phases` は必須配列で、現在の `runner.phases` のうち完了済みでない名前を昇順で返す。完了済み判定は Git 管理の台帳 `prompts/phases/completed.json` と全ラン履歴（`.reifu.run.json` および `.reifu/runs/<run_id>/run.json`、同一 `run_id` はチェックポイント優先、`started_at` 降順・同値は `run_id` 降順）を組み合わせて行う。各フェーズ（大文字小文字非区別）について、台帳の項目（時刻 `at`）と、そのフェーズを含む最も新しいラン（時刻 `started_at`）のうち新しい方で判定し、同値なら台帳を優先する（片方のみならそちら、どちらもなければ未完了）。台帳が勝てば `status == "completed"`、ランが勝てばそのランでの `status == "completed"` で完了済みとする。読めない・壊れた `run.json` や初回保存前の未作成ファイルは警告を出さずに飛ばし、破損した台帳は `status` では飛ばしてラン履歴のみで判定する。台帳も読めるラン記録もなければ `runner.phases` と同じになる。`runner.latest_run` は最新のランの要約（取得できなければ省略）。ランナーの状態は `has_issues` と `status --quiet` の終了判定から独立している。設定ファイルが未作成のディレクトリでも `status --json` は `runner` と `state_missing: true` を返す。
 

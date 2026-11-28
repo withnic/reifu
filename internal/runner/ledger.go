@@ -250,8 +250,8 @@ func ledgerIsNewer(entry model.PhaseLedgerEntry, hist historyPhase, starts map[s
 		// stopped after writing the ledger but before completing the phase.
 		return (entry.Status == model.LedgerCompleted) == (hist.phase.Status == model.PhaseCompleted)
 	}
-	// The ledger stores seconds, so compare the run start at the same precision.
-	switch entry.At.Compare(hist.startedAt.UTC().Truncate(time.Second)) {
+	// The ledger stores seconds, so compare both timestamps at second precision.
+	switch entry.At.UTC().Truncate(time.Second).Compare(hist.startedAt.UTC().Truncate(time.Second)) {
 	case 1:
 		return true
 	case -1:
