@@ -104,6 +104,7 @@ func validPhaseArtifacts(runDir string, phase model.PhaseRunRecord) bool {
 		phase.ReviewReport == dir+"/"+name+"_review.md" &&
 		(phase.CommandsLog == "" || phase.CommandsLog == dir+"/"+name+"_commands.json")
 }
+
 func loadRunHistory(root string, warn io.Writer) []model.RunState {
 	var runs []model.RunState
 	seenIDs := make(map[string]bool)

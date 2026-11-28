@@ -309,6 +309,134 @@ func TestCompletedPhasesFromHistory(t *testing.T) {
 			t.Fatalf("want all phases pending, got %v", status.PendingPhases)
 		}
 	})
+
+	t.Run("valid checkpoint shadows corrupt runs snapshot without warning", func(t *testing.T) {
+		root := t.TempDir()
+		const id = "20261129T020000Z-0000000000000002"
+		cpRun := makeRunFixture(id, t0,
+			model.PhaseRunRecord{Name: "01_first", Status: model.PhaseCompleted, ImplementCommit: "from-cp"},
+		)
+		writeRunFixture(t, root, checkpoint, cpRun)
+		badPath := filepath.Join(root, filepath.FromSlash(runsDir+"/"+id+"/run.json"))
+		if err := os.MkdirAll(filepath.Dir(badPath), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(badPath, []byte("{corrupt\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		writePhaseFiles(t, root, "01_first")
+
+		var warn bytes.Buffer
+		completed := completedPhasesFromHistory(root, []string{"01_first"}, &warn)
+		if warn.Len() != 0 {
+			t.Fatalf("shadowed corrupt snapshot should not warn: %q", warn.String())
+		}
+		if completed["01_first"].ImplementCommit != "from-cp" {
+			t.Fatalf("checkpoint should win: %+v", completed)
+		}
+	})
+
+	t.Run("resolves history without warning when checkpoint is absent", func(t *testing.T) {
+		root := t.TempDir()
+		run1 := makeRunFixture("20261129T010000Z-0000000000000001", t0,
+			model.PhaseRunRecord{Name: "01_first", Status: model.PhaseCompleted, ImplementCommit: "from-history"},
+		)
+		writeRunFixture(t, root, run1.RunDir+"/run.json", run1)
+		writePhaseFiles(t, root, "01_first", "02_second")
+
+		var warn bytes.Buffer
+		completed := completedPhasesFromHistory(root, []string{"01_first", "02_second"}, &warn)
+		if warn.Len() != 0 {
+			t.Fatalf("unexpected warning when history exists without checkpoint: %q", warn.String())
+		}
+		if completed["01_first"].ImplementCommit != "from-history" {
+			t.Fatalf("history run was not used: %+v", completed)
+		}
+		if _, ok := completed["02_second"]; ok {
+			t.Fatalf("02_second should be incomplete")
+		}
+	})
+
+	t.Run("skips run snapshot with mismatched run_id", func(t *testing.T) {
+		root := t.TempDir()
+		validRun := makeRunFixture("20261129T010000Z-0000000000000001", t0,
+			model.PhaseRunRecord{Name: "01_first", Status: model.PhaseCompleted, ImplementCommit: "valid"},
+		)
+		mismatched := makeRunFixture("20261129T020000Z-0000000000000002", t0.Add(time.Hour),
+			model.PhaseRunRecord{Name: "02_second", Status: model.PhaseCompleted, ImplementCommit: "mismatched"},
+		)
+		writeRunFixture(t, root, validRun.RunDir+"/run.json", validRun)
+		writeRunFixture(t, root, runsDir+"/20261129T030000Z-0000000000000003/run.json", mismatched)
+		writePhaseFiles(t, root, "01_first", "02_second")
+
+		var warn bytes.Buffer
+		completed := completedPhasesFromHistory(root, []string{"01_first", "02_second"}, &warn)
+		if completed["01_first"].ImplementCommit != "valid" {
+			t.Fatalf("valid run should still be used: %+v", completed)
+		}
+		if _, ok := completed["02_second"]; ok {
+			t.Fatalf("mismatched run_id snapshot must be rejected")
+		}
+		if !strings.Contains(warn.String(), "20261129T030000Z-0000000000000003/run.json") {
+			t.Fatalf("expected warning for mismatched snapshot, got %q", warn.String())
+		}
+	})
+
+	t.Run("rejects symlinked runs outside project root", func(t *testing.T) {
+		root := t.TempDir()
+		outside := t.TempDir()
+		const escapedID = "20261129T020000Z-0000000000000esc"
+		escapedRun := makeRunFixture(escapedID, t0.Add(time.Hour),
+			model.PhaseRunRecord{Name: "02_second", Status: model.PhaseCompleted, ImplementCommit: "escaped"},
+		)
+		writeRunFixture(t, outside, "run.json", escapedRun)
+
+		validRun := makeRunFixture("20261129T010000Z-0000000000000001", t0,
+			model.PhaseRunRecord{Name: "01_first", Status: model.PhaseCompleted, ImplementCommit: "inside"},
+		)
+		writeRunFixture(t, root, validRun.RunDir+"/run.json", validRun)
+		directoryLink(t, outside, filepath.Join(root, filepath.FromSlash(runsDir+"/"+escapedID)))
+		writePhaseFiles(t, root, "01_first", "02_second")
+
+		var warn bytes.Buffer
+		completed := completedPhasesFromHistory(root, []string{"01_first", "02_second"}, &warn)
+		if completed["01_first"].ImplementCommit != "inside" {
+			t.Fatalf("valid in-root run should still be used: %+v", completed)
+		}
+		if _, ok := completed["02_second"]; ok {
+			t.Fatalf("escaped symlinked run directory must be rejected")
+		}
+		if !strings.Contains(warn.String(), escapedID+"/run.json") {
+			t.Fatalf("expected warning for escaped run directory, got %q", warn.String())
+		}
+		status := InspectStatus(context.Background(), root, model.ReifuConfig{})
+		if !slices.Equal(status.PendingPhases, []string{"02_second"}) {
+			t.Fatalf("InspectStatus should ignore escaped run directory, got %v", status.PendingPhases)
+		}
+
+		// Also reject when .reifu/runs itself points outside root.
+		root2 := t.TempDir()
+		outsideRuns := t.TempDir()
+		writeRunFixture(t, outsideRuns, escapedID+"/run.json", escapedRun)
+		if err := os.MkdirAll(filepath.Join(root2, ".reifu"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		directoryLink(t, outsideRuns, filepath.Join(root2, filepath.FromSlash(runsDir)))
+		writePhaseFiles(t, root2, "02_second")
+
+		var warn2 bytes.Buffer
+		completed2 := completedPhasesFromHistory(root2, []string{"02_second"}, &warn2)
+		if len(completed2) != 0 {
+			t.Fatalf("escaped runs dir must be rejected: %+v", completed2)
+		}
+		if !strings.Contains(warn2.String(), runsDir) {
+			t.Fatalf("expected warning for escaped runs dir, got %q", warn2.String())
+		}
+		status2 := InspectStatus(context.Background(), root2, model.ReifuConfig{})
+		if !slices.Equal(status2.PendingPhases, []string{"02_second"}) {
+			t.Fatalf("InspectStatus should ignore escaped runs dir, got %v", status2.PendingPhases)
+		}
+	})
 }
 
 func TestValidateRunStateCarriedArtifacts(t *testing.T) {
