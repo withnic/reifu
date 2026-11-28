@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -57,6 +59,7 @@ func (c CLI) runPhases(args []string) (runErr error) {
 	f.DurationVar(&opts.Timeout, "timeout", runner.DefaultTimeout, "timeout per agent step (0 for unlimited)")
 	f.BoolVar(&opts.DryRun, "dry-run", false, "show the plan without running agents or writing files")
 	f.Var((*notifyFlag)(&opts.Notify), "notify", "notify on completion or stop (off, end, phase; bare flag means end)")
+	onFinish := f.String("on-finish", "", "execute a command after the run (defaults to REIFU_ON_FINISH; empty disables it)")
 	asJSON := f.Bool("json", false, "emit the plan or final run state as JSON")
 	streamJSON := f.Bool("stream-json", false, "emit realtime run events as NDJSON")
 	cancelOnStdinEOF := f.Bool("cancel-on-stdin-eof", false, "cancel the run when stdin closes")
@@ -68,6 +71,17 @@ func (c CLI) runPhases(args []string) (runErr error) {
 		return errors.New("--stream-json and --json are mutually exclusive")
 	}
 	var result runner.Result
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	finishCtx, cancelFinish := context.WithCancel(context.Background())
+	defer cancelFinish()
+	var finishing atomic.Bool
+	signals := make(chan os.Signal, 2)
+	defer signal.Stop(signals)
+	defer func() {
+		finishing.Store(true)
+		result.Finish(finishCtx, model.ExitCodeOf(runErr))
+	}()
 	if *streamJSON {
 		encoder := json.NewEncoder(c.Stdout)
 		encoder.SetEscapeHTML(false)
@@ -107,6 +121,20 @@ func (c CLI) runPhases(args []string) (runErr error) {
 			runErr = errors.Join(runErr, encodeErr)
 		}()
 	}
+	command := os.Getenv("REIFU_ON_FINISH")
+	f.Visit(func(opt *flag.Flag) {
+		if opt.Name == "on-finish" {
+			command = *onFinish
+		}
+	})
+	workDir, err := c.resolveDir("")
+	if err != nil {
+		return err
+	}
+	opts.OnFinish, err = runner.ResolveOnFinish(workDir, command)
+	if err != nil {
+		return err
+	}
 	if err := c.rejectHomeDir(root); err != nil {
 		return err
 	}
@@ -124,10 +152,24 @@ func (c CLI) runPhases(args []string) (runErr error) {
 			return fmt.Errorf("validate %s: %w", syncer.MasterPath, err)
 		}
 	}
-	sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	ctx, cancel := context.WithCancel(sigCtx)
-	defer cancel()
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	// Keep signal handling active while the finish command is running.
+	go func() {
+		signaled := false
+		for {
+			select {
+			case <-finishCtx.Done():
+				return
+			case <-signals:
+				if signaled || finishing.Load() {
+					cancelFinish()
+					continue
+				}
+				signaled = true
+				cancel()
+			}
+		}
+	}()
 	if *cancelOnStdinEOF && !opts.DryRun && c.Stdin != nil {
 		go func() {
 			var buf [256]byte

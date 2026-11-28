@@ -48,13 +48,16 @@ type Options struct {
 	Notify                                         model.NotifyMode
 	Notifier                                       func(sysenv.Notification)
 	EventSink                                      func(model.RunEvent)
+	OnFinish                                       sysenv.CommandFactory
+	OnFinishTimeout                                time.Duration
 }
 
 type Plan = model.RunPlan
 
 type Result struct {
-	Plan  *Plan           `json:"plan,omitempty"`
-	State *model.RunState `json:"state,omitempty"`
+	Plan   *Plan           `json:"plan,omitempty"`
+	State  *model.RunState `json:"state,omitempty"`
+	finish func(context.Context, model.ExitCode)
 }
 
 type execution struct {
@@ -67,6 +70,7 @@ type execution struct {
 	gitRepo                   bool
 	ledger                    *model.PhaseLedger
 	eventMu                   sync.Mutex
+	finishedAt                time.Time
 }
 
 func (e *execution) emit(ev model.RunEvent) {
@@ -177,7 +181,14 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 			return err
 		}
 		result.State = &e.run
-		return e.execute(ctx)
+		runErr := e.execute(ctx)
+		if opts.OnFinish != nil && !e.finishedAt.IsZero() {
+			var once sync.Once
+			result.finish = func(ctx context.Context, code model.ExitCode) {
+				once.Do(func() { e.finishCommand(ctx, runErr, code) })
+			}
+		}
+		return runErr
 	})
 	return result, err
 }
@@ -517,18 +528,15 @@ func (e *execution) execute(ctx context.Context) (runErr error) {
 	}
 	if e.EventSink != nil {
 		e.emit(model.RunEvent{Type: model.EventRunStarted, State: e.snapshot()})
-		defer func() {
-			event := model.RunEvent{Type: model.EventRunCompleted, Status: model.PhaseCompleted, State: e.snapshot()}
-			if runErr != nil {
-				event.Type, event.Status, event.Error = model.EventRunFailed, model.PhaseFailed, runErr.Error()
-				if e.run.Summary().Status == model.PhaseBlocked {
-					event.Status = model.PhaseBlocked
-				}
-				event.DeniedCommands = e.collectDeniedCommands()
-			}
-			e.emit(event)
-		}()
 	}
+	defer func() {
+		e.finishedAt = time.Now().UTC()
+		if e.EventSink != nil {
+			event := e.terminalEvent(runErr)
+			event.State = e.snapshot()
+			e.emit(event)
+		}
+	}()
 	if e.SkipCompleted && e.run.Summary().Status == model.PhaseCompleted {
 		e.summary()
 	}
@@ -550,6 +558,18 @@ func (e *execution) execute(ctx context.Context) (runErr error) {
 		}
 	}
 	return nil
+}
+
+func (e *execution) terminalEvent(runErr error) model.RunEvent {
+	event := model.RunEvent{Type: model.EventRunCompleted, Status: model.PhaseCompleted}
+	if runErr != nil {
+		event.Type, event.Status, event.Error = model.EventRunFailed, model.PhaseFailed, runErr.Error()
+		if e.run.Summary().Status == model.PhaseBlocked {
+			event.Status = model.PhaseBlocked
+		}
+		event.DeniedCommands = e.collectDeniedCommands()
+	}
+	return event
 }
 
 func (e *execution) notify(message string, success bool) {

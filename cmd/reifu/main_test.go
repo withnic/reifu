@@ -78,6 +78,16 @@ func TestPhaseAgentProcess(t *testing.T) {
 	if os.Getenv("REIFU_CLI_TEST_AGENT") != "1" {
 		return
 	}
+	if os.Getenv("REIFU_CLI_TEST_CHECK_FINISH_ENV") == "1" {
+		if _, exists := os.LookupEnv("REIFU_ON_FINISH"); exists {
+			t.Fatal("REIFU_ON_FINISH leaked to agent")
+		}
+	}
+	if os.Getenv("REIFU_CLI_TEST_BLOCK") == "1" {
+		if err := os.WriteFile("BLOCKED_REPORT.md", []byte("blocked by fake agent\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if os.Getenv("REIFU_CLI_TEST_AGY_DENIED") == "1" {
 		fmt.Fprintln(os.Stdout, `{"event":"init","conversation_id":"cli-1","init":{"cwd":"."}}`)
 		fmt.Fprintln(os.Stdout, `{"event":"step_update","step_update":{"step_index":1,"state":"ERROR","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"go test ./..."},"error":{"type":"TOOL_ERROR","message":"permission check failed for unsandboxed \"go test ./...\": user denied permission to run command:\ngo test ./..."}}}}`)

@@ -332,6 +332,51 @@ reifu run --implementer agy --reviewer gemini
 
 `reifu run --notify`（`--notify=end`）はランの完了・停止時に通知します。`reifu run --notify=phase` は途中のフェーズ完了時にも通知します。最終フェーズの完了はランの終了通知に含まれます。`--notify=off` で無効化できます。CLI で指定しなければ、再開時は保存値、新規ランまたは保存値のない再開では `.reifu.jsonc` の `runner.notify` を使います。未設定時や `--dry-run`、環境変数 `CI` または `REIFU_NO_NOTIFY` が非空の場合は通知しません。
 
+#### 終了コマンド
+
+`--on-finish <command>` または起動時の環境変数 `REIFU_ON_FINISH` で、ラン終了時に実行するコマンドを指定できます。CLI の指定が優先され、`--on-finish=""` で無効化できます。`--resume` でもその起動時の指定を使います。`--dry-run` は指定を検査します。スペースとタブで引数を分け、空白を含む引数は二重引用符で囲みます。引数内の二重引用符は `\"` で書きます。変数・ワイルドカード・パイプなどのシェル展開は行いません。実行ファイルの相対パスは起動ディレクトリから解決し、コマンドはプロジェクトルートで実行します。
+
+状態を保存し、`--stream-json` の終端イベントまたは `--json` の結果を書いたあとで 1 回起動します。コマンドは標準入力から `run_finished` JSON を受け取ります。コマンドの出力先は標準エラーです。待機上限は 60 秒で、失敗時は警告が出ます。reifu はランの終了コードを返します。[JSON と環境変数の詳細](docs/specs/008_run_on_finish.md#33-渡すもの)
+
+**PowerShell で Windows にトースト通知を出す**
+
+次をプロジェクトルートの `notify.ps1` として保存します。
+
+```powershell
+$run = [Console]::In.ReadToEnd() | ConvertFrom-Json
+[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType=WindowsRuntime] | Out-Null
+[Windows.UI.Notifications.ToastNotification, Windows.UI.Notifications, ContentType=WindowsRuntime] | Out-Null
+$template = [Windows.UI.Notifications.ToastTemplateType]::ToastText02
+$xml = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent($template)
+$text = $xml.GetElementsByTagName('text')
+$text.Item(0).InnerText = 'reifu run'
+$text.Item(1).InnerText = "$($run.status) ($($run.completed)/$($run.total))"
+$toast = [Windows.UI.Notifications.ToastNotification]::new($xml)
+[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Microsoft.Windows.PowerShell').Show($toast)
+```
+
+```powershell
+reifu run --on-finish 'powershell -NoProfile -File ./notify.ps1'
+```
+
+**Slack の Incoming Webhook に投稿する**
+
+次をプロジェクトルートの `slack-notify.ps1` として保存します。Webhook URL は起動環境の `SLACK_WEBHOOK_URL` に設定し、スクリプトやリポジトリには入れないでください。
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$run = [Console]::In.ReadToEnd() | ConvertFrom-Json
+if (!$env:SLACK_WEBHOOK_URL) { throw 'SLACK_WEBHOOK_URL is required' }
+$body = @{ text = "reifu: $($run.status) ($($run.completed)/$($run.total))" } | ConvertTo-Json -Compress
+Invoke-RestMethod -Method Post -Uri $env:SLACK_WEBHOOK_URL -ContentType 'application/json' -Body $body | Out-Null
+```
+
+```powershell
+reifu run --on-finish 'powershell -NoProfile -File ./slack-notify.ps1'
+```
+
+#### 停止と再開
+
 異常終了、タイムアウト、Ctrl+C、`BLOCKED_REPORT.md` 検出時は実行を停止します。状態とログを確認し、停止原因を解消して `reifu run --resume` で中断したステップから続けます。`BLOCKED_REPORT.md` がある場合は内容を確認し、解消後に取り除きます。再開時は保存済みのレビュー・コミット設定が使われます。
 
 機能追加で `prompts/phases/` にフェーズを足したら、`reifu run --skip-completed` で新しいランを開始します。完了済みかどうかの判定は、Git 管理されるフェーズ完了台帳 `prompts/phases/completed.json`（時刻 `at`）と、`.reifu.run.json`・`.reifu/runs/<run_id>/run.json` の全ラン履歴（同一 `run_id` はチェックポイント優先・`started_at` の新しい順、同値は `run_id` 降順で各フェーズを含む最も新しいラン）のうち**新しい方**で行います（同時刻は台帳優先、大文字小文字非区別）。

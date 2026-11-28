@@ -560,6 +560,14 @@ type ReifuConfig struct {
 
 `run --skip-completed` は新しいランを作り、上記と同じ台帳＋履歴の判定規則で完了済みフェーズを引き継ぐ。ラン履歴で完了済み記録がある場合は `status`、`implement_commit`、`review_commit`、`implement_log`、`review_report`、`commands_log`、`duration_ms` を引き継ぎ、台帳のみで完了済みと判定されたフェーズ（`git clone` 直後や手動 `mark` 等）は `status: "completed"` とし、コミットとログのパスは空のまま引き継ぐ。読めない・壊れた `run.json` は stderr に 1 行ずつ警告を出して飛ばし（初回保存前の未作成ファイルは警告なし）、台帳もなく読めるラン記録も 1 つもない場合は stderr に警告を出して全フェーズを対象とする。破損した台帳は Exit 1 でエラー終了する。未完了のフェーズがなければ新しい完了状態を保存して Exit 0 を返す。dry-run では計画に完了済みフェーズを含め、保存を行わない。`--phase`、`--from`、`--resume` との併用は Exit 1 になる。完了済みの記録の `implement_log` / `review_report` / `commands_log` は、検証時に元のランのディレクトリ（`.reifu/runs/<有効な run_id>/<大文字小文字だけ異なってよいフェーズ名>_*`）を指すか、台帳のみで引き継いだ場合はすべて空であることだけが許される。
 
+## 終了コマンドの標準入力と環境変数
+
+`run --on-finish` / `REIFU_ON_FINISH` の指定は起動時に解決する。ランの状態には保存せず、再開時もその起動時の指定を使う。
+
+標準入力は UTF-8 / LF の単一 JSON オブジェクトで、書き込み後に閉じる。`schema_version: 1`、`event: "run_finished"`、`run_id`、`root`（絶対パス）、`status`（`completed` / `failed` / `blocked`）、`exit_code`（reifu の終了コード）、`started_at`、`finished_at`（UTC RFC3339Nano）、`completed`、`total`、`phases` を含む。失敗時は終端イベントと同じ `error` を含む。中止とタイムアウトは `failed`。件数と `phases` には引き継いだフェーズも含む。各フェーズは `name` と `status`、値がある場合は `implement_commit` と `review_commit` を含む。ログ・レビュー・プロンプトの本文やログ・レビューのパスは含めない。
+
+コマンドは起動環境を受け継ぎ、`REIFU_RUN_ID`、`REIFU_ROOT`、`REIFU_RUN_STATUS`、`REIFU_EXIT_CODE`、`REIFU_COMPLETED`、`REIFU_TOTAL` を同じ値で受け取る。エージェントの起動環境からは `REIFU_ON_FINISH` を除く。
+
 ## `RunEvent` の NDJSON スキーマ
 
 `run --stream-json` は各行を UTF-8 / LF の JSON オブジェクトとして出力する。常に `schema_version: 1`、`type`、`timestamp`（UTC RFC3339Nano）、`elapsed_ms` を含む。`elapsed_ms` が意味を持つのは `heartbeat`、`step_completed`、`phase_completed`、`phase_failed` で、他のイベントでは `0` になる。以下の追加フィールドは空なら省略する。

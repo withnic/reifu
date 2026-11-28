@@ -107,6 +107,8 @@ reifu sync
 
 `reifu run --notify` は完了・停止時に通知します。`reifu run --notify=phase` では途中のフェーズ完了時にも通知します。プロジェクトの既定値は `.reifu.jsonc` の `runner.notify`（`off` / `end` / `phase`）で設定できます。未設定時は `off` です。
 
+`reifu run --on-finish '<command>'` はラン終了後に指定コマンドを 1 回実行します。CLI 指定がなければ `REIFU_ON_FINISH` を使い、`--on-finish=""` で無効にできます。コマンドはプロジェクトルートで起動し、結果の JSON を標準入力から受け取ります。PowerShell 通知と Slack 投稿の例は [HOWTO](HOWTO.md#終了コマンド) を参照してください。
+
 ---
 
 ## コンパニオンアプリ・スクリプト連携

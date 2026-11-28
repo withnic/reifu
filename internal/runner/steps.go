@@ -409,6 +409,7 @@ func (e *execution) agent(ctx context.Context, i int, p *model.PhaseRunRecord, s
 	}()
 	cmd := exec.CommandContext(ctx, executable, cmdArgs...)
 	cmd.Dir = e.Root
+	cmd.Env = agentEnvironment(cmd)
 	cmd.Stdin = stdin
 	var parser *agyOutputParser
 	if agyMode := detectAgyOutputMode(a); agyMode != agyOutputText {

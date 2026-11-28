@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/withnic/reifu/internal/model"
+	"github.com/withnic/reifu/internal/sysenv"
 )
 
 type AgentCommand = model.AgentCommand
@@ -158,13 +159,28 @@ func escapeWindowsArg(s string) string {
 // lookPath resolves bare names via PATH and relative paths against the
 // project root, which is also the agent's working directory.
 func lookPath(root string, a AgentCommand) (string, error) {
-	name := a.Argv[0]
-	if strings.ContainsAny(name, `/\`) && !filepath.IsAbs(name) {
-		name = filepath.Join(root, filepath.FromSlash(name))
-	}
-	path, err := exec.LookPath(name)
+	path, err := resolveExecutable(root, a.Argv[0])
 	if err != nil {
 		return "", fmt.Errorf("runner agent %q executable %q: %w", a.Name, a.Argv[0], err)
 	}
+	return path, nil
+}
+
+func resolveExecutable(dir, name string) (string, error) {
+	if strings.ContainsAny(name, `/\`) && !filepath.IsAbs(name) {
+		name = filepath.Join(dir, filepath.FromSlash(name))
+	}
+	path, err := exec.LookPath(name)
+	if err != nil {
+		return "", err
+	}
 	return filepath.Abs(path)
+}
+
+func agentEnvironment(cmd *exec.Cmd) []string {
+	env := cmd.Environ()
+	return slices.DeleteFunc(env, func(entry string) bool {
+		name, _, _ := strings.Cut(entry, "=")
+		return sysenv.EnvNameEqual(name, onFinishEnv)
+	})
 }
