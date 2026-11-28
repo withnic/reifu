@@ -29,6 +29,12 @@ func WithNamedFileLock(root, target string, run func() error) error {
 	return withNamedFileLock(root, target, lockTimeout, run)
 }
 
+// WithNamedFileLockTimeout is WithNamedFileLock with a caller-chosen timeout,
+// for commands that should fail quickly while another writer holds the lock.
+func WithNamedFileLockTimeout(root, target string, timeout time.Duration, run func() error) error {
+	return withNamedFileLock(root, target, timeout, run)
+}
+
 func withNamedFileLock(root, target string, timeout time.Duration, run func() error) error {
 	path, err := withinRoot(root, target)
 	if err != nil {

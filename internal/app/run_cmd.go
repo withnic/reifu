@@ -53,7 +53,7 @@ func (c CLI) runPhases(args []string) (runErr error) {
 	f.BoolVar(&opts.NoCommit, "no-commit", false, "skip automatic Git commits")
 	f.BoolVar(&opts.AllowDirty, "allow-dirty", false, "allow starting with uncommitted changes")
 	f.BoolVar(&opts.Resume, "resume", false, "resume the latest run from its checkpoint")
-	f.BoolVar(&opts.SkipCompleted, "skip-completed", false, "start a new run and carry over completed phases from run history")
+	f.BoolVar(&opts.SkipCompleted, "skip-completed", false, "start a new run and carry over completed phases from the phase ledger and run history")
 	f.DurationVar(&opts.Timeout, "timeout", runner.DefaultTimeout, "timeout per agent step (0 for unlimited)")
 	f.BoolVar(&opts.DryRun, "dry-run", false, "show the plan without running agents or writing files")
 	f.Var((*notifyFlag)(&opts.Notify), "notify", "notify on completion or stop (off, end, phase; bare flag means end)")

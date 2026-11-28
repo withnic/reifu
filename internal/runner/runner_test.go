@@ -165,6 +165,9 @@ func TestHelperAgentProcess(t *testing.T) {
 	if role == "review" && os.Getenv("REIFU_HELPER_MODE") == "fail-review" {
 		os.Exit(3)
 	}
+	if role == "review" && os.Getenv("REIFU_HELPER_MODE") == "review-noop" {
+		os.Exit(0) // The review finds nothing to fix.
+	}
 	put(t, ".", phase+"-"+role+".txt", role+" "+phase+"\n")
 	if os.Getenv("REIFU_HELPER_MODE") == "self-commit" {
 		gitOK(t, ".", "add", phase+"-"+role+".txt")

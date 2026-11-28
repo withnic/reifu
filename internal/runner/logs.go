@@ -89,6 +89,10 @@ func validateRunState(run model.RunState) error {
 
 func validPhaseArtifacts(runDir string, phase model.PhaseRunRecord) bool {
 	dir, name := runDir, phase.Name
+	if phase.Status == model.PhaseCompleted && phase.ImplementLog == "" && phase.ReviewReport == "" && phase.CommandsLog == "" {
+		// Carried from the phase ledger alone: there are no logs to refer to.
+		return true
+	}
 	if phase.Status == model.PhaseCompleted {
 		// Completed phases may refer to one earlier run, including after a case-only rename.
 		rel, ok := strings.CutPrefix(phase.ImplementLog, runsDir+"/")
@@ -105,7 +109,7 @@ func validPhaseArtifacts(runDir string, phase model.PhaseRunRecord) bool {
 		(phase.CommandsLog == "" || phase.CommandsLog == dir+"/"+name+"_commands.json")
 }
 
-func loadRunHistory(root string, warn io.Writer) []model.RunState {
+func loadRunHistory(root string, warn io.Writer, warnEmpty bool) []model.RunState {
 	var runs []model.RunState
 	seenIDs := make(map[string]bool)
 	var warned bool
@@ -150,7 +154,7 @@ func loadRunHistory(root string, warn io.Writer) []model.RunState {
 		}
 	}
 
-	if len(runs) == 0 && !warned && cpErr != nil {
+	if warnEmpty && len(runs) == 0 && !warned && cpErr != nil {
 		warnf("warning: could not read %s; starting all phases: %v\n", checkpoint, cpErr)
 	}
 
@@ -168,24 +172,10 @@ func completedPhasesFromHistory(root string, phaseNames []string, warn io.Writer
 	if len(phaseNames) == 0 {
 		return completed
 	}
-	runs := loadRunHistory(root, warn)
-	remaining := make(map[string]struct{}, len(phaseNames))
-	for _, name := range phaseNames {
-		remaining[strings.ToLower(name)] = struct{}{}
-	}
-	for _, run := range runs {
-		if len(remaining) == 0 {
-			break
-		}
-		for _, phase := range run.Phases {
-			key := strings.ToLower(phase.Name)
-			if _, ok := remaining[key]; !ok {
-				continue
-			}
-			delete(remaining, key)
-			if phase.Status == model.PhaseCompleted {
-				completed[key] = phase
-			}
+	latest, _ := latestPhaseRuns(loadRunHistory(root, warn, true), phaseNames)
+	for key, hist := range latest {
+		if hist.phase.Status == model.PhaseCompleted {
+			completed[key] = hist.phase
 		}
 	}
 	return completed
@@ -277,6 +267,9 @@ func ReadPhaseLog(root string, run model.RunState, phaseName string) ([]byte, er
 			return nil, err
 		}
 	}
+	if run.Phases[i].ImplementLog == "" {
+		return nil, fmt.Errorf("phase %q has no implementation log (completed via the phase ledger): %w", run.Phases[i].Name, os.ErrNotExist)
+	}
 	return readText(root, run.Phases[i].ImplementLog)
 }
 
@@ -316,10 +309,16 @@ func ReadReviews(root string, run model.RunState, phaseName string) ([]byte, err
 		if err != nil {
 			return nil, err
 		}
+		if run.Phases[i].ReviewReport == "" {
+			return nil, nil
+		}
 		return readText(root, run.Phases[i].ReviewReport)
 	}
 	var reports []byte
 	for _, phase := range run.Phases {
+		if phase.ReviewReport == "" {
+			continue
+		}
 		body, err := readText(root, phase.ReviewReport)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
@@ -385,6 +384,9 @@ func FollowLog(ctx context.Context, root string, run model.RunState, phaseName s
 		}
 		for _, phase := range current.Phases[first : last+1] {
 			path := phase.ImplementLog
+			if path == "" {
+				continue
+			}
 			data, err := readLogTail(root, path, offsets[path])
 			if err != nil {
 				return err

@@ -38,10 +38,11 @@ Commands:
   hook           Run cross-platform agent hooks (verify)
   run [dir]      Execute and review implementation phases
   logs [dir]     Show phase run history, logs, and reviews
+  phase          List phases or mark them completed/pending (list, mark, unmark)
   version        Show version and build commit hash (--json)
   help [cmd]     Show help for reifu or a specific command
 
-JSON output is also available for new, init, link, sync, and preset list.`
+JSON output is also available for new, init, link, sync, preset list, and phase.`
 
 func jsonEncoder(w io.Writer) *json.Encoder {
 	encoder := json.NewEncoder(w)
@@ -97,6 +98,8 @@ func (c CLI) run(args []string) error {
 		return c.runPhases(args[1:])
 	case "logs":
 		return c.logs(args[1:])
+	case "phase":
+		return c.phase(args[1:])
 	default:
 		return fmt.Errorf("unknown command %q\n%s", args[0], usage)
 	}
@@ -110,7 +113,7 @@ func (c CLI) help(args []string) error {
 	switch args[0] {
 	case "new", "init", "link", "sync", "status", "version", "run", "logs":
 		return c.run([]string{args[0], "--help"})
-	case "preset", "hook":
+	case "preset", "hook", "phase":
 		if len(args) >= 2 {
 			return c.run([]string{args[0], args[1], "--help"})
 		}

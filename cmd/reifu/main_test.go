@@ -444,8 +444,18 @@ func TestPhaseResumeCLI(t *testing.T) {
 	}
 	contains(t, resumed.Phases[1].ImplementDiff, "implement-02_second.txt")
 	contains(t, s.read(resumed.Phases[1].ReviewReport), "review-02_second.txt")
-	if got := s.git("rev-list", "--count", "HEAD"); got != "5" {
+	// The agents commit their own changes, but each phase still gets a review
+	// commit because it carries the phase ledger update (spec 007 §3.3):
+	// initial, feat 01 (first run), agent review 01, fix 01, agent implement 02,
+	// agent review 02, fix 02.
+	if got := s.git("rev-list", "--count", "HEAD"); got != "7" {
 		t.Fatalf("unexpected commit count: %s", got)
+	}
+	for _, name := range []string{"01_first", "02_second"} {
+		sha := s.git("log", "-1", "--format=%H", "--grep", "^fix(review): address review for "+name+"$")
+		if files := s.git("show", "--name-only", "--format=", sha); files != model.PhaseLedgerPath {
+			t.Fatalf("review commit for %s should contain only the ledger, got %q", name, files)
+		}
 	}
 }
 
@@ -604,11 +614,16 @@ func TestRunSkipCompletedCLI(t *testing.T) {
 		t.Fatalf("corrupt checkpoint with valid history did not carry phases: %s", out)
 	}
 
-	// With no readable run history at all, missing or corrupt checkpoint falls back to all phases.
+	// Without any run history the Git-tracked phase ledger still knows the
+	// completed phases (spec 007 §3.2, e.g. after a fresh clone).
 	if err := os.RemoveAll(filepath.Join(s.root, ".reifu", "runs")); err != nil {
 		t.Fatal(err)
 	}
 	s.remove(".reifu.run.json")
+	checkPendingPhases(t, s)
+
+	// With no readable run history and no ledger, missing or corrupt checkpoint falls back to all phases.
+	s.remove(model.PhaseLedgerPath)
 	checkPendingPhases(t, s, "01_FIRST", "02_second", "03_third", "04_fourth", "05_fifth")
 	s.write(".reifu.run.json", "{broken\n")
 	checkPendingPhases(t, s, "01_FIRST", "02_second", "03_third", "04_fourth", "05_fifth")
@@ -1720,5 +1735,296 @@ func TestAgyDeniedCommandsCLI(t *testing.T) {
 	parseCLIJSON(t, logsJSON, &state)
 	if len(state.Phases) != 1 || state.Phases[0].CommandsLog == "" || !slices.Equal(state.Phases[0].DeniedCommands, []string{"go test ./..."}) {
 		t.Fatalf("logs --json state = %+v", state)
+	}
+}
+
+func readLedgerCLI(t *testing.T, s cliTest) model.PhaseLedger {
+	t.Helper()
+	var ledger model.PhaseLedger
+	if err := json.Unmarshal([]byte(s.read(model.PhaseLedgerPath)), &ledger); err != nil {
+		t.Fatal(err)
+	}
+	return ledger
+}
+
+func TestPhaseLedgerCLI(t *testing.T) {
+	s := phaseCLI(t)
+	s.write("prompts/phases/03_third.md", "Implement 03_third\n")
+	s.git("add", "prompts")
+	s.git("commit", "-qm", "add third phase")
+
+	// Run 01_first so that one phase is decided by a run without a ledger.
+	out, _ := s.run(model.ExitOK, "run", "--phase", "01_first", "--json")
+	var run1 model.RunState
+	parseCLIJSON(t, out, &run1)
+	s.remove(model.PhaseLedgerPath) // As in a project whose runs predate the ledger.
+	s.git("add", "-A", "prompts")
+	s.git("commit", "-qm", "drop ledger")
+
+	out, _ = s.run(model.ExitOK, "phase", "list", "--json")
+	var list model.PhaseListReport
+	parseCLIJSON(t, out, &list)
+	if list.Root != s.root || len(list.Phases) != 3 || list.Orphans == nil || len(list.Orphans) != 0 {
+		t.Fatalf("unexpected list: %s", out)
+	}
+	if p := list.Phases[0]; p.Name != "01_first" || p.Status != model.LedgerCompleted || p.DecidedBy != model.DecidedByRun ||
+		p.RunID != run1.RunID || p.At == nil || !p.At.Equal(run1.StartedAt) {
+		t.Fatalf("unexpected run decision: %+v", p)
+	}
+	if p := list.Phases[1]; p.Name != "02_second" || p.Status != model.LedgerPending || p.DecidedBy != model.DecidedByNone || p.At != nil || p.RunID != "" {
+		t.Fatalf("unexpected none decision: %+v", p)
+	}
+	for _, key := range []string{`"name"`, `"status"`, `"decided_by"`, `"at"`, `"run_id"`, `"orphans"`, `"root"`} {
+		contains(t, out, key)
+	}
+
+	// Unknown names fail without writing, with a suggestion.
+	head := s.git("rev-parse", "HEAD")
+	out, stderr := s.run(model.ExitGeneral, "phase", "mark", "02_second", "02_secnd")
+	contains(t, stderr, `unknown phase "02_secnd"`)
+	contains(t, stderr, `"02_second"`)
+	if out != "" {
+		t.Fatalf("unexpected stdout: %q", out)
+	}
+	missing(t, filepath.Join(s.root, filepath.FromSlash(model.PhaseLedgerPath)))
+
+	// --dry-run writes nothing and shows the planned ledger.
+	out, _ = s.run(model.ExitOK, "phase", "mark", "02_SECOND", "--dry-run")
+	contains(t, out, "would mark completed: 02_second")
+	contains(t, out, `"source": "history"`)
+	missing(t, filepath.Join(s.root, filepath.FromSlash(model.PhaseLedgerPath)))
+	out, _ = s.run(model.ExitOK, "phase", "mark", "02_second", "--dry-run", "--json")
+	var report model.PhaseMarkReport
+	parseCLIJSON(t, out, &report)
+	if !report.DryRun || !slices.Equal(report.Changed, []string{"02_second"}) || report.Commit != "" {
+		t.Fatalf("unexpected dry run: %s", out)
+	}
+	missing(t, filepath.Join(s.root, filepath.FromSlash(model.PhaseLedgerPath)))
+
+	// mark commits only the ledger, leaving other staged and unstaged changes alone.
+	s.write("staged.txt", "staged\n")
+	s.git("add", "staged.txt")
+	s.write("unstaged.txt", "unstaged\n")
+	s.write("prompts/review.md", "Review this phase (edited)\n")
+	out, _ = s.run(model.ExitOK, "phase", "mark", "03_third", "02_SECOND", "02_second", "--dir", s.root, "--json")
+	report = model.PhaseMarkReport{}
+	parseCLIJSON(t, out, &report)
+	if report.DryRun || !slices.Equal(report.Changed, []string{"02_second", "03_third"}) || len(report.Unchanged) != 0 || report.Commit == "" {
+		t.Fatalf("unexpected mark: %s", out)
+	}
+	if got := s.git("log", "-1", "--format=%s"); got != "chore(phase): mark completed 02_second, 03_third" {
+		t.Fatalf("unexpected commit message %q", got)
+	}
+	if got := s.git("rev-parse", "--short", "HEAD"); got != report.Commit {
+		t.Fatalf("report commit %q, HEAD %q", report.Commit, got)
+	}
+	if got := s.git("rev-parse", "HEAD~1"); got != head {
+		t.Fatal("mark made more than one commit")
+	}
+	if files := s.git("show", "--name-only", "--format=", "HEAD"); files != model.PhaseLedgerPath {
+		t.Fatalf("mark committed %q", files)
+	}
+	if got := s.git("diff", "--cached", "--name-only"); got != "staged.txt" {
+		t.Fatalf("staged files changed: %q", got)
+	}
+	if got := s.git("diff", "--name-only"); got != "prompts/review.md" {
+		t.Fatalf("unstaged files changed: %q", got)
+	}
+	if got := s.git("ls-files", "--others", "--exclude-standard", "--", "unstaged.txt"); got != "unstaged.txt" {
+		t.Fatalf("untracked file missing: %q", got)
+	}
+	// The import from run history went into the same commit.
+	ledger := readLedgerCLI(t, s)
+	if e := ledger.Phases["01_first"]; e.Source != model.LedgerSourceHistory || e.RunID != run1.RunID || e.Status != model.LedgerCompleted {
+		t.Fatalf("missing history import: %+v", ledger)
+	}
+	for _, name := range []string{"02_second", "03_third"} {
+		if e := ledger.Phases[name]; e.Source != model.LedgerSourceManual || e.Status != model.LedgerCompleted || e.RunID != "" {
+			t.Fatalf("unexpected manual entry %s: %+v", name, e)
+		}
+	}
+	contains(t, s.git("show", "HEAD:"+model.PhaseLedgerPath), `"source": "history"`)
+	checkPendingPhases(t, s)
+
+	// All unchanged: no write and no commit.
+	before, head := s.read(model.PhaseLedgerPath), s.git("rev-parse", "HEAD")
+	out, _ = s.run(model.ExitOK, "phase", "mark", "01_first", "02_second", "--json")
+	report = model.PhaseMarkReport{}
+	parseCLIJSON(t, out, &report)
+	if len(report.Changed) != 0 || !slices.Equal(report.Unchanged, []string{"01_first", "02_second"}) || report.Commit != "" {
+		t.Fatalf("unexpected unchanged mark: %s", out)
+	}
+	if s.read(model.PhaseLedgerPath) != before || s.git("rev-parse", "HEAD") != head {
+		t.Fatal("unchanged mark wrote or committed")
+	}
+
+	// unmark fixes a mistaken mark, even over the older completed run.
+	out, _ = s.run(model.ExitOK, "phase", "unmark", "01_first", "03_third")
+	contains(t, out, "marked pending: 01_first, 03_third")
+	if got := s.git("log", "-1", "--format=%s"); got != "chore(phase): mark pending 01_first, 03_third" {
+		t.Fatalf("unexpected commit message %q", got)
+	}
+	checkPendingPhases(t, s, "01_first", "03_third")
+	out, _ = s.run(model.ExitOK, "phase", "list")
+	contains(t, out, "DECIDED BY")
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "01_first") && (!strings.Contains(line, "pending") || !strings.Contains(line, "ledger")) {
+			t.Fatalf("unexpected list line %q", line)
+		}
+	}
+
+	// --no-commit writes without committing.
+	head = s.git("rev-parse", "HEAD")
+	s.run(model.ExitOK, "phase", "mark", "03_third", "--no-commit")
+	if s.git("rev-parse", "HEAD") != head || readLedgerCLI(t, s).Phases["03_third"].Status != model.LedgerCompleted {
+		t.Fatal("--no-commit should write without committing")
+	}
+	contains(t, s.git("status", "--porcelain", "--", model.PhaseLedgerPath), "M")
+
+	// Orphans: ledger names without phase files.
+	s.remove("prompts/phases/03_third.md")
+	out, _ = s.run(model.ExitOK, "phase", "list", s.root, "--json")
+	list = model.PhaseListReport{}
+	parseCLIJSON(t, out, &list)
+	if len(list.Phases) != 2 || !slices.Equal(list.Orphans, []string{"03_third"}) {
+		t.Fatalf("unexpected orphans: %s", out)
+	}
+	out, _ = s.run(model.ExitOK, "phase", "list")
+	contains(t, out, "without a phase file: 03_third")
+	_, stderr = s.run(model.ExitGeneral, "phase", "mark", "03_third")
+	contains(t, stderr, `unknown phase "03_third"`)
+
+	// A corrupt ledger is an error for phase, but status skips it.
+	s.write(model.PhaseLedgerPath, "{broken\n")
+	_, stderr = s.run(model.ExitGeneral, "phase", "list")
+	contains(t, stderr, model.PhaseLedgerPath)
+	_, stderr = s.run(model.ExitGeneral, "phase", "unmark", "01_first")
+	contains(t, stderr, model.PhaseLedgerPath)
+	if s.read(model.PhaseLedgerPath) != "{broken\n" {
+		t.Fatal("corrupt ledger was overwritten")
+	}
+	_, stderr = s.run(model.ExitGeneral, "run", "--dry-run")
+	contains(t, stderr, model.PhaseLedgerPath)
+	checkPendingPhases(t, s, "02_second")
+	s.remove(model.PhaseLedgerPath)
+
+	// mark/unmark fail while a run holds the lock; list still works.
+	locked := make(chan struct{})
+	release := make(chan struct{})
+	done := make(chan error)
+	go func() {
+		done <- fsx.WithNamedFileLock(s.root, ".reifu/run.lock", func() error {
+			close(locked)
+			<-release
+			return nil
+		})
+	}()
+	<-locked
+	_, stderr = s.run(model.ExitGeneral, "phase", "mark", "01_first")
+	contains(t, stderr, "run is in progress")
+	s.run(model.ExitOK, "phase", "list")
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	missing(t, filepath.Join(s.root, filepath.FromSlash(model.PhaseLedgerPath)))
+
+	// Help, usage errors and the home directory guard.
+	out, _ = s.run(model.ExitOK, "help")
+	contains(t, out, "phase")
+	out, _ = s.run(model.ExitOK, "help", "phase")
+	contains(t, out, "unmark <name>...")
+	out, _ = s.run(model.ExitOK, "help", "phase", "mark")
+	contains(t, out, "Usage: reifu phase mark [options] <name>...")
+	contains(t, out, "-no-commit")
+	_, stderr = s.run(model.ExitGeneral, "phase", "mark")
+	contains(t, stderr, "at least one phase name")
+	s.run(model.ExitGeneral, "phase", "bogus")
+	s.homeDir = s.root
+	_, stderr = s.run(model.ExitGeneral, "phase", "list")
+	contains(t, stderr, "user home directory")
+	_, stderr = s.run(model.ExitGeneral, "phase", "mark", "01_first")
+	contains(t, stderr, "user home directory")
+}
+
+func TestPhaseLedgerOutsideGitCLI(t *testing.T) {
+	root := t.TempDir()
+	s := cliTest{t: t, root: root, workDir: root}
+	if err := os.MkdirAll(filepath.Join(root, "prompts", "phases"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	s.write("prompts/phases/01_first.md", "Implement 01_first\n")
+	out, stderr := s.run(model.ExitOK, "phase", "mark", "01_first", "--json")
+	contains(t, stderr, "did not commit")
+	var report model.PhaseMarkReport
+	parseCLIJSON(t, out, &report)
+	if report.Commit != "" || !slices.Equal(report.Changed, []string{"01_first"}) {
+		t.Fatalf("unexpected report: %s", out)
+	}
+	if e := readLedgerCLI(t, s).Phases["01_first"]; e.Status != model.LedgerCompleted || e.Source != model.LedgerSourceManual {
+		t.Fatalf("unexpected ledger entry %+v", e)
+	}
+	data := s.read(model.PhaseLedgerPath)
+	if strings.ContainsRune(data, '\r') || !strings.HasSuffix(data, "}\n") || !strings.Contains(data, "\n  \"phases\": {\n    \"01_first\": {\n      \"status\"") {
+		t.Fatalf("unexpected ledger format %q", data)
+	}
+}
+
+func TestRunSkipCompletedFromLedgerCLI(t *testing.T) {
+	s := phaseCLI(t)
+	// Fresh clone: no run history, but the committed ledger marks 01_first.
+	s.run(model.ExitOK, "phase", "mark", "01_first")
+	checkPendingPhases(t, s, "02_second")
+	out, stderr := s.run(model.ExitOK, "run", "--skip-completed", "--stream-json")
+	if strings.Contains(stderr, "starting all phases") {
+		t.Fatalf("unexpected fallback warning when ledger exists: %q", stderr)
+	}
+	events := parseRunEvents(t, out)
+	var started []string
+	for _, event := range events {
+		if event.Type == model.EventPhaseStarted {
+			started = append(started, event.Phase)
+		}
+	}
+	if !slices.Equal(started, []string{"02_second"}) {
+		t.Fatalf("executed %v, want [02_second]", started)
+	}
+	end := events[len(events)-1].State
+	if end == nil || end.Summary().Completed != 2 {
+		t.Fatalf("unexpected final state: %s", out)
+	}
+	carried := end.Phases[0]
+	if carried.Status != model.PhaseCompleted || carried.ImplementCommit != "" || carried.ImplementLog != "" || carried.ReviewReport != "" {
+		t.Fatalf("unexpected carried phase %+v", carried)
+	}
+	missing(t, filepath.Join(s.root, "implement-01_first.txt"))
+	out, _ = s.run(model.ExitOK, "logs")
+	contains(t, out, "completed (2/2 completed)")
+	out, _ = s.run(model.ExitOK, "logs", "--review")
+	contains(t, out, "mock review 02_second")
+	checkPendingPhases(t, s)
+
+	// Ensure the ledger timestamp is strictly older than the next run even on fast hosts.
+	ledger := readLedgerCLI(t, s)
+	e := ledger.Phases["01_first"]
+	e.At = time.Now().UTC().Add(-time.Minute).Truncate(time.Second)
+	ledger.Phases["01_first"] = e
+	raw, err := json.MarshalIndent(ledger, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.write(model.PhaseLedgerPath, string(raw)+"\n")
+	s.git("add", "--", model.PhaseLedgerPath)
+	s.git("commit", "-qm", "backdate ledger")
+
+	// A later --phase run that fails makes the ledger-completed phase pending again.
+	t.Setenv("REIFU_CLI_TEST_FAIL_REVIEW", "01_first")
+	s.run(model.ExitDrift, "run", "--phase", "01_first", "--json")
+	checkPendingPhases(t, s, "01_first")
+	out, _ = s.run(model.ExitOK, "phase", "list", "--json")
+	var list model.PhaseListReport
+	parseCLIJSON(t, out, &list)
+	if p := list.Phases[0]; p.Status != model.LedgerPending || p.DecidedBy != model.DecidedByRun {
+		t.Fatalf("unexpected decision after failed run: %+v", p)
 	}
 }

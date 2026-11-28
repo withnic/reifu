@@ -93,6 +93,12 @@ func (e *execution) runPhase(ctx context.Context, i int, p *model.PhaseRunRecord
 		}
 	}
 	if step == implementCommitStep {
+		if e.run.NoReview {
+			// The implementation commit is the phase's last commit.
+			if err := e.recordCompleted(p); err != nil {
+				return err
+			}
+		}
 		if !e.run.NoCommit {
 			sha, err := e.commit(ctx, p, "feat(phase): complete "+p.Name)
 			if err != nil {
@@ -136,6 +142,10 @@ func (e *execution) runPhase(ctx context.Context, i int, p *model.PhaseRunRecord
 			return err
 		}
 	}
+	// Include the ledger update in the review commit, the phase's last commit.
+	if err := e.recordCompleted(p); err != nil {
+		return err
+	}
 	if !e.run.NoCommit {
 		sha, err := e.commit(ctx, p, "fix(review): address review for "+p.Name)
 		if err != nil {
@@ -152,6 +162,29 @@ func (e *execution) runPhase(ctx context.Context, i int, p *model.PhaseRunRecord
 	}
 	e.banner(i, p, reviewStep, e.reviewer, "completed", p.ReviewCommit, p.ReviewReport, time.Since(reviewStarted))
 	e.stepCompleted(i, p, reviewStep, e.reviewer.Name, p.ReviewCommit, p.ReviewReport, time.Since(reviewStarted))
+	return nil
+}
+
+// recordCompleted writes the phase to the ledger as completed by this run.
+// A resumed step whose entry is already written leaves the ledger untouched.
+func (e *execution) recordCompleted(p *model.PhaseRunRecord) error {
+	ledger, existed, err := ledgerForWrite(e.Root, e.Diagnostics)
+	if err != nil {
+		return err
+	}
+	if existed {
+		if _, entry, ok := ledgerEntry(ledger, p.Name); ok && entry.Status == model.LedgerCompleted &&
+			entry.Source == model.LedgerSourceRun && entry.RunID == e.run.RunID {
+			return nil
+		}
+	}
+	setLedgerEntry(ledger, p.Name, model.PhaseLedgerEntry{
+		Status: model.LedgerCompleted, At: time.Now(), Source: model.LedgerSourceRun, RunID: e.run.RunID,
+	})
+	if err := writeLedger(e.Root, ledger); err != nil {
+		return err
+	}
+	e.ledger = ledger
 	return nil
 }
 

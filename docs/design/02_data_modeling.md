@@ -13,6 +13,8 @@
 * **行動規範ファイル群**:
   * `AGENTS.md`（正本）
   * `CLAUDE.md`、`GEMINI.md`（`AGENTS.md` へのハードリンク／シンボリックリンク／コピー）
+* **フェーズ完了台帳（Git 管理対象）**:
+  * `prompts/phases/completed.json`（完了・未完了の判定を環境横断で共有する軽量 JSON 台帳）
 
 `.reifu.state.json` の任意フィールド `managed_skills` は、同期先ディレクトリをキーに管理済みスキル名の配列を保持する。削除済みの正本に対応するリンクのクリーンアップに使用する。検査対象がある場合に限り、`status --json` は `skills` にリンク状態を出力する。親エージェントディレクトリ（例: `.claude/`）がなく `agents.create_missing: false` の宛先は、`sync` がスキップするため `status` でも検査対象外とする（`link --check` は `link` が作成するので検査する）。
 
@@ -366,6 +368,43 @@ type ReifuConfig struct {
 | `commands[].denied_by` | string (任意) | `"headless_auto_deny"`（許可不足による自動拒否）または `"deny_rule"`（`deny_commands` 等の明示拒否ルール一致） |
 | `commands[].error` | string (任意) | 拒否・エラー時の先頭行メッセージ |
 
+### フェーズ完了台帳（`prompts/phases/completed.json`）スキーマ
+
+`prompts/phases/completed.json` は完了したフェーズを Git リポジトリに保存するための軽量台帳である。ランの実行ログ（`.reifu.run.json`・`.reifu/runs/`）は Git 管理外のため、`git clone` 後や別 PC で開いた環境でも完了済みフェーズを判定できるようにする。フェーズ探索は `prompts/phases/*.md` のみを対象とするため、本ファイルはフェーズとしては扱われない。
+
+* **フォーマット**: UTF-8（BOM なし）・LF・2 スペースインデント・末尾改行。`phases` のキーはフェーズ名（拡張子なし）の昇順で書き出す。コミット SHA やログパスは含めない。
+
+```json
+{
+  "version": 1,
+  "phases": {
+    "01_runner_core": {
+      "status": "completed",
+      "at": "2026-11-29T10:00:00Z",
+      "source": "manual"
+    },
+    "09_completed_phases_from_history": {
+      "status": "completed",
+      "at": "2026-11-28T19:12:00Z",
+      "source": "run",
+      "run_id": "20261128T184927Z-b0d10cdc2607e79a"
+    }
+  }
+}
+```
+
+| フィールド | 型 | 説明 |
+| :---- | :---- | :---- |
+| `version` | int | 固定値 `1` |
+| `phases.<name>.status` | string | `"completed"` または `"pending"`（`unmark` で未完了に戻した状態） |
+| `phases.<name>.at` | string | 書いた時刻（UTC・RFC 3339・秒精度） |
+| `phases.<name>.source` | string | `"run"`（ラン完了時）/ `"manual"`（`reifu phase mark`・`unmark`）/ `"history"`（初回作成時のラン履歴取り込み） |
+| `phases.<name>.run_id` | string (任意) | `source` が `"run"` または `"history"` のときに記録する有効な `run_id`。`"manual"` では省略（指定不可） |
+
+* **読み込み時の検証**: `version != 1`、不正 JSON、`phases` がオブジェクトでない、`status` / `at` / `source` / `run_id` が不正、不正なフェーズ名、または大文字小文字を区別しない名前の重複がある場合は破損とみなす。`reifu status` は破損した台帳をスキップしてラン履歴のみで判定し、`reifu run` と `reifu phase` は破損状態のまま上書きしないよう終了コード `1` でエラー終了する。
+* **初回作成時の履歴取り込み**: 台帳ファイルが未存在の状態で初めて書き込むとき（`reifu run` のフェーズ完了または `reifu phase mark` / `unmark`）は、まずラン履歴（`.reifu.run.json` と `.reifu/runs/<run_id>/run.json`）から完了済みフェーズを `status: "completed"`・`source: "history"`・`at: <そのランの started_at>`・`run_id` 付きで取り込み、今回の変更と同じコミットに含める。
+* **ラン時の自動更新**: フェーズ完了時に `status: "completed"`・`source: "run"`・`run_id` をアトミック書き込みし、そのフェーズの最後のコミット（レビュー修正コミット、`--no-review` 時は実装コミット）に含める（`prompts/phases/completed.json` は `runtimePaths` に含めない）。`--no-commit` では書き込みのみ、`--dry-run` では書かない。`--skip-completed` で引き継いだフェーズや `--resume` で既に完了しているフェーズは書き直さない。
+
 # **5\. 状態遷移とドリフト検知・逆取り込み（`--import`）アルゴリズム**
 
 ## **5.1 初期状態（`.reifu.state.json` 未存在時 / `git clone` 直後）の扱い**
@@ -428,6 +467,9 @@ type ReifuConfig struct {
 | `reifu hook verify [dir]` | （なし） | `.reifu.jsonc` の `workflow.verify_steps` をシェル非経由で順次実行するクロスプラットフォーム検証フック。`stop_hook_active: true`、`BLOCKED_REPORT.md` 存在、`workflow.require_files` 未存在、未定義 npm スクリプト時は Exit `0` でスキップ。失敗時は `stderr` へ出力し Exit `2`（`stdout` 非汚染）。 |
 | `reifu run [dir]` | `--implementer <agent>` / `--reviewer <agent>` / `--phase <name>` / `--from <name>` / `--no-review` / `--no-commit` / `--allow-dirty` / `--resume` / `--skip-completed` / `--timeout <dur>` / `--notify[=mode]` / `--dry-run` / `--json` | `prompts/phases/*.md` を辞書順に「実装 → コミット → `prompts/review.md` レビュー → コミット」で自動実行。`claude` / `codex` / `gemini` / `agy`（`antigravity`）対応。進捗を `.reifu.run.json`、ログ・レビュー結果を `.reifu/runs/<run-id>/` へ保存。`--notify` で完了／停止時の通知音・OS 通知に対応。 |
 | `reifu logs [dir]` | `--list` / `--run <id>` / `--phase <name>` / `--review` / `-f` (`--follow`) / `--json` | `reifu run` の実行進捗サマリー・実装ログ・レビューレポートを安全に読み取り専用で閲覧（`-f` は都度クローズ方式でロック競合ゼロ）。 |
+| `reifu phase list [dir]` | `--json` | 現在のフェーズごとに台帳とラン履歴から完了／未完了と決め手（`ledger` / `run` / `none`）を表示。台帳のみに残る項目は `orphans` として出力。 |
+| `reifu phase mark <name>...` | `--dir <dir>` / `--no-commit` / `--dry-run` / `--json` | 指定フェーズを `prompts/phases/completed.json` に `completed`（`source: "manual"`）で記録し、既定では台帳ファイルのみを固定メッセージ `chore(phase): mark completed <name>[, ...]` でコミット。 |
+| `reifu phase unmark <name>...` | `--dir <dir>` / `--no-commit` / `--dry-run` / `--json` | 指定フェーズを `prompts/phases/completed.json` に `pending`（`source: "manual"`）で記録し、既定では台帳ファイルのみを固定メッセージ `chore(phase): mark pending <name>[, ...]` でコミット。 |
 
 ## **6.2 `reifu status --json` 出力スキーマ**
 
@@ -511,10 +553,12 @@ type ReifuConfig struct {
 | `RunnerStatus` | `blocked`, `git_repo`, `git_dirty`, `phases`（拡張子なしの昇順の名前配列）, `pending_phases`（現在の未完了フェーズの昇順の名前配列）, `agents`（名前昇順の `AgentStatus` 配列）, `latest_run`（取得できた場合の `RunSummary`） |
 | `AgentStatus` | `name`, `available`, `is_custom`, `executable`（検出した場合の絶対パス） |
 | `RunSummary` | `run_id`, `started_at`, `updated_at`, `status`, `completed`, `total` |
+| `PhaseListReport` | `root`, `phases`（昇順の `PhaseListEntry` 必須配列）, `orphans`（台帳にあるが対応する `.md` がない名前の昇順必須配列）。`PhaseListEntry` は `name`, `status`（`completed` / `pending`）, `decided_by`（`ledger` / `run` / `none`）, `at`（任意）, `run_id`（任意） |
+| `PhaseMarkReport` | `root`, `changed`（更新されたフェーズ名の昇順必須配列）, `unchanged`（台帳で既に同じ `status` だった名前の昇順必須配列）, `commit`（作成した短い SHA または空文字）, `dry_run` |
 
-`status --json` は既存のレポートに `runner` を追加する。`runner.pending_phases` は必須配列で、現在の `runner.phases` のうち完了済みでない名前を昇順で返す。完了済み判定は `.reifu.run.json`（最新チェックポイント）と `.reifu/runs/<run_id>/run.json` の全ラン記録から行う（同一 `run_id` はチェックポイントを優先し、`started_at` 降順・同値は `run_id` 降順）。各フェーズについて大文字小文字を区別せずに新しいランから順に探し、そのフェーズを含む最初のランで `status` が `completed` なら完了済み、それ以外（`pending` / `implementing` / `implemented` / `reviewing` / `failed` / `blocked`）なら未完了とし、含まないラン（`--from` / `--phase` 等）は飛ばし、どのランにも含まれないフェーズは未完了とする。全フェーズが決まった時点でそれより古いランは参照しない。読めない・壊れた `run.json` や初回保存前の未作成ファイルは警告を出さずに飛ばし、読める記録が 1 つもなければ `runner.phases` と同じになる。`runner.latest_run` は最新のランの要約（取得できなければ省略）。ランナーの状態は `has_issues` と `status --quiet` の終了判定から独立している。設定ファイルが未作成のディレクトリでも `status --json` は `runner` と `state_missing: true` を返す。
+`status --json` は既存のレポートに `runner` を追加する。`runner.pending_phases` は必須配列で、現在の `runner.phases` のうち完了済みでない名前を昇順で返す。完了済み判定は Git 管理の台帳 `prompts/phases/completed.json` と全ラン履歴（`.reifu.run.json` および `.reifu/runs/<run_id>/run.json`、同一 `run_id` はチェックポイント優先、`started_at` 降順・同値は `run_id` 降順）を組み合わせて行う。各フェーズ（大文字小文字非区別）について、台帳の項目（時刻 `at`）と、そのフェーズを含む最も新しいラン（時刻 `started_at`）のうち新しい方で判定し、同値なら台帳を優先する（片方のみならそちら、どちらもなければ未完了）。台帳が勝てば `status == "completed"`、ランが勝てばそのランでの `status == "completed"` で完了済みとする。読めない・壊れた `run.json` や初回保存前の未作成ファイルは警告を出さずに飛ばし、破損した台帳は `status` では飛ばしてラン履歴のみで判定する。台帳も読めるラン記録もなければ `runner.phases` と同じになる。`runner.latest_run` は最新のランの要約（取得できなければ省略）。ランナーの状態は `has_issues` と `status --quiet` の終了判定から独立している。設定ファイルが未作成のディレクトリでも `status --json` は `runner` と `state_missing: true` を返す。
 
-`run --skip-completed` は新しいランを作り、上記と同じ履歴走査規則で各フェーズを含む最も新しいランの完了済み記録から `status`、`implement_commit`、`review_commit`、`implement_log`、`review_report`、`commands_log`、`duration_ms` を引き継ぐ。読めない・壊れた `run.json` は stderr に 1 行ずつ警告を出して飛ばし（初回保存前の未作成ファイルは警告なしで飛ばす）、読める記録が 1 つもない場合は stderr に警告を出して全フェーズを対象とする。未完了のフェーズがなければ新しい完了状態を保存して Exit 0 を返す。dry-run では計画に完了済みフェーズを含め、保存を行わない。`--phase`、`--from`、`--resume` との併用は Exit 1 になる。完了済みの記録の `implement_log` / `review_report` / `commands_log` は、検証時に元のランのディレクトリ（`.reifu/runs/<有効な run_id>/<大文字小文字だけ異なってよいフェーズ名>_*`）を指すことだけが許される。
+`run --skip-completed` は新しいランを作り、上記と同じ台帳＋履歴の判定規則で完了済みフェーズを引き継ぐ。ラン履歴で完了済み記録がある場合は `status`、`implement_commit`、`review_commit`、`implement_log`、`review_report`、`commands_log`、`duration_ms` を引き継ぎ、台帳のみで完了済みと判定されたフェーズ（`git clone` 直後や手動 `mark` 等）は `status: "completed"` とし、コミットとログのパスは空のまま引き継ぐ。読めない・壊れた `run.json` は stderr に 1 行ずつ警告を出して飛ばし（初回保存前の未作成ファイルは警告なし）、台帳もなく読めるラン記録も 1 つもない場合は stderr に警告を出して全フェーズを対象とする。破損した台帳は Exit 1 でエラー終了する。未完了のフェーズがなければ新しい完了状態を保存して Exit 0 を返す。dry-run では計画に完了済みフェーズを含め、保存を行わない。`--phase`、`--from`、`--resume` との併用は Exit 1 になる。完了済みの記録の `implement_log` / `review_report` / `commands_log` は、検証時に元のランのディレクトリ（`.reifu/runs/<有効な run_id>/<大文字小文字だけ異なってよいフェーズ名>_*`）を指すか、台帳のみで引き継いだ場合はすべて空であることだけが許される。
 
 ## `RunEvent` の NDJSON スキーマ
 

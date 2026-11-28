@@ -65,6 +65,7 @@ type execution struct {
 	agySettingsRel            string
 	agySettingsData           []byte
 	gitRepo                   bool
+	ledger                    *model.PhaseLedger
 	eventMu                   sync.Mutex
 }
 
@@ -162,7 +163,7 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		return Result{}, err
 	}
 	var result Result
-	err = fsx.WithNamedFileLock(root, ".reifu/run.lock", func() error {
+	err = fsx.WithNamedFileLock(root, runLock, func() error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -211,8 +212,26 @@ func discover(root, dir string) ([]model.PhaseRunRecord, error) {
 	if err != nil {
 		return nil, err
 	}
+	phases, err := discoverOptional(root, dir, true)
+	if err != nil {
+		return nil, err
+	}
+	if len(phases) == 0 {
+		return nil, fmt.Errorf("no Markdown phases in %q", path)
+	}
+	return phases, nil
+}
+
+func discoverOptional(root, dir string, requireDir bool) ([]model.PhaseRunRecord, error) {
+	path, err := projectPath(root, phasesDir)
+	if err != nil {
+		return nil, err
+	}
 	entries, err := os.ReadDir(path) // ReadDir sorts by filename.
 	if err != nil {
+		if !requireDir && errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
 		return nil, err
 	}
 	var phases []model.PhaseRunRecord
@@ -235,9 +254,6 @@ func discover(root, dir string) ([]model.PhaseRunRecord, error) {
 		}
 		phases = append(phases, phase)
 	}
-	if len(phases) == 0 {
-		return nil, fmt.Errorf("no Markdown phases in %q", path)
-	}
 	return phases, nil
 }
 
@@ -250,6 +266,11 @@ func requireFile(root, rel string) error {
 }
 
 func (e *execution) prepare() error {
+	ledger, err := loadLedger(e.Root)
+	if err != nil {
+		return err
+	}
+	e.ledger = ledger
 	if e.Resume {
 		run, err := loadState(e.Root, checkpoint)
 		if err != nil {
@@ -300,7 +321,6 @@ func (e *execution) prepare() error {
 	if e.run.Implementer == "" {
 		return fmt.Errorf("missing implementer agent; specify --implementer or set runner.implementer in .reifu.jsonc")
 	}
-	var err error
 	e.implementer, err = ResolveAgent(e.Config, e.run.Implementer)
 	if err != nil {
 		return err
@@ -359,18 +379,27 @@ func (e *execution) carryCompleted() {
 	for i, phase := range e.run.Phases {
 		names[i] = phase.Name
 	}
-	completed := completedPhasesFromHistory(e.Root, names, e.Diagnostics)
+	decisions := decidePhases(e.Root, names, e.ledger, e.Diagnostics)
 	for i := range e.run.Phases {
 		phase := &e.run.Phases[i]
-		if prior, ok := completed[strings.ToLower(phase.Name)]; ok {
-			phase.Status = prior.Status
-			phase.ImplementCommit = prior.ImplementCommit
-			phase.ReviewCommit = prior.ReviewCommit
-			phase.ImplementLog = prior.ImplementLog
-			phase.ReviewReport = prior.ReviewReport
-			phase.CommandsLog = prior.CommandsLog
-			phase.DurationMS = prior.DurationMS
+		d := decisions[strings.ToLower(phase.Name)]
+		if !d.completed {
+			continue
 		}
+		if d.history == nil || d.history.phase.Status != model.PhaseCompleted {
+			// Completed only according to the ledger: no commits or logs to carry.
+			phase.Status = model.PhaseCompleted
+			phase.ImplementLog, phase.ReviewReport, phase.CommandsLog = "", "", ""
+			continue
+		}
+		prior := d.history.phase
+		phase.Status = prior.Status
+		phase.ImplementCommit = prior.ImplementCommit
+		phase.ReviewCommit = prior.ReviewCommit
+		phase.ImplementLog = prior.ImplementLog
+		phase.ReviewReport = prior.ReviewReport
+		phase.CommandsLog = prior.CommandsLog
+		phase.DurationMS = prior.DurationMS
 	}
 }
 
@@ -537,17 +566,20 @@ func (e *execution) summary() {
 	fmt.Fprintf(&body, "# Run %s\n\n| Phase | Status | Implementation | Review | Duration (ms) | Reports |\n| --- | --- | --- | --- | ---: | --- |\n", e.run.RunID)
 	var deniedLines []string
 	for _, p := range e.run.Phases {
-		review := ""
-		if !e.run.NoReview {
-			review = fmt.Sprintf(" [review](%s)", summaryLink(e.run.RunDir, p.ReviewReport))
+		reports := ""
+		if p.ImplementLog != "" {
+			reports = fmt.Sprintf("[log](%s)", summaryLink(e.run.RunDir, p.ImplementLog))
+		} else {
+			reports = "(phase ledger)"
 		}
-		commands := ""
+		if !e.run.NoReview && p.ReviewReport != "" {
+			reports += fmt.Sprintf(" [review](%s)", summaryLink(e.run.RunDir, p.ReviewReport))
+		}
 		if p.CommandsLog != "" {
-			commands = fmt.Sprintf(" [commands](%s)", summaryLink(e.run.RunDir, p.CommandsLog))
+			reports += fmt.Sprintf(" [commands](%s)", summaryLink(e.run.RunDir, p.CommandsLog))
 		}
-		fmt.Fprintf(&body, "| %s | %s | %s | %s | %d | [log](%s)%s%s |\n",
-			strings.ReplaceAll(p.Name, "|", "\\|"), p.Status, p.ImplementCommit, p.ReviewCommit, p.DurationMS,
-			summaryLink(e.run.RunDir, p.ImplementLog), review, commands)
+		fmt.Fprintf(&body, "| %s | %s | %s | %s | %d | %s |\n",
+			strings.ReplaceAll(p.Name, "|", "\\|"), p.Status, p.ImplementCommit, p.ReviewCommit, p.DurationMS, reports)
 		if len(p.DeniedCommands) > 0 {
 			quoted := make([]string, len(p.DeniedCommands))
 			for i, cmd := range p.DeniedCommands {

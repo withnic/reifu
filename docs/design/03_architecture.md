@@ -10,7 +10,7 @@
 
 ```text
 cmd/reifu/main.go               # CLIエントリーポイント・フラグ解析・終了コード制御
-  └── internal/app/             # サブコマンド別ユースケース（new / init / link / sync / status / preset / hook / run / logs / version）
+  └── internal/app/             # サブコマンド別ユースケース（new / init / link / sync / status / preset / hook / run / logs / phase / version）
         ├── internal/model/     # ドメインモデル・定数・バリデーション・構造化エラー型（依存なし）
         ├── internal/jsonc/     # ゼロ依存 JSONC ストリッパー・パーサー・コメント保持編集
         ├── internal/compiler/  # .reifu.jsonc <-> Claude JSON / Codex TOML / Gemini JSON 変換・3wayマージ
@@ -62,6 +62,7 @@ reifu/
 │   │   ├── hook_cmd.go
 │   │   ├── run_cmd.go
 │   │   ├── logs_cmd.go
+│   │   ├── phase_cmd.go
 │   │   └── version_cmd.go
 │   ├── runner/
 │   │   ├── runner.go                   # フェーズ実行→レビュー→コミット自動ループ・中断再開・レポート生成
@@ -70,11 +71,15 @@ reifu/
 │   │   ├── agy_output.go               # agy stream-json / json 解析・失敗判定・コマンド履歴抽出
 │   │   ├── git.go                      # ローカル git status / add(除外pathspec付き) / commit / diff --stat
 │   │   ├── logs.go                     # `reifu logs` 用読み取り専用ログ・レビュー・追従リーダー
+│   │   ├── ledger.go                   # `prompts/phases/completed.json` 台帳の読み書き・検証・完了判定
+│   │   ├── phase.go                    # `reifu phase`（list / mark / unmark）実装・台帳単独コミット
+│   │   ├── ledger_test.go
 │   │   └── runner_test.go
 │   ├── model/
 │   │   ├── config.go
 │   │   ├── state.go
 │   │   ├── run_state.go                # RunnerConfig / RunState / PhaseRunRecord / ValidateRunID
+│   │   ├── phase_ledger.go             # PhaseLedger / PhaseListReport / PhaseMarkReport
 │   │   ├── errors.go
 │   │   └── model_test.go
 │   ├── jsonc/
@@ -210,11 +215,11 @@ reifu/
 
 ## **4.6 `reifu run` の子プロセス・ロック・再開の制約**
 
-* **ロック**: `reifu run` は `.reifu/run.lock`（`fsx.WithNamedFileLock`）を使い、`.reifu.lock` とは独立させる。子エージェント内の `reifu sync` / `reifu hook verify` は `.reifu.lock` を取るので競合しない。ラン実行中のロックは OS ロックで生存判定されるため、5 秒を過ぎても他プロセスに回収されない。
+* **ロック**: `reifu run` は `.reifu/run.lock`（`fsx.WithNamedFileLock`）を使い、`.reifu.lock` とは独立させる。子エージェント内の `reifu sync` / `reifu hook verify` は `.reifu.lock` を取るので競合しない。ラン実行中のロックは OS ロックで生存判定されるため、5 秒を過ぎても他プロセスに回収されない。`reifu phase mark` / `unmark` も同じ `.reifu/run.lock`（短いタイムアウト）を取得してラン実行中の競合を拒否し、読み取り専用の `reifu phase list` はロックを取らずに動作する。
 * **子プロセスツリーの終了**: タイムアウトや Ctrl+C では、直下の子だけでなくプロセスツリー全体を止める（`sysenv.KillTreeOnCancel`）。Windows では `claude` / `codex` / `gemini` が `.cmd` シム（`cmd.exe` → `node`）であることが多く、直下の子だけを止めると本体が作業ツリーの編集を続けてしまう。Windows は `taskkill /T /F`、Linux / macOS はプロセスグループ（`Setpgid`）への `SIGKILL` で止める。制限付きアカウント（サンドボックス用ユーザー等）では、自分が起動したプロセスでも `taskkill` がアクセス拒否になることがあるため、失敗時は Toolhelp スナップショットで子孫を辿って `TerminateProcess` し、最後に直下の子を止める。PID 再利用で無関係なプロセスを止めないよう、親より前に作成されたプロセスは子孫とみなさない。
 * **エージェントのパス解決**: `runner.agents` の先頭要素は、名前だけなら `PATH` から探す。相対パス（`./scripts/agent` 等）は、エージェントの作業ディレクトリと同じプロジェクトルートを基準に解決する。
 * **再開時の作業ツリー**: `--resume` でも未コミット変更の検査は省かない。失敗したステップが残した変更をそのままコミットしないよう、確認した上で `--allow-dirty` を付けて再開する。再開時の `no_review` / `no_commit` は `.reifu.run.json` に記録した値を使う。
-* **完了済みフェーズの引き継ぎ**: `--skip-completed`（`carryCompleted`）と `status --json`（`InspectStatus` の `runner.pending_phases`）は共通の履歴解決処理を使い、`.reifu.run.json` と `.reifu/runs/<run_id>/run.json` を集約（同一 `run_id` はチェックポイント優先、`started_at` 降順・同値は `run_id` 降順）して、各フェーズを含む最も新しいランの状態で完了済みかを決める（大文字小文字非区別、全フェーズ確定時点で走査終了）。読めない・壊れた `run.json` は停止せずスキップする（`run` は stderr に 1 行ずつ警告、`status` は無警告）。`--skip-completed` はランロック取得後に未完了フェーズを `pending` で開始し、引き継いだログは元のランのディレクトリを参照する。全完了ならエージェントや Git の実行前検査を省き、新しいランを保存する。dry-run は計画の作成までを行い、状態を書き込まない。
+* **完了済みフェーズの引き継ぎと台帳更新**: `--skip-completed`（`carryCompleted`）、`status --json`（`InspectStatus` の `runner.pending_phases`）、および `reifu phase list`（`ListPhases`）は共通の判定処理（`decidePhases`）を使い、Git 管理の台帳 `prompts/phases/completed.json`（時刻 `at`）と全ラン履歴（`.reifu.run.json` および `.reifu/runs/<run_id>/run.json`、同一 `run_id` はチェックポイント優先、`started_at` 降順・同値は `run_id` 降順）のうち新しい方で各フェーズの完了状態を決定する（大文字小文字非区別、同値は台帳優先）。破損した `run.json` は停止せずスキップする（`run` は stderr に 1 行ずつ警告、`status` は無警告）。破損した台帳は `status` では飛ばし、`run` と `phase` は上書き防止のため Exit 1 とする。`--skip-completed` はラン履歴から完了記録を引き継ぎ、台帳のみで完了済みとなったフェーズは `status: "completed"` でコミット・ログパス空のまま引き継ぐ。フェーズ完了時は `prompts/phases/completed.json` をアトミック更新し（台帳未存在時は先にラン履歴から `source: "history"` を取り込む）、そのフェーズの最後のコミット（レビュー修正コミット、`--no-review` 時は実装コミット）に含める。`reifu phase mark` / `unmark` は `git commit -- prompts/phases/completed.json` で台帳ファイルのみを単独コミットし、作業ツリー内の他変更には触れない。
 * **コミット済みチェックポイント**: コミット直前に `commit_base`（その時点の HEAD）を保存する。コミット後・状態保存前に中断された場合、再開時に HEAD の親とコミット件名が一致すればそのコミットを再利用し、二重コミットしない。
 * **通知** — ランナーは `--notify` と `runner.notify` から通知のタイミングを決め、`internal/sysenv` が本文をサニタイズして OS ごとの通知を送る。Windows は MessageBeep と OSC 9、macOS は端末ベルと `osascript`、Linux / WSL2 は端末ベルと `notify-send` を使う。端末向けの出力は標準エラーが端末の場合に限る。Windows の OSC 9 は、コンソールの VT 処理（`ENABLE_VIRTUAL_TERMINAL_PROCESSING`）を有効にできた場合だけ書き込み、書き込み後に元のモードへ戻す（旧コンソールにエスケープが生のまま表示されるのを防ぐ）。通知処理はベストエフォートで、外部コマンドは最大 3 秒で打ち切る。`--dry-run`、`CI`、`REIFU_NO_NOTIFY` は通知を抑止する。
 
@@ -280,6 +285,19 @@ reifu/
   3. 読めない・壊れた `run.json` で停止せずスキップし、呼び出し側で警告出力の有無を切り替えられるようにする（`run` は stderr に 1 行ずつ警告、`status` は無警告のベストエフォート）。初回保存前の `run.json` 未作成は警告なしで飛ばす。既存の `ListRuns` は厳格エラーのまま変更しない。
 * **採用理由**: 既存のフラグ・終了コード・JSON スキーマを保ちながら、`--from` / `--phase` と `--skip-completed` を混在させた運用でも正確な未完了フェーズ一覧と引き継ぎを実現できる。また判定ロジックを 1 箇所に集約することで `status` と `run` の挙動の不一致を防げる。
 
+### ADR-007: フェーズ完了台帳（`prompts/phases/completed.json`）の設計とコミット方針（2026-11-29）
+
+* **背景**: 006 で全ラン履歴（`.reifu.run.json`・`.reifu/runs/<run_id>/run.json`）から完了済みフェーズを判定できるようにしたが、ランの記録はログが大きいため Git 管理外としている。その結果、`git clone` し直した環境や別 PC ではランの記録が空になり全フェーズが未完了扱いになるほか、ランナー導入前や手動実装したフェーズを完了扱いにする手段・誤操作を取り消す手段もなかった。
+* **決定**:
+  1. **台帳を Git に入れる**: `prompts/phases/completed.json` に各フェーズの `status`（`completed` / `pending`）・`at`（UTC 秒精度）・`source`（`run` / `manual` / `history`）・任意の `run_id` のみを記録し、Git の追跡対象とする（`runtimePaths` に含めない）。フェーズ一覧は `prompts/phases/*.md` のみから読むため台帳がフェーズとして誤認されることはない。
+  2. **コミット SHA やログパスを台帳に書かない**: 台帳は完了・未完了の判定に必要な最小限の情報だけを持ち、コミット SHA や `.reifu/runs/` 配下のログパスは記録しない。
+  3. **ラン時の台帳書き込みをフェーズの最後のコミットに含める**: ランでフェーズが完了したら、台帳更新をレビュー修正コミット（`--no-review` 時は実装コミット）に含めてコミットする。レビューでのコード修正がなくても台帳の更新によりそのコミットが作られる。
+  4. **手動操作と初回取り込み**: `reifu phase list / mark / unmark` を追加し、`mark` / `unmark` は `git commit -- prompts/phases/completed.json` で台帳ファイルのみを単独コミットする。台帳未存在時の初回書き込みではラン履歴から完了済みフェーズを `source: "history"` で自動取り込みし、同じコミットに含める。
+* **採用理由**:
+  * **台帳を Git に入れる理由**: リポジトリの clone 直後や別 PC でも完了状態がそのまま引き継がれ、`run --skip-completed` や `status --json` の `pending_phases` が既存フェーズを誤って再実行しなくなるため。また手動実装フェーズの記録や `unmark` による訂正もチーム／環境間で共有できる。
+  * **コミットの SHA を書かない理由**: 自身のコミットに自分の SHA を入れることは循環参照で不可能であり、実装コミット SHA だけを書いても rebase・cherry-pick・amend のたびに不整合が生じる。さらに Git に入れる中身を最小限かつキー昇順に保つことで、差分とマージコンフリクトを最小化できるため（詳細なコミットやログの参照はローカルのラン記録に委ねる）。
+  * **フェーズの最後のコミットに含める理由**: フェーズ完了のたびに台帳専用の余分なコミットを増やさず、そのフェーズの最終成果物と完了記録を 1 コミットにまとめられるため。これにより Git 履歴が簡潔になり、`git revert` や履歴追跡もフェーズ単位で自然に対応する。
+
 # **5\. エージェントディレクトリ存在判定ポリシー**
 
 * `reifu sync` 実行時、`.reifu.jsonc` の `agents.targets` に含まれる各エージェント（`claude`, `codex`, `gemini`）について、プロジェクト直下の対応ディレクトリ（`.claude/`, `.codex/`, `.gemini/`）の存在を確認する。
@@ -306,7 +324,7 @@ reifu/
 
 ## コンパニオンとのプロセス連携
 
-コンパニオンは `reifu` をサブプロセスとして起動し、標準入出力と終了コードを扱う。`preset list`、`sync`、`link`、`new`、`init`、`status`、`logs`、`run`、`version` の `--json` は標準出力に単一の JSON 値を返す。`sync` とセットアップの警告は JSON の `warnings` で取得できる。`link --check --json` の Exit 3 でも検査結果を読める。ダッシュボードは `status --json` の `runner` から Git 状態、フェーズ、エージェントの検出結果、最新ランを取得する。Git 検査の上限は 5 秒で、最新ランは読み取りに成功した場合に返す。
+コンパニオンは `reifu` をサブプロセスとして起動し、標準入出力と終了コードを扱う。`preset list`、`sync`、`link`、`new`、`init`、`status`、`logs`、`run`、`phase`、`version` の `--json` は標準出力に単一の JSON 値を返す。`sync` とセットアップの警告は JSON の `warnings` で取得できる。`link --check --json` の Exit 3 でも検査結果を読める。ダッシュボードは `status --json` の `runner` から Git 状態、フェーズ、エージェントの検出結果、最新ランを取得する。Git 検査の上限は 5 秒で、最新ランは読み取りに成功した場合に返す。
 
 `run --stream-json` は `--json` と排他で、進捗と正規化済みエージェント出力を NDJSON で送る。ログファイルへの保存は継続する。イベント書き出しを直列化し、ロック取得順は `agentStream.mu` → `execution.eventMu` とする。標準出力の読み手が止まると、エージェント出力の書き込みにも背圧がかかる。親プロセスは標準出力と標準エラーを並行して読み続ける。端末通知のフォールバックは標準エラーに送り、ランサマリ書き込み失敗などの警告テキストはストリーム時に破棄する。
 

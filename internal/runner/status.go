@@ -67,9 +67,11 @@ func InspectStatus(ctx context.Context, root string, cfg model.ReifuConfig) mode
 		status.Agents = append(status.Agents, agent)
 	}
 	if len(status.Phases) > 0 {
-		completed := completedPhasesFromHistory(root, status.Phases, nil)
+		// A malformed ledger is skipped here; run and phase refuse to use it.
+		ledger, _ := loadLedger(root)
+		decisions := decidePhases(root, status.Phases, ledger, nil)
 		for _, name := range status.Phases {
-			if _, ok := completed[strings.ToLower(name)]; !ok {
+			if !decisions[strings.ToLower(name)].completed {
 				status.PendingPhases = append(status.PendingPhases, name)
 			}
 		}
