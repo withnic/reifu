@@ -64,6 +64,12 @@
       "at": "2026-11-28T22:39:44Z",
       "source": "run",
       "run_id": "20261128T221604Z-a313aca64ff04d61"
+    },
+    "12_run_records_executed_only": {
+      "status": "completed",
+      "at": "2026-11-29T04:29:42Z",
+      "source": "run",
+      "run_id": "20261129T041106Z-1457dcd26f0c59ef"
     }
   }
 }

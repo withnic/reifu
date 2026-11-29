@@ -389,7 +389,7 @@ reifu run --on-finish 'powershell -NoProfile -File ./slack-notify.ps1'
 
 #### 以前のラン記録を手動で直す
 
-以前の `--skip-completed` で書き写されたフェーズは、ラン記録内のログパスが別のランのディレクトリ `.reifu/runs/<run_id>/` を指していることで見分けられます。既存の記録は自動修正されません。修正する場合は、そのランの `run.json` と、同じランを指す場合は `.reifu.run.json` の `phases` から書き写された項目を削除します。台帳の該当項目の `run_id` と `at` を実際に実装したランの `run_id` と `started_at`（UTC の秒精度）に書き換え、台帳をコミットします。
+以前の `--skip-completed` で書き写されたフェーズは、ラン記録内のログパスが別のランのディレクトリ `.reifu/runs/<run_id>/` を指していることで見分けられます（台帳だけで完了扱いになって書き写されたフェーズは、`status: "completed"` でログのパスとコミットがすべて空です）。既存の記録は自動修正されません。修正する場合は、そのランの `run.json` と、同じランを指す場合は `.reifu.run.json` の `phases` から書き写された項目を削除します。台帳の該当項目の `run_id` と `at` を実際に実装したランの `run_id` と `started_at`（UTC の秒精度）に書き換え、台帳をコミットします。
 
 #### フェーズ完了台帳の手動操作（`reifu phase`）
 
@@ -404,7 +404,7 @@ reifu phase mark 01_foundation --no-commit         # 台帳を書くだけでコ
 reifu phase unmark 02_core                         # 間違えて mark したフェーズを未完了（pending）に戻す
 ```
 
-* **コミットの表示** — 完了と判定され、そのフェーズを含む最新ランでも完了している場合に、実装・レビューのコミットを表示します。コミットがない欄は表では - になり、--json では項目が省略されます。
+* **コミットの表示** — 完了と判定され、そのフェーズを含む最新ランでも完了している場合に、実装・レビューのコミットを表示します。コミットがない欄は表では `-` になり、`--json` では項目が省略されます。
 * **間違えて mark したときの直し方**: `reifu phase unmark <name>` を実行します。台帳に `status: "pending"`・`source: "manual"`・現在時刻が記録されるため、過去のランで完了していたフェーズであっても未完了に戻ります（その後の `reifu run --skip-completed` や `status --json` の `pending_phases` に再び現れます）。
 * **他ファイルに影響しない単独コミット**: `mark` / `unmark` は `git commit -- prompts/phases/completed.json` で台帳ファイルだけを対象にコミットするため、作業ツリーに他のステージ済み・未ステージ変更があってもそのまま残ります（コミットメッセージは `chore(phase): mark completed <name>...` / `chore(phase): mark pending <name>...`）。Git リポジトリ外では書くだけにし、標準エラーに未コミットの旨を表示します。台帳で既に同じ `status` のフェーズは `unchanged` になり、変更が 0 件ならコミットしません。
 * **ラン実行中の排他**: `reifu run` の実行中（`.reifu/run.lock` 取得中）は `mark` / `unmark` が終了コード `1` で拒否されます。`reifu phase list` は実行中でも利用できます。
