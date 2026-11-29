@@ -7,6 +7,7 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +19,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/withnic/reifu/internal/sysenv"
 )
 
 func TestVersionCheck(t *testing.T) {
@@ -118,11 +121,13 @@ func TestUpdateCommand(t *testing.T) {
 		name, latest                   string
 		args                           []string
 		badChecksum, readOnly, managed bool
+		staleBackup                    bool
 		wantError                      string
 		downloads                      int32
 	}{
 		{name: "checksum mismatch", latest: "1.0.1", badChecksum: true, wantError: "SHA-256", downloads: 2},
 		{name: "successful replacement", latest: "1.0.1", downloads: 2},
+		{name: "replacement over leftover backup", latest: "1.0.1", staleBackup: true, downloads: 2},
 		{name: "wrong installed version", latest: "1.0.2", wantError: "版が一致しません", downloads: 2},
 		{name: "read-only location", latest: "1.0.1", readOnly: true, wantError: "入れたときの方法で更新してください"},
 		{name: "go install location", latest: "1.0.1", managed: true, wantError: "go install github.com/withnic/reifu/cmd/reifu@latest"},
@@ -148,6 +153,15 @@ func TestUpdateCommand(t *testing.T) {
 			}
 			if tc.managed {
 				t.Setenv("GOBIN", dir)
+			}
+			if tc.staleBackup {
+				if err := os.WriteFile(path+".old", []byte("leftover backup"), 0755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			resolved, err := sysenv.ResolvePath(path)
+			if err != nil {
+				t.Fatal(err)
 			}
 			asset := fmt.Sprintf("reifu_%s_%s_%s%s", tc.latest, runtime.GOOS, runtime.GOARCH, extension)
 			var downloads atomic.Int32
@@ -181,9 +195,9 @@ func TestUpdateCommand(t *testing.T) {
 			} else if code != 0 || stderr.Len() != 0 {
 				t.Fatalf("exit %d stdout %q stderr %q", code, out, stderr)
 			}
-			updated := tc.name == "successful replacement"
+			updated := tc.wantError == "" && tc.downloads != 0
 			if tc.wantError == "" {
-				want := updateResult{From: "1.0.0", To: tc.latest, Path: path, Updated: updated}
+				want := updateResult{From: "1.0.0", To: tc.latest, Path: resolved, Updated: updated}
 				if len(tc.args) != 0 {
 					want.Asset = asset
 				}
@@ -205,6 +219,12 @@ func TestUpdateCommand(t *testing.T) {
 				assertExecutableBytes(t, backup, old)
 				if output, err := exec.Command(path, "version", "--json").CombinedOutput(); err != nil {
 					t.Fatalf("restart updated executable: %v: %s", err, output)
+				}
+			}
+			if tc.staleBackup && runtime.GOOS != "windows" {
+				// Only Windows keeps and cleans .old; elsewhere it is unrelated.
+				if err := os.Remove(backup); err != nil {
+					t.Fatal(err)
 				}
 			}
 			entries, err := os.ReadDir(dir)
@@ -236,6 +256,53 @@ func TestExtractExecutableFormats(t *testing.T) {
 				t.Fatal("extracted an executable with the wrong name")
 			}
 		})
+	}
+}
+
+func TestVerifyChecksum(t *testing.T) {
+	archive := []byte("archive")
+	sum := fmt.Sprintf("%x", sha256.Sum256(archive))
+	other := fmt.Sprintf("%x", sha256.Sum256([]byte("other")))
+	for _, tc := range []struct {
+		name, checksums string
+		ok              bool
+	}{
+		{"match", other + "  reifu_1.0.0_linux_amd64.zip\n" + sum + "  a.zip\n", true},
+		{"binary marker and upper case", strings.ToUpper(sum) + " *a.zip\r\n", true},
+		{"mismatch", other + "  a.zip\n", false},
+		{"missing", sum + "  b.zip\n", false},
+		{"duplicate", sum + "  a.zip\n" + sum + "  a.zip\n", false},
+		{"suffix name", sum + "  xa.zip\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := verifyChecksum([]byte(tc.checksums), archive, "a.zip"); (err == nil) != tc.ok {
+				t.Fatalf("verifyChecksum: %v, want ok=%v", err, tc.ok)
+			}
+		})
+	}
+}
+
+func TestExtractExecutableRejectsOversizeAndNonRegular(t *testing.T) {
+	var archive bytes.Buffer
+	gz := gzip.NewWriter(&archive)
+	a := tar.NewWriter(gz)
+	if err := a.WriteHeader(&tar.Header{Name: "reifu", Typeflag: tar.TypeSymlink, Linkname: "/bin/sh"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.WriteHeader(&tar.Header{Name: "./reifu", Mode: 0755, Size: binaryLimit + 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Write(make([]byte, binaryLimit+1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(a.Close(), gz.Close()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := extractExecutable(archive.Bytes(), ".tar.gz", "reifu"); err == nil || !strings.Contains(err.Error(), "展開上限") {
+		t.Fatalf("oversize executable was accepted: %v", err)
+	}
+	if _, err := extractExecutable(testArchive(t, ".zip", "reifu", nil), ".zip", "reifu"); err == nil {
+		t.Fatal("empty executable was accepted")
 	}
 }
 

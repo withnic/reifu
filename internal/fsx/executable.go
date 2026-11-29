@@ -39,6 +39,11 @@ func ReplaceExecutable(path string, original os.FileInfo, binary []byte, verify 
 		var backup string
 		if runtime.GOOS == "windows" {
 			backup = path + ".old"
+			// A backup left by an earlier update (its process was still running
+			// at the next start) would make the rename below fail forever.
+			if err := removeStaleBackup(backup); err != nil {
+				return err
+			}
 			if err := publishNew(path, backup); err != nil {
 				return fmt.Errorf("%w: rename %q to %q: %w", ErrExecutableLocation, path, backup, err)
 			}
@@ -79,6 +84,23 @@ func ReplaceExecutable(path string, original os.FileInfo, binary []byte, verify 
 		return errors.Join(ErrExecutableLocation, err)
 	}
 	return err
+}
+
+func removeStaleBackup(backup string) error {
+	info, err := os.Lstat(backup)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("inspect previous backup %q: %w", backup, err)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("previous backup %q is not a regular file", backup)
+	}
+	if err := removeTemp(backup); err != nil {
+		return fmt.Errorf("remove previous backup %q (close running reifu processes and retry): %w", backup, err)
+	}
+	return nil
 }
 
 // CleanPreviousExecutable removes the backup left by a previous Windows update.
