@@ -44,7 +44,7 @@ reifu のランでは、エージェントが書いた変更をそのままコ�
 | `email` | warning | メールアドレス。次は除く: `example.com`・`example.org`・`example.net` とその下、`.example`・`.test`・`.invalid`・`.localhost` で終わるもの、`users.noreply.github.com`、`noreply@` で始まるもの |
 | `author-email` | warning | `--range` のとき、コミットの作者・コミッターのメールアドレスが `email` の除外に当たらないもの（GitHub の noreply を勧める） |
 
-* 結果には、ファイル・行番号・ルール ID・重さ・見つけた文字列の**伏せた形**を出す。秘密の値そのものは出さない（例: `ghp_****…3f9a`。先頭の形の文字と最後の 4 文字だけ。メールアドレスは `y***@gmail.com`、ホームのパスは `C:\Users\<ユーザー名>`）。
+* 結果には、ファイル・行番号・ルール ID・重さ・見つけた文字列の**伏せた形**を出す。秘密の値そのものは出さない（例: `ghp_****…3f9a`。先頭の形の文字と最後の 4 文字だけ。メールアドレスは `y***@example.com`、ホームのパスは `C:\Users\<ユーザー名>`）。
 * `.reifu/runs/` の中は探さない（git に入らないため）。`.gitignore` で無視されているファイルは、作業ツリーの対象に入らない（git が拾わないため）。
 
 ### 3.2 許可リスト
@@ -54,7 +54,7 @@ reifu のランでは、エージェントが書いた変更をそのままコ�
   ```jsonc
   "scan": {
     "allow": [
-      { "rule": "email", "value": "maintainer@my-project.dev" },
+      { "rule": "email", "value": "you@example.com" },
       { "rule": "api-key", "path": "testdata/fake_keys.txt" }
     ]
   }
@@ -112,12 +112,12 @@ reifu scan [dir] [--range <rev>..<rev> | --unpushed] [--json]
 
 ## 4. 受け入れ基準
 
-- [ ] §3.1 のルールごとに、見つかる例と見つからない例（除外の例を含む）のテストがある
-- [ ] 結果と出力に秘密の値そのものが出ない（伏せた形だけ）
-- [ ] 許可リスト（`value`・`path`・`reifu:allow-secret`）が効き、`private-key`・`home-path` は `path` だけで許可できない
-- [ ] 差分で `.reifu.jsonc` の `scan` が変わると、ランと `hook verify` で `scan-config-changed` が出る
-- [ ] `reifu scan`（作業ツリー・`--unpushed`・`--range`・`--json`・終了コード）が §3.3 のとおり動く。上流がないときは既定のブランチを使う
-- [ ] `hook verify` で error があると終了コード `2` になり、warning では止まらない
-- [ ] `reifu run` で error があると、コミットせずに安全停止し、フェーズが `failed` になり、変更が作業ツリーに残る。`--resume` で続けられる
-- [ ] テストは本物のホームのパスに頼らない（環境変数を差し替える）
-- [ ] `README.md`・`HOWTO.md`・設計書・テンプレートの AGENTS.md に書かれている
+- [x] §3.1 のルールごとに、見つかる例と見つからない例（除外の例を含む）のテストがある
+- [x] 結果と出力に秘密の値そのものが出ない（伏せた形だけ）
+- [x] 許可リスト（`value`・`path`・`reifu:allow-secret`）が効き、`private-key`・`home-path` は `path` だけで許可できない
+- [x] 差分で `.reifu.jsonc` の `scan` が変わると、ランと `hook verify` で `scan-config-changed` が出る
+- [x] `reifu scan`（作業ツリー・`--unpushed`・`--range`・`--json`・終了コード）が §3.3 のとおり動く。上流がないときは既定のブランチを使う
+- [x] `hook verify` で error があると終了コード `2` になり、warning では止まらない
+- [x] `reifu run` で error があると、コミットせずに安全停止し、フェーズが `failed` になり、変更が作業ツリーに残る。`--resume` で続けられる
+- [x] テストは本物のホームのパスに頼らない（環境変数を差し替える）
+- [x] `README.md`・`HOWTO.md`・設計書・テンプレートの AGENTS.md に書かれている

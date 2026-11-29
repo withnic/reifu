@@ -93,6 +93,9 @@ func (e *execution) runPhase(ctx context.Context, i int, p *model.PhaseRunRecord
 		}
 	}
 	if step == implementCommitStep {
+		if err := e.scanBeforeCommit(ctx, i, p, implementCommitStep); err != nil {
+			return err
+		}
 		if e.run.NoReview {
 			// The implementation commit is the phase's last commit.
 			if err := e.recordCompleted(p); err != nil {
@@ -141,6 +144,9 @@ func (e *execution) runPhase(ctx context.Context, i int, p *model.PhaseRunRecord
 		if err := e.beforeCommit(ctx, p, model.PhaseReviewing, reviewCommitStep); err != nil {
 			return err
 		}
+	}
+	if err := e.scanBeforeCommit(ctx, i, p, reviewCommitStep); err != nil {
+		return err
 	}
 	// Include the ledger update in the review commit, the phase's last commit.
 	if err := e.recordCompleted(p); err != nil {

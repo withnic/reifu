@@ -117,6 +117,24 @@ func TestPhaseAgentProcess(t *testing.T) {
 	if err := os.WriteFile(role+"-"+phase+".txt", []byte("agent change\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
+	switch scenario := os.Getenv("REIFU_CLI_TEST_SCAN_WRITE"); {
+	case scenario == role, scenario == "no-commit" && role == "implement":
+		if err := os.WriteFile("personal.txt", []byte(testScanKey()+"\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	case scenario == "warning" && role == "implement":
+		if err := os.WriteFile("personal.txt", []byte("name"+"@mail.project.dev\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	case scenario == "config" && role == "implement":
+		cfg, err := os.ReadFile(".reifu.jsonc")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(".reifu.jsonc", []byte(scanAllowConfig(t, string(cfg))), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	fmt.Printf("mock %s %s\n", role, phase)
 	if fail := os.Getenv("REIFU_CLI_TEST_FAIL_REVIEW"); role == "review" && (fail == "1" || fail == phase) {
 		os.Exit(7)

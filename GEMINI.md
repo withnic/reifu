@@ -49,4 +49,6 @@
 * **テスト実行**: `go test -v ./...`（CGO有効環境・CIでは `go test -v -race ./...` も実行）  
 * **ビルド検証**: `go build ./cmd/reifu`
 
+* **機密保護**: コミットの前に `reifu hook verify` が秘密情報と個人情報（ホームのパス・メールアドレス・API キー）を探す。例には `C:\Users\me`・`you@example.com` のような例示用の値を使う。
+
 ※権限ガードレール（`.env` 読み書き禁止、`git push` / `git reset --hard` / `rm -rf` 等の禁止）はグローバル設定およびプロジェクト設定で強制されている。

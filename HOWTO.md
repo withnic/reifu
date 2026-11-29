@@ -187,6 +187,13 @@ Claude Code 専用スキルは、共有スキルとは別の名前で `.claude/s
 
 ---
 
+### コミット・push 前に秘密情報と個人情報を確認する
+
+- `reifu scan` で作業ツリーを検査します。`reifu hook verify` は `verify_steps` の前に同じ検査を行い、伏せた検出結果を stderr に表示します。エラーで終了コード `2` を返します。
+- `reifu scan --unpushed` で、上流から `HEAD` までのコミットを検査します。上流がなければ `origin/HEAD`、次に `main` を使います。任意の範囲は `reifu scan --range main..HEAD` で指定できます。後続コミットで消した値も、追加したコミットに表示されます。作者・コミッターのメールアドレスに警告が出たら、GitHub の noreply アドレスを利用できます。
+- `reifu run` が検査で止まったら、ログまたは stderr で検出結果を確認し、作業ツリーを修正して `reifu run --resume --allow-dirty` で再開します。`--no-commit` のランはこの検査を省略します。
+- 誤検出を許可する場合はランの外で `.reifu.jsonc` の `scan.allow` にルールと値またはパスを設定し、その変更を先にコミットします。`private-key` と `home-path` では値が必須です。行内の `reifu:allow-secret` は、その行の警告を抑制します。
+
 ## 4. カスタムプリセットの追加（C++ / Python 等）
 
 Go コードの変更や再ビルドなしで、JSONC ファイルを 1 個置くだけで新しい言語・構成のプリセットを増やせます。
@@ -274,7 +281,7 @@ Go コードの変更や再ビルドなしで、JSONC ファイルを 1 個置�
 | :---- | :---- |
 | `0` | 正常終了 |
 | `1` | 引数エラー、構文・バリデーション違反、I/O エラー、ホームディレクトリ保護 |
-| `2` | 設定ドリフト／衝突検知、`--import` 危険コマンド拒否、`status --quiet` 異常、`hook verify` 失敗、`run` の安全停止（異常終了・タイムアウト・中断・`BLOCKED_REPORT.md`） |
+| `2` | 機密チェックのエラー（`scan --strict` は警告も対象）、設定ドリフト／衝突検知、`--import` 危険コマンド拒否、`status --quiet` 異常、`hook verify` 失敗、`run` の安全停止（異常終了・タイムアウト・中断・`BLOCKED_REPORT.md`） |
 | `3` | `link --check` によるリンク整合性エラー |
 
 ---

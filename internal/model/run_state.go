@@ -125,6 +125,8 @@ const (
 	EventPhaseFailed    RunEventType = "phase_failed"
 	EventRunCompleted   RunEventType = "run_completed"
 	EventRunFailed      RunEventType = "run_failed"
+
+	EventSecretScanFailed RunEventType = "secret_scan_failed"
 )
 
 type CommandStatus string
@@ -171,6 +173,10 @@ type RunEvent struct {
 	DeniedCommands []string     `json:"denied_commands,omitempty"`
 	Plan           *RunPlan     `json:"plan,omitempty"`
 	State          *RunState    `json:"state,omitempty"`
+
+	Errors     int            `json:"errors,omitempty"`
+	Warnings   *int           `json:"warnings,omitempty"`
+	RuleCounts map[string]int `json:"rule_counts,omitempty"`
 }
 
 type PhaseRunRecord struct {

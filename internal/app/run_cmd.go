@@ -68,7 +68,7 @@ func (n *notifyFlag) Set(value string) error {
 
 func (c CLI) runPhases(args []string) (runErr error) {
 	f := c.flags("run", "[dir]")
-	opts := runner.Options{Progress: c.Stderr, Diagnostics: c.Stderr}
+	opts := runner.Options{Progress: c.Stderr, Diagnostics: c.Stderr, ScanIdentity: c.scanIdentity()}
 	f.StringVar(&opts.Implementer, "implementer", "", "implementation agent (defaults to runner.implementer)")
 	f.StringVar(&opts.Reviewer, "reviewer", "", "review agent (defaults to runner.reviewer or the implementer)")
 	f.StringVar(&opts.Phase, "phase", "", "execute one named phase")

@@ -10,11 +10,12 @@
 
 ```text
 cmd/reifu/main.go               # CLIエントリーポイント・フラグ解析・終了コード制御
-  └── internal/app/             # サブコマンド別ユースケース（new / init / link / sync / status / preset / hook / run / logs / phase / version）
+  └── internal/app/             # サブコマンド別ユースケース（new / init / link / sync / status / preset / hook / scan / run / logs / phase / version）
         ├── internal/model/     # ドメインモデル・定数・バリデーション・構造化エラー型（依存なし）
         ├── internal/jsonc/     # ゼロ依存 JSONC ストリッパー・パーサー・コメント保持編集
         ├── internal/compiler/  # .reifu.jsonc <-> Claude JSON / Codex TOML / Gemini JSON 変換・3wayマージ
         ├── internal/syncer/    # .reifu.state.json を使ったドリフト検知・--import 逆取り込みエンジン
+        ├── internal/scan/      # Git 差分の機密チェック・許可リスト・結果の伏字化
         ├── internal/runner/    # `reifu run` フェーズ実装→コミット→レビュー→コミット自動オーケストレーター
         ├── internal/template/  # go:embed 内蔵プリセット + カスタムデリミタ（[[ .Var ]]）展開エンジン
         ├── internal/sysenv/    # OS・WSL2・FS境界（NTFS vs ext4）自動判別アダプタ
@@ -311,6 +312,13 @@ reifu/
 * プロジェクト全体は `reifu phase list` で確認する。台帳と全ラン履歴から完了状態を判定し、完了と判定されたフェーズについて、最新の実行記録も完了なら実装・レビューコミットを表示する。ラン単位の件数はそのランの記録から集計する。
 * 1.0 より前のため既存のランと台帳は自動移行せず、必要な場合の手動修正手順を HOWTO に記載する。
 
+### ADR-010: コミット前と未 push 履歴の機密チェック（2026-11-29）
+
+* Git の差分と Go 標準ライブラリで検査を実装し、各 OS で別のスキャナーの導入や更新を必要とせず、検査データをローカルに保つ。
+* 追加行と追加ファイル名を対象とし、既存の内容や削除された行が今回のコミットを妨げるのを避ける。履歴検査では各コミットを第一親と比較する。後続のコミットで削除された値も追加時点の差分に残る。
+* ランとフックでは `scan` を変更すると停止する。利用者がラン外で変更を確認してコミットした許可リストを使うことで、エージェントが同じ差分で検査対象を除外できなくする。
+* CLI 出力、ログ、コンパニオンに渡す結果では値を伏せる。検査結果の保存や共有で秘密情報が再露出するのを防ぐ。ランの `secret_scan_failed` イベントには件数だけを渡す。
+
 # **5\. エージェントディレクトリ存在判定ポリシー**
 
 * `reifu sync` 実行時、`.reifu.jsonc` の `agents.targets` に含まれる各エージェント（`claude`, `codex`, `gemini`）について、プロジェクト直下の対応ディレクトリ（`.claude/`, `.codex/`, `.gemini/`）の存在を確認する。
@@ -337,7 +345,7 @@ reifu/
 
 ## コンパニオンとのプロセス連携
 
-コンパニオンは `reifu` をサブプロセスとして起動し、標準入出力と終了コードを扱う。`preset list`、`sync`、`link`、`new`、`init`、`status`、`logs`、`run`、`phase`、`version` の `--json` は標準出力に単一の JSON 値を返す。`sync` とセットアップの警告は JSON の `warnings` で取得できる。`link --check --json` の Exit 3 でも検査結果を読める。ダッシュボードは `status --json` の `runner` から Git 状態、フェーズ、エージェントの検出結果、最新ランを取得する。Git 検査の上限は 5 秒で、最新ランは読み取りに成功した場合に返す。
+コンパニオンは `reifu` をサブプロセスとして起動し、標準入出力と終了コードを扱う。`preset list`、`sync`、`link`、`new`、`init`、`status`、`logs`、`run`、`phase`、`scan`、`version` の `--json` は標準出力に単一の JSON 値を返す。`sync` とセットアップの警告は JSON の `warnings` で取得できる。`link --check --json` の Exit 3 でも検査結果を読める。ダッシュボードは `status --json` の `runner` から Git 状態、フェーズ、エージェントの検出結果、最新ランを取得する。Git 検査の上限は 5 秒で、最新ランは読み取りに成功した場合に返す。
 
 `run --stream-json` は `--json` と排他で、進捗と正規化済みエージェント出力を NDJSON で送る。ログファイルへの保存は継続する。イベント書き出しを直列化し、ロック取得順は `agentStream.mu` → `execution.eventMu` とする。標準出力の読み手が止まると、エージェント出力の書き込みにも背圧がかかる。親プロセスは標準出力と標準エラーを並行して読み続ける。端末通知のフォールバックは標準エラーに送り、ランサマリ書き込み失敗などの警告テキストはストリーム時に破棄する。
 

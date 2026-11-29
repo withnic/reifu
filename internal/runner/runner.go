@@ -19,6 +19,7 @@ import (
 	"github.com/withnic/reifu/internal/compiler"
 	"github.com/withnic/reifu/internal/fsx"
 	"github.com/withnic/reifu/internal/model"
+	"github.com/withnic/reifu/internal/scan"
 	"github.com/withnic/reifu/internal/sysenv"
 )
 
@@ -45,6 +46,7 @@ type Options struct {
 	Timeout, HeartbeatInterval                     time.Duration
 	Progress                                       io.Writer
 	Diagnostics                                    io.Writer
+	ScanIdentity                                   scan.Identity
 	Notify                                         model.NotifyMode
 	Notifier                                       func(sysenv.Notification)
 	EventSink                                      func(model.RunEvent)

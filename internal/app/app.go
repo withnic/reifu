@@ -36,6 +36,7 @@ Commands:
   status [dir]   Show environment, link, and sync status (--json, --quiet)
   preset         List or export presets (list, export)
   hook           Run cross-platform agent hooks (verify)
+  scan [dir]     Check changes or unpushed commits for secrets and personal information
   run [dir]      Execute and review phases (--on-finish, REIFU_ON_FINISH)
   logs [dir]     Show phase run history, logs, and reviews
   phase          List project-wide phase status and commits or mark phases completed/pending (list, mark, unmark)
@@ -94,6 +95,8 @@ func (c CLI) run(args []string) error {
 		return c.preset(args[1:])
 	case "hook":
 		return c.hook(args[1:])
+	case "scan":
+		return c.scanChanges(args[1:])
 	case "run":
 		return c.runPhases(args[1:])
 	case "logs":
@@ -111,7 +114,7 @@ func (c CLI) help(args []string) error {
 		return err
 	}
 	switch args[0] {
-	case "new", "init", "link", "sync", "status", "version", "run", "logs":
+	case "new", "init", "link", "sync", "status", "version", "run", "logs", "scan":
 		return c.run([]string{args[0], "--help"})
 	case "preset", "hook", "phase":
 		if len(args) >= 2 {

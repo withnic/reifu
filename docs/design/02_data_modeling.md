@@ -95,6 +95,11 @@
     "verify_command_unix": ""
   },
 
+  // 任意: 機密チェックの許可リスト
+  "scan": {
+    "allow": [{ "rule": "api-key", "path": "testdata/*.txt" }]
+  },
+
   // 任意: `reifu run` フェーズ実行・レビュー自動化ランナー設定（省略時はCLIフラグのみで動作）
   "runner": {
     "implementer": "codex",
@@ -108,6 +113,8 @@
 ```
 
 `runner.notify` は省略、空文字列、`off`、`end`、`phase` を受け付ける。解決順は `--notify`、`--resume` 時の保存値、`runner.notify`、既定の `off`。解決値を `.reifu.run.json` とラン履歴の `run.json` に `notify` として保存する。旧ランの状態にこのキーがなければ設定ファイルへフォールバックする。
+
+任意の `scan.allow` の各項目には `rule` と、`value`（完全一致）または `path`（リポジトリ相対・スラッシュ区切りのグロブ）が必要。両方があれば両方の一致が必要。`private-key` と `home-path` は `value` が必須。対象ルールは [仕様 010](../specs/010_secret_scan.md) を参照。ランとフックは `HEAD` に対する `scan` の変更を `scan-config-changed` として扱う。
 
 ## **2.3 Go データ型定義（`internal/model`）**
 
@@ -152,6 +159,7 @@ const (
 )
 
 type ReifuConfig struct {
+    Scan        ScanConfig       `json:"scan,omitempty"`
 	Version     SchemaVersion    `json:"version"`
 	Project     ProjectMeta      `json:"project"`
 	Agents      AgentsConfig     `json:"agents"`
@@ -464,7 +472,8 @@ type ReifuConfig struct {
 | `reifu status [dir]` | `--quiet` / `--json` | 環境判定・リンク状態・設定同期状態の診断出力。`--json` 時は `stdout` に単一 JSON のみ出力。 |
 | `reifu preset list` | （なし） | 内蔵およびユーザー設定ディレクトリ（`os.UserConfigDir()/reifu/presets/`）のプリセット一覧を表示（オーバーライド元も明示）。 |
 | `reifu preset export <name>` | `--out <dir>` / `--force` | 指定プリセット `<name>` を出力先ディレクトリ（省略時は `os.UserConfigDir()/reifu/presets/`）へ `<name>.jsonc` として書き出す。既存ファイルがある場合は `--force` なしならエラー。 |
-| `reifu hook verify [dir]` | （なし） | `.reifu.jsonc` の `workflow.verify_steps` をシェル非経由で順次実行するクロスプラットフォーム検証フック。`stop_hook_active: true`、`BLOCKED_REPORT.md` 存在、`workflow.require_files` 未存在、未定義 npm スクリプト時は Exit `0` でスキップ。失敗時は `stderr` へ出力し Exit `2`（`stdout` 非汚染）。 |
+| `reifu scan [dir]` | `--range <rev>..<rev>` または `--unpushed` / `--strict` / `--json` | 作業ツリーまたはコミットごとの追加行と追加ファイル名を検査し、伏せた値を返す。 |
+| `reifu hook verify [dir]` | （なし） | `.reifu.jsonc` の `workflow.verify_steps` をシェル非経由で順次実行するクロスプラットフォーム検証フック。`stop_hook_active: true`、`BLOCKED_REPORT.md` 存在、`workflow.require_files` 未存在時は Exit `0` でスキップ。Git 作業ツリーではステップの前に機密チェックを行う。未定義 npm スクリプトは該当ステップをスキップする。失敗時は `stderr` へ出力し Exit `2`（`stdout` 非汚染）。 |
 | `reifu run [dir]` | `--implementer <agent>` / `--reviewer <agent>` / `--phase <name>` / `--from <name>` / `--no-review` / `--no-commit` / `--allow-dirty` / `--resume` / `--skip-completed` / `--timeout <dur>` / `--notify[=mode]` / `--dry-run` / `--json` | `prompts/phases/*.md` を辞書順に「実装 → コミット → `prompts/review.md` レビュー → コミット」で自動実行。`claude` / `codex` / `gemini` / `agy`（`antigravity`）対応。進捗を `.reifu.run.json`、ログ・レビュー結果を `.reifu/runs/<run-id>/` へ保存。`--notify` で完了／停止時の通知音・OS 通知に対応。 |
 | `reifu logs [dir]` | `--list` / `--run <id>` / `--phase <name>` / `--review` / `-f` (`--follow`) / `--json` | `reifu run` の実行進捗サマリー・実装ログ・レビューレポートを安全に読み取り専用で閲覧（`-f` は都度クローズ方式でロック競合ゼロ）。 |
 | `reifu phase list [dir]` | `--json` | 現在のフェーズごとに台帳とラン履歴から完了／未完了と決め手（`ledger` / `run` / `none`）と実装・レビューのコミットを表示。台帳のみに残る項目は `orphans` として出力。 |
@@ -537,7 +546,7 @@ type ReifuConfig struct {
 | :---- | :---- | :---- |
 | `0` | 正常終了 | すべての処理が正常完了（`status --quiet` でドリフト・未同期・リンク切れなしの場合も `0`） |
 | `1` | 一般エラー / バリデーション失敗 | 引数不正、`.reifu.jsonc` 構文エラー、バリデーション違反（パストラバーサル・危険構成等）、I/O権限エラー、対象ディレクトリ不存在 |
-| `2` | 設定ドリフト / 衝突 / 危険取り込み検知 | `sync` 時に外部変更（`DRIFTED` / `CONFLICT`）や `--import` 時の危険コマンド・矛盾を検知、または `status --quiet` で `STATE_MISSING` / ドリフト / リンク切れを検知、`hook verify` 失敗、`run` の安全停止（エージェント異常終了・タイムアウト・Ctrl+C 中断・`BLOCKED_REPORT.md` 検出） |
+| `2` | 設定ドリフト / 衝突 / 危険取り込み検知 | `sync` 時に外部変更（`DRIFTED` / `CONFLICT`）や `--import` 時の危険コマンド・矛盾を検知、または `status --quiet` で `STATE_MISSING` / ドリフト / リンク切れを検知、`hook verify` 失敗、`scan` のエラー（`--strict` では警告も対象）、`run` の安全停止（エージェント異常終了・タイムアウト・Ctrl+C 中断・`BLOCKED_REPORT.md` 検出） |
 | `3` | リンク整合性エラー | `link --check` 時に `CLAUDE.md` / `GEMINI.md` が `AGENTS.md` と異なる inode / 実体になっている場合 |
 
 ## コンパニオン API のレスポンス
@@ -562,6 +571,23 @@ type ReifuConfig struct {
 
 `reifu phase list` でプロジェクト全体の状況を確認できる。完了と判定され、かつそのフェーズを含む最も新しいランでも `completed` の場合は、判定の決め手にかかわらずそのランのコミットを表示する。表では `RUN ID` の後ろに `IMPLEMENT COMMIT` と `REVIEW COMMIT` が続き、値がなければ `-` を表示する。`--json` は `implement_commit` と `review_commit` を返し、空の値は省略する。
 
+`reifu scan --unpushed --json` は、検出で Exit 2 になる場合も単一オブジェクトを返す。
+
+```json
+{
+  "target": "unpushed",
+  "range": "origin/main..HEAD",
+  "commits": 4,
+  "findings": [
+    {"rule":"home-path","severity":"error","path":"docs/x.md","line":12,"commit":"b1108f0","masked":"C:\\Users\\<ユーザー名>"}
+  ],
+  "errors": 1,
+  "warnings": 0
+}
+```
+
+`target` は `worktree` / `unpushed` / `range`。作業ツリーでは `range` と各検出の `commit` を省略し、`commits` は `0`。`findings` は空でも `[]`。`line` は追加行のみ、`path` はファイルに対応する検出のみ。範囲の `commit` は短縮 SHA。Exit 0 は検出なしまたは警告のみ、Exit 2 はエラーあり（`--strict` では警告ありも対象）、Exit 1 は Git や範囲の解決などの失敗で、診断は stderr に出る。
+
 ## 終了コマンドの標準入力と環境変数
 
 `run --on-finish` / `REIFU_ON_FINISH` の指定は起動時に解決する。ランの状態には保存せず、再開時もその起動時の指定を使う。
@@ -585,6 +611,7 @@ type ReifuConfig struct {
 | `commit` | フェーズ識別情報, `step`, `commit` |
 | `step_completed` | フェーズ識別情報, `step`, `agent`, `commit`, `path` |
 | `phase_completed` | フェーズ識別情報, `status: "completed"` |
+| `secret_scan_failed` | フェーズ識別情報、`step`（`implement_commit` / `review_commit`）、`errors`、`warnings`、`rule_counts`（ルール ID → 件数）。検出値・ファイル名は含まない。続く `phase_failed` は `status: "failed"`。 |
 | `phase_failed` | フェーズ識別情報, `status: "failed" \| "blocked"`, `error`, `denied_commands`（許可不足で拒否されたコマンドがある場合） |
 | `run_completed` | `run_id`, `status: "completed"`, `state` |
 | `run_failed` | `run_id`, `status: "failed" \| "blocked"`, `error`, `denied_commands`（許可不足で拒否されたコマンドがある場合）, `state` |

@@ -102,6 +102,7 @@ reifu sync
 | `reifu link [dir]` | `AGENTS.md` リンクの検証（`--check`）および再構築（`--force`） |
 | `reifu preset list / export` | 内蔵・カスタムプリセットの一覧表示および書き出し |
 | `reifu hook verify [dir]` | `.reifu.jsonc` の `workflow.verify_steps` をシェル非経由で検証実行 |
+| `reifu scan [dir]` | 作業ツリーや未 push のコミットの秘密情報・個人情報を検査（`--unpushed` / `--range` / `--json` / `--strict`） |
 | `reifu version` | バージョン・コミットハッシュ・ビルド情報を表示（`--json`、`-v` / `--version` 対応） |
 | `reifu help [cmd]` | 全体またはサブコマンド別のヘルプを表示 |
 
@@ -110,6 +111,12 @@ reifu sync
 `reifu run --on-finish '<command>'` はラン終了後に指定コマンドを 1 回実行します。CLI 指定がなければ `REIFU_ON_FINISH` を使い、`--on-finish=""` で無効にできます。コマンドはプロジェクトルートで起動し、結果の JSON を標準入力から受け取ります。PowerShell 通知と Slack 投稿の例は [HOWTO](HOWTO.md#終了コマンド) を参照してください。
 
 ---
+
+## コミット・push 前の機密チェック
+
+`reifu scan` はステージ済み・未ステージ・未追跡の変更を、`reifu scan --unpushed` は未 push の各コミットを検査します。`--range main..HEAD` で範囲を指定できます。結果にはルール、場所、伏せた値が出ます。エラーは終了コード `2` です。警告だけの場合は `0` を返し、`--strict` で `2` にできます。
+
+`reifu hook verify` と `reifu run` の自動コミット前にも検査が入り、エラーで停止します。検出対象と許可設定は [機密チェックの仕様](docs/specs/010_secret_scan.md) を参照してください。
 
 ## コンパニオンアプリ・スクリプト連携
 

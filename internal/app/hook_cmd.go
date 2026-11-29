@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"github.com/withnic/reifu/internal/fsx"
 	"github.com/withnic/reifu/internal/jsonc"
 	"github.com/withnic/reifu/internal/model"
+	"github.com/withnic/reifu/internal/scan"
 	"github.com/withnic/reifu/internal/syncer"
 )
 
@@ -56,19 +58,11 @@ func (c CLI) hookVerify(args []string) error {
 	if err != nil {
 		return err
 	}
-	if master == nil {
-		return nil
-	}
 	var cfg model.ReifuConfig
-	if err := jsonc.Unmarshal(master, &cfg); err != nil {
-		return fmt.Errorf("parse %s: %w", syncer.MasterPath, err)
-	}
-	cfg.ApplyDefaults()
-	if err := cfg.Validate(); err != nil {
-		return fmt.Errorf("validate %s: %w", syncer.MasterPath, err)
-	}
-	if len(cfg.Workflow.VerifySteps) == 0 {
-		return nil
+	var parseErr error
+	if master != nil {
+		parseErr = jsonc.Unmarshal(master, &cfg)
+		cfg.ApplyDefaults()
 	}
 	for _, req := range cfg.Workflow.RequireFiles {
 		if err := fsx.ValidateWithinRoot(root, req); err != nil {
@@ -77,6 +71,33 @@ func (c CLI) hookVerify(args []string) error {
 		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(req))); os.IsNotExist(err) {
 			return nil
 		}
+	}
+	ctx := context.Background()
+	repo, err := scan.Open(ctx, root)
+	if err == nil {
+		result, err := repo.Scan(ctx, scan.Options{GuardConfig: true, Identity: c.scanIdentity()})
+		if err != nil {
+			return err
+		}
+		if len(result.Findings) != 0 {
+			if err := result.Write(c.Stderr); err != nil {
+				return err
+			}
+		}
+		if result.Errors > 0 {
+			return &model.ExitError{Code: model.ExitDrift}
+		}
+	} else if !errors.Is(err, scan.ErrNotRepository) {
+		return err
+	}
+	if parseErr != nil {
+		return fmt.Errorf("parse %s: %w", syncer.MasterPath, parseErr)
+	}
+	if master == nil {
+		return nil
+	}
+	if err := cfg.Validate(); err != nil {
+		return fmt.Errorf("validate %s: %w", syncer.MasterPath, err)
 	}
 	pkgScripts := readPackageScripts(root)
 	for _, step := range cfg.Workflow.VerifySteps {

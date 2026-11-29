@@ -47,6 +47,7 @@ const (
 )
 
 type ReifuConfig struct {
+	Scan        ScanConfig       `json:"scan,omitempty"`
 	Runner      RunnerConfig     `json:"runner,omitempty"`
 	Version     SchemaVersion    `json:"version"`
 	Project     ProjectMeta      `json:"project"`
@@ -63,6 +64,10 @@ type ReifuConfig struct {
 func (c ReifuConfig) MarshalJSON() ([]byte, error) {
 	type config ReifuConfig
 	var runner *RunnerConfig
+	var scan *ScanConfig
+	if c.Scan.Allow != nil {
+		scan = &c.Scan
+	}
 	if c.Runner.Implementer != "" || c.Runner.Reviewer != "" || len(c.Runner.Agents) != 0 {
 		runner = &c.Runner
 	}
@@ -80,9 +85,10 @@ func (c ReifuConfig) MarshalJSON() ([]byte, error) {
 	}
 	return json.Marshal(struct {
 		config
+		Scan   *ScanConfig   `json:"scan,omitempty"`
 		Runner *RunnerConfig `json:"runner,omitempty"`
 		Skills *skillsJSON   `json:"skills,omitempty"`
-	}{config: config(c), Runner: runner, Skills: skills})
+	}{config: config(c), Scan: scan, Runner: runner, Skills: skills})
 }
 
 type ProjectMeta struct {
@@ -185,6 +191,9 @@ func (c *ReifuConfig) ApplyDefaults() {
 // Validate checks the configuration without modifying it.
 func (c ReifuConfig) Validate() error {
 	c.ApplyDefaults()
+	if err := c.Scan.Validate(); err != nil {
+		return err
+	}
 	if err := c.Runner.Validate(); err != nil {
 		return err
 	}
