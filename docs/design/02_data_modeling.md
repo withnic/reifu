@@ -567,7 +567,7 @@ type ReifuConfig struct {
 | `PhaseListReport` | `root`, `phases`（昇順の `PhaseListEntry` 必須配列）, `orphans`（台帳にあるが対応する `.md` がない名前の昇順必須配列）。`PhaseListEntry` は `name`, `status`（`completed` / `pending`）, `decided_by`（`ledger` / `run` / `none`）, `at`（任意）, `run_id`（任意） |
 | `PhaseMarkReport` | `root`, `changed`（更新されたフェーズ名の昇順必須配列）, `unchanged`（台帳と現在の判定が既に同じ `status` だった名前の昇順必須配列。新しいランで台帳と逆の状態に上書きされている場合は時刻を更新して `changed` にする）, `commit`（作成した短い SHA または空文字）, `dry_run` |
 
-[`sandbox network`](../specs/011_network_default.md) の `--json` は `{"network_access":true,"changed":true,"synced":true}` を返す。照会と変更不要時は `changed` と `synced` がともに `false` で Exit 0。正本の読み取り・検証エラーは Exit 1 で stdout は空。書き込み後に同期がドリフト・衝突で止まった場合は正本の変更を保持し、`changed: true` と `synced: false` を返す。終了コード（ドリフト・衝突は Exit 2）と stderr は通常の同期と同じ。
+[`sandbox network`](../specs/011_network_default.md) の `--json` は `{"network_access":true,"changed":true,"synced":true}` を返す。照会と変更不要時は `changed` と `synced` がともに `false` で Exit 0。正本の読み取り・検証エラーは Exit 1 で stdout は空。書き込み後に同期がドリフト・衝突で止まった場合は正本の変更を保持し、`changed: true` と `synced: false` を返す。終了コード（ドリフト・衝突は Exit 2）と stderr は通常の同期と同じ。キーを足すときは、直前のメンバーの字下げ（なければ閉じ括弧の字下げ＋1 段）と、その行の改行（LF / CRLF）に合わせる。照会は読み取りだけなのでホームディレクトリでも行えるが、変更はほかの書き込み系コマンドと同じくホームディレクトリ直下を拒否する。
 
 `status --json` には正本が存在する場合に `"sandbox": {"mode":"workspace-write","network_access":true}` が含まれる。`network_access` の省略時は `false`。正本が存在しない場合は `sandbox` を省略する。
 

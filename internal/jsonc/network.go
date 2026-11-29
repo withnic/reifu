@@ -60,9 +60,14 @@ func insertNetworkMember(src, clean []byte, close int, member string) ([]byte, e
 	}
 	lineStart := bytes.LastIndexByte(src[:close], '\n') + 1
 	if lineStart >= last && len(bytes.TrimSpace(src[lineStart:close])) == 0 {
+		closeIndent := src[lineStart:close]
+		newline := "\n"
+		if lineStart >= 2 && src[lineStart-2] == '\r' {
+			newline = "\r\n"
+		}
 		out = append(out, src[last:lineStart]...)
-		out = append(out, src[lineStart:close]...)
-		out = append(out, "  "+member+"\n"...)
+		out = append(out, memberIndent(src, last, closeIndent, clean[last-1] == '{')...)
+		out = append(out, member+newline...)
 		out = append(out, src[lineStart:]...)
 	} else {
 		out = append(out, src[last:close]...)
@@ -70,6 +75,24 @@ func insertNetworkMember(src, clean []byte, close int, member string) ([]byte, e
 		out = append(out, src[close:]...)
 	}
 	return verifyEdit(out)
+}
+
+// memberIndent reuses the previous member's indentation when it is nested
+// deeper than the closing brace, and otherwise indents one level past it.
+func memberIndent(src []byte, last int, closeIndent []byte, empty bool) []byte {
+	if !empty {
+		lineStart := bytes.LastIndexByte(src[:last], '\n') + 1
+		line := src[lineStart:last]
+		indent := line[:len(line)-len(bytes.TrimLeft(line, " \t"))]
+		if len(indent) > len(closeIndent) && bytes.HasPrefix(indent, closeIndent) {
+			return indent
+		}
+	}
+	unit := []byte("  ")
+	if bytes.ContainsRune(closeIndent, '\t') {
+		unit = []byte("\t")
+	}
+	return append(bytes.Clone(closeIndent), unit...)
 }
 
 func replaceNetworkText(src []byte, start, end int, value string) ([]byte, error) {

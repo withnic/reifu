@@ -158,6 +158,21 @@ func TestSandboxNetworkInvalidMaster(t *testing.T) {
 	}
 }
 
+func TestSandboxNetworkHomeDir(t *testing.T) {
+	root := t.TempDir()
+	s := cliTest{t: t, root: root, workDir: root, homeDir: root}
+	const master = `{"version": 1, "project": {"preset": "minimal"}}` + "\n"
+	s.write(networkMaster, master)
+	out, _ := s.run(0, "sandbox", "network", "--json")
+	checkNetworkReport(t, out, false, false, false)
+	_, stderr := s.run(1, "sandbox", "network", "on", "--json")
+	contains(t, stderr, "home directory")
+	if s.read(networkMaster) != master {
+		t.Fatal("home directory master was changed")
+	}
+	missing(t, filepath.Join(root, ".reifu.state.json"))
+}
+
 func TestRunNetworkNotice(t *testing.T) {
 	for _, preset := range []string{"minimal", "go-cli", "rust-cli", "ts-web", "ts-electron"} {
 		t.Run(preset, func(t *testing.T) {

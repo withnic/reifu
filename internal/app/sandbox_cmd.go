@@ -41,8 +41,11 @@ func (c CLI) sandbox(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := c.rejectHomeDir(root); err != nil {
-		return err
+	// Querying is read-only, like `status` and `link --check`.
+	if setting != "" {
+		if err := c.rejectHomeDir(root); err != nil {
+			return err
+		}
 	}
 
 	var report struct {
