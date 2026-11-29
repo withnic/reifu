@@ -54,6 +54,8 @@ type Options struct {
 	EventSink                                      func(model.RunEvent)
 	OnFinish                                       sysenv.CommandFactory
 	OnFinishTimeout                                time.Duration
+	// LimitsDir holds agent-limits.json; empty disables usage limit records.
+	LimitsDir string
 }
 
 type Plan = model.RunPlan
@@ -167,6 +169,9 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		if err := e.prepare(); err != nil {
 			return Result{}, err
 		}
+		if err := e.checkLimits(); err != nil {
+			return Result{}, err
+		}
 		e.checkCodexTrust()
 		plan := &Plan{Implementer: e.implementer, State: e.run, CodexTrust: e.codexTrust}
 		if e.reviewer.Name != "" {
@@ -190,6 +195,9 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 			return err
 		}
 		if err := e.prepare(); err != nil {
+			return err
+		}
+		if err := e.checkLimits(); err != nil {
 			return err
 		}
 		e.checkCodexTrust()
@@ -618,8 +626,15 @@ func (e *execution) summary() {
 		if p.CommandsLog != "" {
 			reports += fmt.Sprintf(" [commands](%s)", summaryLink(e.run.RunDir, p.CommandsLog))
 		}
+		status := string(p.Status)
+		if p.FailureKind == model.FailureUsageLimit {
+			status += " (usage limit, reset time unknown)"
+			if p.LimitUntil != nil {
+				status = fmt.Sprintf("%s (usage limit until %s)", p.Status, FormatLimitTime(*p.LimitUntil))
+			}
+		}
 		fmt.Fprintf(&body, "| %s | %s | %s | %s | %d | %s |\n",
-			strings.ReplaceAll(p.Name, "|", "\\|"), p.Status, p.ImplementCommit, p.ReviewCommit, p.DurationMS, reports)
+			strings.ReplaceAll(p.Name, "|", "\\|"), status, p.ImplementCommit, p.ReviewCommit, p.DurationMS, reports)
 		if len(p.DeniedCommands) > 0 {
 			quoted := make([]string, len(p.DeniedCommands))
 			for i, cmd := range p.DeniedCommands {
@@ -666,10 +681,12 @@ func (e *execution) fail(i int, phase *model.PhaseRunRecord, err error) error {
 		phase.Status = model.PhaseBlocked
 	}
 	phase.Error = err.Error()
+	applyLimit(phase, err)
 	saveErr := e.save()
 	e.summary()
 	event := e.phaseEvent(model.EventPhaseFailed, i, phase)
 	event.Status, event.Error, event.ElapsedMS = phase.Status, phase.Error, phase.DurationMS
+	event.FailureKind, event.LimitAgent, event.LimitUntil, event.LimitMessage = phase.FailureKind, phase.LimitAgent, phase.LimitUntil, phase.LimitMessage
 	event.DeniedCommands = slices.Clone(phase.DeniedCommands)
 	e.emit(event)
 	return &model.ExitError{Code: model.ExitDrift, Field: phase.Name, Err: errors.Join(err, saveErr)}

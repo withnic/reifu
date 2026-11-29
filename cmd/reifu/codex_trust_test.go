@@ -36,7 +36,18 @@ func TestMain(m *testing.M) {
 	if err := os.Setenv("CODEX_HOME", home); err != nil {
 		panic(err)
 	}
+	cache, err := os.MkdirTemp("", "reifu-test-cache-")
+	if err != nil {
+		panic(err)
+	}
+	testCacheDir = cache
+	if err := os.Setenv("REIFU_TEST_CACHE_DIR", cache); err != nil {
+		panic(err)
+	}
 	code := m.Run()
+	if err := os.RemoveAll(cache); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+	}
 	if err := os.Remove(home); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		code = 1

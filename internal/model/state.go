@@ -74,6 +74,8 @@ type StatusReport struct {
 	Instructions []InstructionReport `json:"instructions,omitempty"`
 	// AgentInstructions maps each agent to its docs/agents/<agent>.md source.
 	AgentInstructions map[AgentName]string `json:"agent_instructions,omitempty"`
+	// AgentLimits lists the agents still at their usage limit (per user).
+	AgentLimits map[string]AgentLimit `json:"agent_limits,omitempty"`
 }
 
 type CodexStatus struct {

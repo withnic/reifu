@@ -174,6 +174,10 @@ type RunEvent struct {
 	CodexTrust     string       `json:"codex_trust,omitempty"`
 	Warning        string       `json:"warning,omitempty"`
 	DeniedCommands []string     `json:"denied_commands,omitempty"`
+	FailureKind    string       `json:"failure_kind,omitempty"`
+	LimitAgent     string       `json:"limit_agent,omitempty"`
+	LimitUntil     *time.Time   `json:"limit_until,omitempty"`
+	LimitMessage   string       `json:"limit_message,omitempty"`
 	Plan           *RunPlan     `json:"plan,omitempty"`
 	State          *RunState    `json:"state,omitempty"`
 
@@ -200,6 +204,10 @@ type PhaseRunRecord struct {
 	ImplementDiff   string      `json:"implement_diff,omitempty"`
 	ResumeStep      string      `json:"resume_step,omitempty"`
 	Error           string      `json:"error,omitempty"`
+	FailureKind     string      `json:"failure_kind,omitempty"`
+	LimitAgent      string      `json:"limit_agent,omitempty"`
+	LimitUntil      *time.Time  `json:"limit_until,omitempty"`
+	LimitMessage    string      `json:"limit_message,omitempty"`
 }
 
 type RunSummary struct {

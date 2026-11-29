@@ -62,6 +62,7 @@ func (c CLI) status(args []string) error {
 			report.Codex = &model.CodexStatus{Trust: codextrust.DefaultStore(c.HomeDir).Check(root)}
 		}
 	}
+	report.AgentLimits = c.activeLimits()
 	for _, link := range report.Links {
 		report.HasIssues = report.HasIssues || !linkOK(cfg.Links.Mode, link)
 	}
@@ -133,6 +134,9 @@ func (c CLI) printStatus(report model.StatusReport) error {
 		if _, err := fmt.Fprintf(c.Stdout, "%s  %s  %s%s\n", agent, target.Status, target.Path, overrides); err != nil {
 			return err
 		}
+	}
+	if err := c.printLimits(report.AgentLimits); err != nil {
+		return err
 	}
 	for _, instruction := range report.Instructions {
 		if _, err := fmt.Fprintf(c.Stdout, "%s  %s  %s (from %s)\n", instruction.Agent, instruction.Status, instruction.Path, instruction.Source); err != nil {

@@ -54,6 +54,7 @@ func (e *execution) executePhase(ctx context.Context, i int, p *model.PhaseRunRe
 	}
 	p.DurationMS += time.Since(start).Milliseconds()
 	p.Status, p.ResumeStep, p.Error = model.PhaseCompleted, "", ""
+	applyLimit(p, nil)
 	if err := e.save(); err != nil {
 		return err
 	}
@@ -65,6 +66,7 @@ func (e *execution) executePhase(ctx context.Context, i int, p *model.PhaseRunRe
 
 func (e *execution) transition(p *model.PhaseRunRecord, status model.PhaseStatus, step string) error {
 	p.Status, p.ResumeStep, p.Error = status, step, ""
+	applyLimit(p, nil)
 	return e.save()
 }
 
@@ -421,12 +423,14 @@ func (e *execution) agent(ctx context.Context, i int, p *model.PhaseRunRecord, s
 	cmd.Env = agentEnvironment(cmd)
 	cmd.Stdin = stdin
 	var parser *agyOutputParser
+	tail := &tailBuffer{}
 	if agyMode := detectAgyOutputMode(a); agyMode != agyOutputText {
 		parser = newAgyOutputParser(agyMode, step, a.Name, stream)
-		cmd.Stdout = parser
-		cmd.Stderr = stream
+		cmd.Stdout = io.MultiWriter(parser, tail)
+		cmd.Stderr = io.MultiWriter(stream, tail)
 	} else {
-		cmd.Stdout, cmd.Stderr = stream, stream
+		out := io.MultiWriter(stream, tail)
+		cmd.Stdout, cmd.Stderr = out, out
 	}
 	cmd.WaitDelay = 2 * time.Second
 	sysenv.KillTreeOnCancel(cmd)
@@ -444,8 +448,12 @@ func (e *execution) agent(ctx context.Context, i int, p *model.PhaseRunRecord, s
 	flushErr := stream.flush()
 	hasOutput := stream.hasOutput()
 	if err := errors.Join(runErr, ctx.Err(), parseErr, recordErr, flushErr); err != nil {
+		if limit := e.usageLimit(a, tail.Bytes()); limit != nil && ctx.Err() == nil {
+			return hasOutput, fmt.Errorf("%s with %q in %q: %w", step, a.Name, e.Root, limit)
+		}
 		return hasOutput, fmt.Errorf("%s with %q in %q: %w", step, a.Name, e.Root, err)
 	}
+	e.clearLimit(a)
 	return hasOutput, nil
 }
 

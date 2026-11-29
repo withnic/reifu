@@ -69,6 +69,11 @@ func (n *notifyFlag) Set(value string) error {
 func (c CLI) runPhases(args []string) (runErr error) {
 	f := c.flags("run", "[dir]")
 	opts := runner.Options{Progress: c.Stderr, Diagnostics: c.Stderr, ScanIdentity: c.scanIdentity()}
+	if dir, err := c.limitsDir(); err == nil {
+		opts.LimitsDir = dir
+	} else {
+		fmt.Fprintf(c.Stderr, "warning: locate agent limits: %v\n", err)
+	}
 	f.StringVar(&opts.Implementer, "implementer", "", "implementation agent (defaults to runner.implementer)")
 	f.StringVar(&opts.Reviewer, "reviewer", "", "review agent (defaults to runner.reviewer or the implementer)")
 	f.StringVar(&opts.Phase, "phase", "", "execute one named phase")
@@ -138,6 +143,9 @@ func (c CLI) runPhases(args []string) (runErr error) {
 				}
 				if result.State != nil {
 					event.RunID = result.State.RunID
+				}
+				if agent, until, ok := runner.LimitOf(runErr); ok {
+					event.FailureKind, event.LimitAgent, event.LimitUntil = model.FailureUsageLimit, agent, until
 				}
 				opts.EventSink(event)
 			}

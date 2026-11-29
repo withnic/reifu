@@ -217,6 +217,15 @@ Claude Code 専用スキルは、共有スキルとは別の名前で `.claude/s
 
 `ts-electron` で作ると、Codex には Electron を起動しない指示（`docs/agents/codex.md`）と、`npm run dev`・`npm run test:e2e`・`npm run package` を止める上書きが入ります。Codex の Windows サンドボックスの中では Electron の `sandbox: true` が起動できないためです。Claude Code など、サンドボックスのないエージェントは今までどおり起動して確かめられます。
 
+### エージェントの利用の上限
+
+組み込みのエージェントが利用の上限で止まると、reifu はログのメッセージから復帰する時刻を読み、`%LOCALAPPDATA%\reifu\agent-limits.json`（macOS・Linux はユーザーのキャッシュのフォルダーの `reifu/`）に残します。上限はアカウントのものなので、全プロジェクトで共通です。
+
+* `reifu limits` で上限中のエージェントと復帰する時刻を確認できます（`reifu status` にも出ます）。
+* 上限中のエージェントでは `reifu run` が始まりません。別のエージェントを選ぶか、復帰を待ってください。復帰の時刻を過ぎると自動で使えるようになり、そのエージェントの手順が成功すると記録が消えます。
+* 課金して上限をリセットしたとき・復帰する時刻を読み違えたときは、`reifu limits clear <agent>` ですぐに使えるようにします。
+* 読めるのは Codex の `try again at 11:30 PM`、Claude Code の `resets 4:50am (Asia/Tokyo)`、Antigravity の `Resets in 2h1m10s` の形です。日付の付いた形（週の上限など）は「復帰する時刻は不明」になり、`reifu limits clear` するまで残ります。
+
 ### Codex でプロジェクトを信頼する
 
 組み込みの Codex は、`reifu run` から正本のネットワークと承認の設定を受け取ります。プロジェクトが未信頼の場合は `.codex/` の設定と `deny_commands` から生成した rules が効かないため、ランの冒頭に注意が出ます。信頼状態は `reifu status` で確認できます。

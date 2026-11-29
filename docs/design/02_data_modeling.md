@@ -567,6 +567,8 @@ type ReifuConfig struct {
 
 `status --json` は、上書きのあるエージェントの `targets.<agent>` に `"overrides": true`、`instructions` に書き出したファイルの `{agent, source, path, status}`、`agent_instructions` に `{"codex":"docs/agents/codex.md"}` のようなソースの一覧を出す。`sync --json` も `instructions` を出す。
 
+利用の上限（仕様 016）: 組み込みのエージェントの手順が失敗したら、その試行の出力の最後の 64 KiB から上限のメッセージを探す。見つけたら、`run.json` のフェーズと `phase_failed` イベントに `failure_kind: "usage_limit"`・`limit_agent`・`limit_until`（RFC 3339。読めなければ省く）・`limit_message`（500 文字まで）を入れ、`summary.md` の Status を `failed (usage limit until <時刻>)` にする。フェーズの状態・終了コード・再開の手順は普通の失敗と同じ。利用者ごとの記録は `os.UserCacheDir()/reifu/agent-limits.json`（`{"version":1,"agents":{"<agent>":{"detected_at","until","message","project","run_id"}}}`）で、`until` を過ぎた・そのエージェントの手順が成功した・`reifu limits clear <agent>` のときに消える。`status --json` の `agent_limits` は上限中のエージェントだけを出し、`has_issues` には入れない。上限中の実装担当・レビュー担当では `reifu run` が Exit 1 で始まらず、`--stream-json` の `run_failed` に `failure_kind`・`limit_agent`・`limit_until` が入る。`reifu limits clear <agent> --json` は `{"agent":"codex","cleared":true}`。
+
 `status --json` の `recommended_preset` は、`docs/design/01_project_overview.md` の最初の `<!-- reifu:preset=<name> -->`（`<name>` は英小文字・数字・`-`）の値。記録がない・名前が不正なときは省略する。今のプリセットは `.reifu.jsonc` の `project.preset` で判断する。
 
 `status --json` の `codex` は、正本の `agents.targets` に Codex が含まれる場合だけ出力する。`{"trust":"trusted"}` の値は `trusted`、`untrusted`、`unknown` のいずれか。

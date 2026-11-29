@@ -76,7 +76,7 @@ func TestOnFinishEntryProcess(t *testing.T) {
 		return
 	}
 	if i := slices.Index(os.Args, "--"); i >= 0 && i+1 < len(os.Args) && os.Args[i+1] == "run" {
-		cli := app.CLI{Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr}
+		cli := app.CLI{Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, CacheDir: os.Getenv("REIFU_TEST_CACHE_DIR")}
 		os.Exit(int(cli.Run(os.Args[i+1:])))
 	}
 	captureOnFinish(t)

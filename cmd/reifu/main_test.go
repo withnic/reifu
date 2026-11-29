@@ -25,12 +25,21 @@ import (
 type cliTest struct {
 	t                               *testing.T
 	root, presets, workDir, homeDir string
+	// cacheDir holds agent-limits.json; empty uses the shared test folder.
+	cacheDir string
 }
+
+// testCacheDir keeps CLI tests away from the user's agent-limits.json.
+var testCacheDir string
 
 func (s cliTest) run(want model.ExitCode, args ...string) (string, string) {
 	s.t.Helper()
 	var stdout, stderr bytes.Buffer
-	cli := app.CLI{Stdout: &stdout, Stderr: &stderr, Presets: template.Presets{Dir: s.presets}, WorkDir: s.workDir, HomeDir: s.homeDir}
+	cacheDir := s.cacheDir
+	if cacheDir == "" {
+		cacheDir = testCacheDir
+	}
+	cli := app.CLI{Stdout: &stdout, Stderr: &stderr, Presets: template.Presets{Dir: s.presets}, WorkDir: s.workDir, HomeDir: s.homeDir, CacheDir: cacheDir}
 	if got := cli.Run(args); got != want {
 		s.t.Fatalf("reifu %q exited %d, want %d\nstdout: %s\nstderr: %s", args, got, want, &stdout, &stderr)
 	}
@@ -249,7 +258,7 @@ func TestRunStreamJSONCLI(t *testing.T) {
 	t.Run("immediate EOF without opt-in", func(t *testing.T) {
 		s := phaseCLI(t)
 		var stdout, stderr bytes.Buffer
-		cli := app.CLI{WorkDir: s.root, Stdin: strings.NewReader(""), Stdout: &stdout, Stderr: &stderr}
+		cli := app.CLI{WorkDir: s.root, Stdin: strings.NewReader(""), Stdout: &stdout, Stderr: &stderr, CacheDir: testCacheDir}
 		if code := cli.Run([]string{"run", "--stream-json", "--no-review", "--no-commit"}); code != model.ExitOK || stderr.Len() != 0 {
 			t.Fatalf("exit=%d stderr=%q", code, &stderr)
 		}
