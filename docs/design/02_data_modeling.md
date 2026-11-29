@@ -313,7 +313,7 @@ type ReifuConfig struct {
 | エージェント名 | 既定 `argv` | プロンプト引き渡し | 備考 |
 | :---- | :---- | :---- | :---- |
 | `claude` | `["claude", "-p"]` | `stdin` | `.claude/settings.json` を参照 |
-| `codex` | `["codex", "exec", "-s", "<sandbox.mode>", "-"]` | `stdin` | `<sandbox.mode>` は `.reifu.jsonc` の `sandbox.mode`（既定 `workspace-write`） |
+| `codex` | `codex exec -s <sandbox.mode> -c sandbox_workspace_write.network_access=<true/false> -c approval_policy="<sandbox.approval_policy>" -` | `stdin` | 値は `.reifu.jsonc` の `sandbox` から取得。カスタム定義は指定引数をそのまま使用 |
 | `gemini` | `["gemini", "-p", ""]` | `stdin` | `.gemini/settings.json` を参照 |
 | `agy`（別名: `antigravity`） | `["agy", "--mode", "accept-edits", "--output-format", "stream-json", "--print={prompt}"]` | 引数（`{prompt}` 展開、`stdin` なし） | `.reifu.jsonc` の `permissions` が非空の場合、ラン開始時に `--settings .reifu/runs/<run-id>/agy-settings.json` を自動付与。`stream-json` のツール呼び出しと `result` を解析し、失敗判定とコマンド履歴記録を行う |
 
@@ -469,6 +469,7 @@ type ReifuConfig struct {
 | `reifu init [dir]` | `--name <str>` / `--preset <name>` / `--spec <file>` / `--strict` / `--no-docs` / `--no-settings` / `--no-hooks` / `--link-mode <mode>` / `--agents <csv>` / `--force` / `--dry-run` | 既存ディレクトリへの雛形生成・リンク作成・初期コンパイル・state 保存。`--strict` 指定時はプリセットの `strict_allow_commands` を使用。`--agents` 指定時は `.reifu.jsonc` の `agents.targets` にも指定値のみ設定する。ホームディレクトリ直下は無条件拒否。 |
 | `reifu link [dir]` | `--mode <mode>` / `--check` / `--force` | `AGENTS.md` からのリンク検証（`--check` 不一致時は Exit `3`）および再構築。 |
 | `reifu sandbox network [on\|off] [dir]` | `--json` | 正本のネットワーク設定を照会・変更する。変更時はコメントと他のキーを保持し、アトミック書き込み後に通常の同期を行う。 |
+| `reifu codex trust [dir]` | `--json`, `--dry-run` | 利用者の Codex 設定に信頼を登録する。既存設定はバックアップし、明示的な `untrusted` は保持する。 |
 | `reifu sync [dir]` | `--import` / `--force` / `--create` / `--no-hooks` / `--dry-run` | `.reifu.jsonc` から各エージェント設定への非破壊同期・逆取り込み。 |
 | `reifu status [dir]` | `--quiet` / `--json` | 環境判定・リンク状態・設定同期状態の診断出力。`--json` 時は `stdout` に単一 JSON のみ出力。 |
 | `reifu preset list` | （なし） | 内蔵およびユーザー設定ディレクトリ（`os.UserConfigDir()/reifu/presets/`）のプリセット一覧を表示（オーバーライド元も明示）。 |
@@ -555,6 +556,10 @@ type ReifuConfig struct {
 
 ## コンパニオン API のレスポンス
 
+[`codex trust`](../specs/013_codex_trust.md) の `--json` は、既存ファイルに登録した場合に `{"trust":"trusted","changed":true,"config_path":"…","backup_path":"…"}` を返す。設定を新規作成した場合は `backup_path` を省略する。信頼済みでは `trust: "trusted"`、`changed: false` で Exit 0。登録予定の dry-run は `trust: "unknown"`、`changed: false` と `addition` を返し、Exit 0。明示的な拒否は `trust: "untrusted"`、`changed: false` と stderr の診断を返し、Exit 1。設定の解決・読み書きの失敗も Exit 1 で、設定先を解決できた場合は結果の JSON と stderr の診断を返す。
+
+`status --json` の `codex` は、正本の `agents.targets` に Codex が含まれる場合だけ出力する。`{"trust":"trusted"}` の値は `trusted`、`untrusted`、`unknown` のいずれか。
+
 操作系コマンドの `--json` は単一 JSON 値を返す。以下の必須配列は項目がなければ `[]` になる。リンク項目は既存の `LinkReport`（`target`, `status`, 任意の `mode`）、設定対象は既存の `TargetReport`（`path`, `status`）を使う。
 
 | 型 | JSON フィールド |
@@ -616,8 +621,8 @@ type ReifuConfig struct {
 
 | `type` | 主な追加フィールド |
 | --- | --- |
-| `run_plan` | `plan`, `network_access`（真偽値） |
-| `run_started` | `run_id`, `state`, `network_access`（真偽値） |
+| `run_plan` | `plan`, `network_access`（真偽値）, `codex_trust`（Codex を使う場合） |
+| `run_started` | `run_id`, `state`, `network_access`（真偽値）, `codex_trust`（Codex を使う場合） |
 | `phase_started` | `phase`, `phase_index`（1 始まり）, `phase_total`, `step` |
 | `step_started` | フェーズ識別情報, `step`, `agent`, `path`, `warning`（カスタムエージェント） |
 | `log` | フェーズ識別情報, `step`, `agent`, `text` |
@@ -629,6 +634,8 @@ type ReifuConfig struct {
 | `phase_failed` | フェーズ識別情報, `status: "failed" \| "blocked"`, `error`, `denied_commands`（許可不足で拒否されたコマンドがある場合） |
 | `run_completed` | `run_id`, `status: "completed"`, `state` |
 | `run_failed` | `run_id`, `status: "failed" \| "blocked"`, `error`, `denied_commands`（許可不足で拒否されたコマンドがある場合）, `state` |
+
+Codex を使う dry-run は `run_started` に続けて終端の `run_plan` を返す。`codex_trust` は `trusted`、`untrusted`、`unknown` のいずれかで、`run --dry-run --json` の計画にも含まれる。
 
 `run_started` と終端イベントの `state.phases`、フェーズイベントの `phase_index` / `phase_total`、`run --json` とラン終了時の表、`logs` の一覧とラン別の表、`status --json` の `runner.latest_run` は、いずれもそのランの記録にあるフェーズを対象とする。
 

@@ -353,6 +353,7 @@ func testArchive(t *testing.T, extension, name string, binary []byte) []byte {
 }
 
 func TestUpdateNotice(t *testing.T) {
+	t.Setenv("CODEX_HOME", t.TempDir())
 	var requests atomic.Int32
 	var fail atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

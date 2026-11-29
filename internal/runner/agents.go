@@ -32,7 +32,9 @@ func ResolveAgent(cfg model.ReifuConfig, name string) (AgentCommand, error) {
 	case "claude":
 		argv = []string{"claude", "-p"}
 	case "codex":
-		argv = []string{"codex", "exec", "-s", string(cfg.Sandbox.Mode), "-"}
+		argv = []string{"codex", "exec", "-s", string(cfg.Sandbox.Mode),
+			"-c", fmt.Sprintf("sandbox_workspace_write.network_access=%t", cfg.Sandbox.NetworkAccess),
+			"-c", fmt.Sprintf("approval_policy=%q", cfg.Sandbox.ApprovalPolicy), "-"}
 	case "gemini":
 		argv = []string{"gemini", "-p", ""}
 	case "agy":

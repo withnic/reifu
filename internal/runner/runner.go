@@ -16,6 +16,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/withnic/reifu/internal/codextrust"
 	"github.com/withnic/reifu/internal/compiler"
 	"github.com/withnic/reifu/internal/fsx"
 	"github.com/withnic/reifu/internal/model"
@@ -46,6 +47,7 @@ type Options struct {
 	Timeout, HeartbeatInterval                     time.Duration
 	Progress                                       io.Writer
 	Diagnostics                                    io.Writer
+	CodexTrust                                     func(string) string
 	ScanIdentity                                   scan.Identity
 	Notify                                         model.NotifyMode
 	Notifier                                       func(sysenv.Notification)
@@ -66,6 +68,7 @@ type execution struct {
 	Options
 	run                       model.RunState
 	implementer, reviewer     AgentCommand
+	codexTrust                string
 	implementPath, reviewPath string
 	agySettingsRel            string
 	agySettingsData           []byte
@@ -161,11 +164,15 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		if err := e.prepare(); err != nil {
 			return Result{}, err
 		}
-		plan := &Plan{Implementer: e.implementer, State: e.run}
+		e.checkCodexTrust()
+		plan := &Plan{Implementer: e.implementer, State: e.run, CodexTrust: e.codexTrust}
 		if e.reviewer.Name != "" {
 			plan.Reviewer = &e.reviewer
 		}
-		e.emit(model.RunEvent{Type: model.EventRunPlan, Plan: plan, NetworkAccess: &e.Config.Sandbox.NetworkAccess})
+		if e.codexTrust != "" {
+			e.emit(model.RunEvent{Type: model.EventRunStarted, State: e.snapshot(), NetworkAccess: &e.Config.Sandbox.NetworkAccess, CodexTrust: e.codexTrust})
+		}
+		e.emit(model.RunEvent{Type: model.EventRunPlan, Plan: plan, NetworkAccess: &e.Config.Sandbox.NetworkAccess, CodexTrust: e.codexTrust})
 		return Result{Plan: plan}, nil
 	}
 	if err := fsx.EnsureDirWithinRoot(root, ".reifu"); err != nil {
@@ -182,6 +189,7 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		if err := e.prepare(); err != nil {
 			return err
 		}
+		e.checkCodexTrust()
 		if err := e.preflight(ctx); err != nil {
 			return err
 		}
@@ -196,6 +204,28 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		return runErr
 	})
 	return result, err
+}
+
+func (e *execution) checkCodexTrust() {
+	implementer := e.implementer.Name == "codex"
+	reviewer := e.reviewer.Name == "codex"
+	if !implementer && !reviewer {
+		return
+	}
+	check := e.Options.CodexTrust
+	if check == nil {
+		check = codextrust.DefaultStore("").Check
+	}
+	e.codexTrust = check(e.Root)
+	builtIn := (implementer && !e.implementer.IsCustom) || (reviewer && !e.reviewer.IsCustom)
+	if !builtIn || e.codexTrust == codextrust.Trusted {
+		return
+	}
+	warning := "Codex はこのプロジェクトを信頼していないので、プロジェクトの `.codex/` の設定と rules（`deny_commands` から作った決まり）が効きません。ネットワークと承認の設定は reifu が直接渡します。rules を効かせるには、このフォルダーで `codex` を一度起動して信頼するか、`reifu codex trust` を実行してください。"
+	if e.codexTrust == codextrust.Untrusted {
+		warning += "明示的な untrusted は `reifu codex trust` では変えません。Codex の設定で直してください。"
+	}
+	fmt.Fprintln(e.Diagnostics, warning)
 }
 
 func checkBlocked(root string) error {
@@ -511,7 +541,7 @@ func (e *execution) execute(ctx context.Context) (runErr error) {
 		return err
 	}
 	if e.EventSink != nil {
-		e.emit(model.RunEvent{Type: model.EventRunStarted, State: e.snapshot(), NetworkAccess: &e.Config.Sandbox.NetworkAccess})
+		e.emit(model.RunEvent{Type: model.EventRunStarted, State: e.snapshot(), NetworkAccess: &e.Config.Sandbox.NetworkAccess, CodexTrust: e.codexTrust})
 	}
 	defer func() {
 		e.finishedAt = time.Now().UTC()

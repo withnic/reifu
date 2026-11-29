@@ -95,6 +95,7 @@ reifu sync
 | `reifu new <dir>` | 新規ディレクトリを作成し、雛形・リンク・各エージェント設定を生成 |
 | `reifu init [dir]` | 既存の空フォルダ／Git リポジトリに `reifu` を導入 |
 | `reifu sandbox network [on\|off] [dir]` | ネットワーク設定を照会・変更し、変更時に同期（`--json` 対応） |
+| `reifu codex trust [dir]` | Codex の利用者設定にプロジェクトの信頼を登録（`--dry-run`、`--json` 対応） |
 | `reifu sync [dir]` | `.reifu.jsonc` を各エージェント設定へ非破壊コンパイル（`--import`, `--dry-run`, `--no-hooks` 対応） |
 | `reifu status [dir]` | 環境・リンク・同期状態を診断（`--json`, `--quiet` 対応） |
 | `reifu run [dir]` | フェーズを順番に実装・レビューし、ローカルにコミット（`--resume`, `--skip-completed` 対応） |
@@ -125,6 +126,8 @@ reifu sync
 
 全内蔵プリセットは、依存を取得できるように Codex の `workspace-write` でネットワークを既定で許可します。既存プロジェクトで切り替えるには `reifu sandbox network on` または `reifu sandbox network off` を実行します。引数なしの `reifu sandbox network` で現在値を確認できます。
 
+組み込みの Codex を `reifu run` で使うと、プロジェクトの信頼状態にかかわらず、正本のネットワークと承認の設定を起動引数で渡します。Codex が未信頼のプロジェクトの `.codex/` と rules を読み飛ばす場合は、ランの冒頭に注意を表示します。内容を確認してから、そのフォルダーで Codex を開いて信頼するか、`reifu codex trust` を実行してください。明示的な `untrusted` を解除するには、Codex の設定を利用者自身で変更します。
+
 ## コミット・push 前の機密チェック
 
 `reifu scan` はステージ済み・未ステージ・未追跡の変更を、`reifu scan --unpushed` は未 push の各コミットを検査します。`--range main..HEAD` で範囲を指定できます。結果にはルール、場所、伏せた値が出ます。エラーは終了コード `2` です。警告だけの場合は `0` を返し、`--strict` で `2` にできます。
@@ -149,6 +152,8 @@ reifu run ./my-app --implementer codex --reviewer claude --stream-json --cancel-
 `status --json` の `sandbox` に `mode` と `network_access` が入ります。`sandbox network on --json` は `network_access`、`changed`、`synced` を返します。ドリフト・衝突で同期が止まると Exit 2 になり、正本の変更は残ります。
 
 `run --stream-json` の `run_started` と dry-run の `run_plan` に `network_access` が入ります。
+
+`status --json` の `codex.trust` と `run --stream-json` の `codex_trust` は `trusted`、`untrusted`、`unknown` のいずれかです。信頼登録のレスポンスと終了コードは [コンパニオン API](docs/design/02_data_modeling.md#コンパニオン-api-のレスポンス) を参照してください。
 
 `run --stream-json` は 1 行 1 イベントで、各行に `elapsed_ms` が入る。所要時間を報告するのは `heartbeat`、`step_completed`、`phase_completed`、`phase_failed` で、それ以外では `0` になる。終端は `run_plan` / `run_completed` / `run_failed` のいずれか 1 行で、早期エラーでは CLI が `run_failed` を補う。ブロックによる Exit 2 は `blocked`、それ以外のフォールバックは `failed`。`agy` のヘッドレス自動拒否で停止した場合は `phase_failed` / `run_failed` に `denied_commands` が含まれ、`reifu logs` および `.reifu/runs/<run-id>/<phase>_commands.json` でも確認できる。`implement_commit` / `review_commit` から再開したステップは `commit` / `step_completed` のみを発行する。端末通知のフォールバックは標準エラーに出力され、ストリーム時のランサマリ書き込み警告などは破棄される。
 

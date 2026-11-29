@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/withnic/reifu/internal/codextrust"
 	"github.com/withnic/reifu/internal/model"
 	"github.com/withnic/reifu/internal/runner"
 	"github.com/withnic/reifu/internal/syncer"
@@ -47,6 +48,9 @@ func (c CLI) status(args []string) error {
 	}
 	if cfg.Version != 0 {
 		report.Sandbox = &model.SandboxStatus{Mode: cfg.Sandbox.Mode, NetworkAccess: cfg.Sandbox.NetworkAccess}
+		if slices.Contains(cfg.Agents.Targets, model.AgentCodex) {
+			report.Codex = &model.CodexStatus{Trust: codextrust.DefaultStore(c.HomeDir).Check(root)}
+		}
 	}
 	for _, link := range report.Links {
 		report.HasIssues = report.HasIssues || !linkOK(cfg.Links.Mode, link)
@@ -74,6 +78,11 @@ func (c CLI) status(args []string) error {
 func (c CLI) printStatus(report model.StatusReport) error {
 	if _, err := fmt.Fprintf(c.Stdout, "%s (%s)\n", report.Root, report.Env); err != nil {
 		return err
+	}
+	if report.Codex != nil {
+		if _, err := fmt.Fprintf(c.Stdout, "Codex trust: %s\n", report.Codex.Trust); err != nil {
+			return err
+		}
 	}
 	if report.StateMissing {
 		if _, err := fmt.Fprintln(c.Stdout, "STATE_MISSING: run reifu sync to create the baseline."); err != nil {

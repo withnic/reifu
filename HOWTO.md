@@ -176,6 +176,16 @@ Claude Code 専用スキルは、共有スキルとは別の名前で `.claude/s
 
 内蔵プリセットで作成したプロジェクトでは、Codex の `workspace-write` でネットワークを既定で許可します。既存プロジェクトで依存のダウンロードが止まる場合は `reifu sandbox network on` を実行してください。`off` で制限を戻し、`reifu sandbox network` で現在値を確認できます。変更時は `.reifu.jsonc` のコメントを保持し、通常の `sync` と同じ処理で反映します。ドリフト・衝突で Exit 2 が返った場合は正本の変更が残るため、衝突を解消して `reifu sync` を実行してください。
 
+### Codex でプロジェクトを信頼する
+
+組み込みの Codex は、`reifu run` から正本のネットワークと承認の設定を受け取ります。プロジェクトが未信頼の場合は `.codex/` の設定と `deny_commands` から生成した rules が効かないため、ランの冒頭に注意が出ます。信頼状態は `reifu status` で確認できます。
+
+プロジェクトの内容を確認してから、次の手順で登録します。
+
+1. `reifu codex trust [dir] --dry-run` で書き込み先と追加内容を確認します。設定先は `$CODEX_HOME/config.toml`、`CODEX_HOME` を指定していなければ `~/.codex/config.toml` です。
+2. `reifu codex trust [dir]` で登録します。既存ファイルは `config.toml.reifu-backup` に保存されます。
+3. 明示的に `untrusted` に設定されている場合は、利用者自身で Codex の設定を確認してください。信頼済みならコマンドは書き込まずに終了します。
+
 ## 3. クロスプラットフォーム検証フック（`reifu hook verify`）
 
 `go-cli` / `ts-web` / `ts-electron` / `rust-cli` プリセットでは、Claude Code の `Stop` フックおよび Gemini CLI の `AfterAgent` フックに `"reifu hook verify"` が設定されます。
@@ -338,7 +348,7 @@ reifu run --implementer agy --reviewer gemini
 | エージェント | 既定の起動引数 | プロンプト渡し方 |
 | --- | --- | --- |
 | `claude` | `["claude", "-p"]` | `stdin` |
-| `codex` | `["codex", "exec", "-s", "<sandbox.mode>", "-"]` | `stdin` |
+| `codex` | `codex exec -s <sandbox.mode> -c sandbox_workspace_write.network_access=<true/false> -c approval_policy="<sandbox.approval_policy>" -` | `stdin` |
 | `gemini` | `["gemini", "-p", ""]` | `stdin` |
 | `agy`（`antigravity`） | `["agy", "--mode", "accept-edits", "--output-format", "stream-json", "--print={prompt}"]` | 引数（`{prompt}` 展開、`stdin` なし） |
 
@@ -451,6 +461,8 @@ reifu logs -f                         # 実装ログを追従。Ctrl+C で終了
 更新ボタンには `version --check --json` の `current`、`latest`、`update_available`、`url`、`comparable` を使用します。利用者が選んだら `update --json` を呼び、`from`、`to`、`updated`、`path` を読みます。両コマンドとも Exit 0 で JSON、Exit 1 で stderr の診断を返します。shikiban はラン中に `update` を呼ばず、reifu プロセスが終了してから更新を許可します。[コンパニオン API の詳細](docs/design/02_data_modeling.md#コンパニオン-api-のレスポンス)
 
 ネットワークスイッチには `status --json` の `sandbox.mode` と `sandbox.network_access` を使います。変更は `reifu sandbox network on <dir> --json`（無効化は `off`）で行い、`network_access`、`changed`、`synced` と終了コードを読み取ります。`run_started` と dry-run の `run_plan` の `network_access` はラン開始時の値です。
+
+Codex の信頼状態には `status --json` の `codex.trust` とランイベントの `codex_trust` を使います。利用者が登録を選んだら `reifu codex trust <dir> --json` を呼び、終了コードと `trust`、`changed`、`config_path`、任意の `backup_path` を読みます。dry-run は追加箇所の内容を `addition` に返します。
 
 1. `reifu preset list --json` でプリセットを選ぶ。`reifu new <dir> --dry-run --json` または `reifu init <dir> --dry-run --json` で予定を表示し、適用時に `--dry-run` を外す。
 2. `reifu status <dir> --json` で設定とランナーの状態を読む。`reifu sync <dir> --dry-run --json` は変更予定と警告を返し、`reifu sync <dir> --json` で適用する。

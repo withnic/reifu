@@ -105,6 +105,7 @@ type AgentCommand struct {
 }
 
 type RunPlan struct {
+	CodexTrust  string        `json:"codex_trust,omitempty"`
 	Implementer AgentCommand  `json:"implementer"`
 	Reviewer    *AgentCommand `json:"reviewer,omitempty"`
 	State       RunState      `json:"state"`
@@ -170,6 +171,7 @@ type RunEvent struct {
 	Status         PhaseStatus  `json:"status,omitempty"`
 	Error          string       `json:"error,omitempty"`
 	NetworkAccess  *bool        `json:"network_access,omitempty"`
+	CodexTrust     string       `json:"codex_trust,omitempty"`
 	Warning        string       `json:"warning,omitempty"`
 	DeniedCommands []string     `json:"denied_commands,omitempty"`
 	Plan           *RunPlan     `json:"plan,omitempty"`

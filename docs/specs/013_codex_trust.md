@@ -85,11 +85,11 @@ reifu codex trust [dir] [--json] [--dry-run]
 
 ## 4. 受け入れ基準
 
-- [ ] 組み込みの `codex` のコマンドに、`.reifu.jsonc` の値で `-c sandbox_workspace_write.network_access=...` と `-c approval_policy="..."` が付く。`runner.agents.codex` で上書きしたときは付かない
-- [ ] §3.2 の確かめが、項目あり（`'...'`・`"..."` の形）・親のフォルダーの項目・大文字小文字と区切りの違い・`untrusted`・項目なし・ファイルなし・`CODEX_HOME` で正しい結果になる
-- [ ] Codex を使うランで `trusted` でないと、最初に §3.3 の注意が出て、`run_started` に `codex_trust` が入る。Codex を使わないランでは出ない
-- [ ] `status --json` に `codex.trust` が出る
-- [ ] `reifu codex trust` が `unknown` のときだけ末尾に足し、バックアップを作り、今の中身を変えない。`trusted` では書かない。`untrusted` では書かずに `1`。`--dry-run` は書かない
-- [ ] テストは本物の `~/.codex/config.toml` を読み書きしない（`CODEX_HOME` を一時ディレクトリにする）
-- [ ] すべてのプリセットの `deny_commands` に `reifu codex trust*` がある
-- [ ] `README.md`・`HOWTO.md`・設計書に書かれている
+- [x] 組み込みの `codex` のコマンドに、`.reifu.jsonc` の値で `-c sandbox_workspace_write.network_access=...` と `-c approval_policy="..."` が付く。`runner.agents.codex` で上書きしたときは付かない
+- [x] §3.2 の確かめが、項目あり（`'...'`・`"..."` の形）・親のフォルダーの項目・大文字小文字と区切りの違い・`untrusted`・項目なし・ファイルなし・`CODEX_HOME` で正しい結果になる
+- [x] Codex を使うランで `trusted` でないと、最初に §3.3 の注意が出て、`run_started` に `codex_trust` が入る。Codex を使わないランでは出ない
+- [x] `status --json` に `codex.trust` が出る
+- [x] `reifu codex trust` が `unknown` のときだけ末尾に足し、バックアップを作り、今の中身を変えない。`trusted` では書かない。`untrusted` では書かずに `1`。`--dry-run` は書かない
+- [x] テストは本物の `~/.codex/config.toml` を読み書きしない（`CODEX_HOME` を一時ディレクトリにする）
+- [x] すべてのプリセットの `deny_commands` に `reifu codex trust*` がある
+- [x] `README.md`・`HOWTO.md`・設計書に書かれている

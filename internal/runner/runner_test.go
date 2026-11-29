@@ -188,6 +188,7 @@ func put(t *testing.T, root, name, body string) {
 }
 
 func fixture(t *testing.T, withGit bool) (Options, *bytes.Buffer) {
+	t.Setenv("CODEX_HOME", t.TempDir())
 	t.Helper()
 	t.Setenv("REIFU_HELPER_AGENT", "1")
 	t.Setenv("REIFU_HELPER_MODE", "")
@@ -307,7 +308,8 @@ func TestInspectStatusProject(t *testing.T) {
 func TestResolveAgent(t *testing.T) {
 	cfg := model.ReifuConfig{}
 	for name, want := range map[string][]string{
-		"claude": {"claude", "-p"}, "codex": {"codex", "exec", "-s", "workspace-write", "-"},
+		"claude": {"claude", "-p"}, "codex": {"codex", "exec", "-s", "workspace-write", "-c",
+			"sandbox_workspace_write.network_access=false", "-c", `approval_policy="never"`, "-"},
 		"gemini": {"gemini", "-p", ""}, "agy": {"agy", "--mode", "accept-edits", "--output-format", "stream-json", "--print={prompt}"},
 		"antigravity": {"agy", "--mode", "accept-edits", "--output-format", "stream-json", "--print={prompt}"},
 	} {
@@ -317,6 +319,13 @@ func TestResolveAgent(t *testing.T) {
 		}
 	}
 	cfg.Runner.Agents = map[string][]string{"antigravity": {"alias"}, "agy": {"override"}, "claude": {"custom", "-p"}}
+	cfg.Runner.Agents["codex"] = []string{"custom-codex", "--custom-flag"}
+	cfg.Sandbox.NetworkAccess = true
+	cfg.Sandbox.ApprovalPolicy = model.ApprovalOnRequest
+	custom, err := ResolveAgent(cfg, "codex")
+	if err != nil || !custom.IsCustom || !reflect.DeepEqual(custom.Argv, cfg.Runner.Agents["codex"]) {
+		t.Fatalf("custom codex = %+v (%v)", custom, err)
+	}
 	for _, tc := range []struct{ name, exe string }{{"antigravity", "alias"}, {"agy", "override"}, {"claude", "custom"}} {
 		a, err := ResolveAgent(cfg, tc.name)
 		if err != nil || !a.IsCustom || a.Argv[0] != tc.exe {

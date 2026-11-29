@@ -31,8 +31,13 @@ func StripExtendedPrefix(path string) string {
 // uses to normalize the spelling of every ancestor.
 func ResolvePath(path string) (string, error) {
 	resolved, err := filepath.EvalSymlinks(path)
+	if err == nil {
+		// EvalSymlinks does not follow directory junctions (mount points), so
+		// walk the result once more to resolve any that remain.
+		return walkExisting(resolved, 0)
+	}
 	if !errors.Is(err, os.ErrPermission) {
-		return resolved, err
+		return "", err
 	}
 	absolute, err := filepath.Abs(path)
 	if err != nil {

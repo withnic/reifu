@@ -15,24 +15,33 @@ import (
 // WriteFileAtomic writes UTF-8 text at a project-relative path, preserving
 // existing permissions and replacing the destination entry after syncing.
 func WriteFileAtomic(root, target string, data []byte) error {
-	return writeFileAtomic(root, target, data, true)
+	return writeFileAtomic(root, target, data, true, true)
+}
+
+// WriteFileAtomicPreservingBytes replaces a user config or backup verbatim.
+// A new file is private because the config may contain credentials.
+func WriteFileAtomicPreservingBytes(root, target string, data []byte) error {
+	return writeFileAtomic(root, target, data, true, false)
 }
 
 // WriteNewFileAtomic publishes a file only if its destination is still absent.
 func WriteNewFileAtomic(root, target string, data []byte) error {
-	return writeFileAtomic(root, target, data, false)
+	return writeFileAtomic(root, target, data, false, true)
 }
 
-func writeFileAtomic(root, target string, data []byte, replace bool) error {
+func writeFileAtomic(root, target string, data []byte, replace, normalize bool) error {
 	path, err := withinRoot(root, target)
 	if err != nil {
 		return err
 	}
-	data, err = normalizeText(path, data)
-	if err != nil {
-		return err
+	mode := os.FileMode(0600)
+	if normalize {
+		data, err = normalizeText(path, data)
+		if err != nil {
+			return err
+		}
+		mode = 0644
 	}
-	mode := os.FileMode(0644)
 	info, err := os.Lstat(path)
 	if err == nil {
 		if !replace {

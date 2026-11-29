@@ -14,6 +14,7 @@ cmd/reifu/main.go               # CLIエントリーポイント・フラグ解�
         ├── internal/model/     # ドメインモデル・定数・バリデーション・構造化エラー型（依存なし）
         ├── internal/jsonc/     # ゼロ依存 JSONC ストリッパー・パーサー・コメント保持編集
         ├── internal/compiler/  # .reifu.jsonc <-> Claude JSON / Codex TOML / Gemini JSON 変換・3wayマージ
+        ├── internal/codextrust/ # Codex 利用者設定の信頼確認・明示的な登録
         ├── internal/syncer/    # .reifu.state.json を使ったドリフト検知・--import 逆取り込みエンジン
         ├── internal/scan/      # Git 差分の機密チェック・許可リスト・結果の伏字化
         ├── internal/runner/    # `reifu run` フェーズ実装→コミット→レビュー→コミット自動オーケストレーター
@@ -334,6 +335,14 @@ reifu/
 * HTTP とアーカイブ処理は `internal/app`、実行ファイルの交換・復元および Windows の次回起動時のバックアップ削除は `internal/fsx`、端末と導入元の判定は `internal/sysenv` が担当する。取得先と HTTP クライアント、通知の時計とキャッシュ位置を差し替え、ローカルの HTTP サーバーと一時ディレクトリだけで検証する。
 * Release の取得は HTTPS に限定し、Go 標準のプロキシ設定に従う。Release JSON の上限は 1 MiB、待ち時間は明示確認で 10 秒、対話実行の通知で 3 秒とする。
 
+### ADR-013 — Codex の起動設定とプロジェクトの信頼（2026-11-29）
+
+* Codex は未信頼のプロジェクトの `.codex/config.toml` を読み飛ばす。組み込みランナーは正本のサンドボックスモード、ネットワーク可否、承認ポリシーを `-s` と `-c` で直接渡し、信頼状態にかかわらずランに適用する。
+* プロジェクトの rules は同じ起動引数で渡せないため、未信頼時は stderr で適用されないことと信頼登録の手順を知らせる。
+* 信頼登録は利用者の設定に残り、以後の Codex セッションにも影響する。書き込みは明示的な `reifu codex trust` に限定し、既存設定のバックアップを取る。明示的な `untrusted` は利用者が Codex の設定で変更する。
+* `internal/codextrust` は `CODEX_HOME` または利用者のホームから設定を解決し、パス解決とアトミック書き込みに `sysenv` と `fsx` を使う。設定パス、読み取り、書き込みはテストで差し替えられる。
+* 通常は設定の末尾にプロジェクト表を追加する。対象の表がすでにあり `trust_level` がない場合は、TOML の表を重複させないよう既存の表にキーを追加する。
+
 # **5\. エージェントディレクトリ存在判定ポリシー**
 
 * `reifu sync` 実行時、`.reifu.jsonc` の `agents.targets` に含まれる各エージェント（`claude`, `codex`, `gemini`）について、プロジェクト直下の対応ディレクトリ（`.claude/`, `.codex/`, `.gemini/`）の存在を確認する。
@@ -363,6 +372,8 @@ reifu/
 コンパニオンは `reifu` をサブプロセスとして起動し、標準入出力と終了コードを扱う。`preset list`、`sync`、`link`、`new`、`init`、`status`、`logs`、`run`、`phase`、`scan`、`version`（`--check` を含む）、`update` の `--json` は標準出力に単一の JSON 値を返す。`sync` とセットアップの警告は JSON の `warnings` で取得できる。`link --check --json` の Exit 3 でも検査結果を読める。`sandbox network --json` はネットワークの現在値と、正本の変更および同期の有無を返す。ダッシュボードは `status --json` の `sandbox` と、`run_started` / `run_plan` の `network_access` を参照できる。`status --json` の `runner` からは Git 状態、フェーズ、エージェントの検出結果、最新ランを取得する。Git 検査の上限は 5 秒で、最新ランは読み取りに成功した場合に返す。
 
 shikiban は `version --check --json` で版を確認し、利用者が選んだ場合に `update --json` で更新する。ラン中は更新を呼ばず、ランのプロセス終了を待つ。レスポンスと終了コードは [コンパニオン API](02_data_modeling.md#コンパニオン-api-のレスポンス) を参照。
+
+Codex の信頼表示には `status --json` の `codex.trust` と、`run_started`、dry-run の `run_plan` の `codex_trust` を使う。信頼登録が選ばれたときは `codex trust --json` を起動する。
 
 `run --stream-json` は `--json` と排他で、進捗と正規化済みエージェント出力を NDJSON で送る。ログファイルへの保存は継続する。イベント書き出しを直列化し、ロック取得順は `agentStream.mu` → `execution.eventMu` とする。標準出力の読み手が止まると、エージェント出力の書き込みにも背圧がかかる。親プロセスは標準出力と標準エラーを並行して読み続ける。端末通知のフォールバックは標準エラーに送り、ランサマリ書き込み失敗などの警告テキストはストリーム時に破棄する。
 

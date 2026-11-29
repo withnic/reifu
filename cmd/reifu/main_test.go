@@ -154,6 +154,7 @@ func TestPhaseAgentProcess(t *testing.T) {
 
 func phaseCLI(t *testing.T) cliTest {
 	t.Helper()
+	t.Setenv("CODEX_HOME", t.TempDir())
 	t.Setenv("REIFU_CLI_TEST_AGENT", "1")
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)

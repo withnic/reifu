@@ -65,6 +65,11 @@ type StatusReport struct {
 	Targets      map[AgentName]TargetReport `json:"targets"`
 	Runner       *RunnerStatus              `json:"runner,omitempty"`
 	Sandbox      *SandboxStatus             `json:"sandbox,omitempty"`
+	Codex        *CodexStatus               `json:"codex,omitempty"`
+}
+
+type CodexStatus struct {
+	Trust string `json:"trust"`
 }
 
 type SyncReport struct {
