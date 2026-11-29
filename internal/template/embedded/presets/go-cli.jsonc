@@ -58,7 +58,7 @@
   "sandbox": {
     "mode": "workspace-write",
     "approval_policy": "never",
-    "network_access": false
+    "network_access": true
   },
   "hooks": {
     "verify_command": "reifu hook verify"

@@ -59,11 +59,11 @@ reifu sandbox network [dir] [--json]      # 今の値を出すだけ
 
 ## 4. 受け入れ基準
 
-- [ ] すべてのプリセットの `network_access` が `true` になっている（プリセットのテスト）
-- [ ] `reifu sandbox network on|off` が `.reifu.jsonc` の値だけを書き換え、コメント・ほかのキーを残す。キーや `sandbox` がないときは足す。同じ値なら書かない
-- [ ] 書き換えのあとに Codex の設定へ反映される。sync が止まったときは sync と同じ終了コードになる
-- [ ] 読めない・検査に通らない `.reifu.jsonc` では何も書かずに終了コード `1`
-- [ ] `--json` の形が §3.2 のとおり
-- [ ] `reifu status --json` に `sandbox.network_access` が出る
-- [ ] `network_access: false` で依存をダウンロードするプリセットなら、ランの最初に注意が出て、`run_started` に `network_access: false` が入る。`minimal` では出ない
-- [ ] `README.md`・`HOWTO.md`・設計書に書かれている
+- [x] すべてのプリセットの `network_access` が `true` になっている（プリセットのテスト）
+- [x] `reifu sandbox network on|off` が `.reifu.jsonc` の値だけを書き換え、コメント・ほかのキーを残す。キーや `sandbox` がないときは足す。同じ値なら書かない
+- [x] 書き換えのあとに Codex の設定へ反映される。sync が止まったときは sync と同じ終了コードになる
+- [x] 読めない・検査に通らない `.reifu.jsonc` では何も書かずに終了コード `1`
+- [x] `--json` の形が §3.2 のとおり
+- [x] `reifu status --json` に `sandbox.network_access` が出る
+- [x] `network_access: false` で依存をダウンロードするプリセットなら、ランの最初に注意が出て、`run_started` に `network_access: false` が入る。`minimal` では出ない
+- [x] `README.md`・`HOWTO.md`・設計書に書かれている

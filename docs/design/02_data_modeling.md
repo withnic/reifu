@@ -83,8 +83,8 @@
     "mode": "workspace-write",
     // "never" | "on-request" | "untrusted"（省略時は "never"。danger-full-access との併用不可）
     "approval_policy": "never",
-    // false の場合、Codex CLI で network_access = false を強制する
-    "network_access": false
+    // 内蔵プリセットでは true。キーを省略すると false
+    "network_access": true
   },
 
   // 完了検証フック（Claude Code の Stop フック、Gemini CLI の AfterAgent フックに反映）
@@ -468,6 +468,7 @@ type ReifuConfig struct {
 | `reifu new <dir>` | `--name <str>` / `--preset <name>` / `--spec <file>` / `--strict` / `--no-docs` / `--no-settings` / `--no-hooks` / `--link-mode <mode>` / `--agents <csv>` / `--dry-run` | 新規ディレクトリ `<dir>`（必須・既存時はエラー）を作成して雛形生成・リンク作成・初期コンパイル・state 保存。既定は `allow_commands: ["*"]`＋強化 `deny_commands`、`--strict` 指定時はプリセットの `strict_allow_commands` を使用。`--spec` 指定時は既存仕様書を `docs/specs/000_source_spec.md` へ取り込み `prompts/phase0.md` を仕様書ベースモードで生成。 |
 | `reifu init [dir]` | `--name <str>` / `--preset <name>` / `--spec <file>` / `--strict` / `--no-docs` / `--no-settings` / `--no-hooks` / `--link-mode <mode>` / `--agents <csv>` / `--force` / `--dry-run` | 既存ディレクトリへの雛形生成・リンク作成・初期コンパイル・state 保存。`--strict` 指定時はプリセットの `strict_allow_commands` を使用。`--agents` 指定時は `.reifu.jsonc` の `agents.targets` にも指定値のみ設定する。ホームディレクトリ直下は無条件拒否。 |
 | `reifu link [dir]` | `--mode <mode>` / `--check` / `--force` | `AGENTS.md` からのリンク検証（`--check` 不一致時は Exit `3`）および再構築。 |
+| `reifu sandbox network [on\|off] [dir]` | `--json` | 正本のネットワーク設定を照会・変更する。変更時はコメントと他のキーを保持し、アトミック書き込み後に通常の同期を行う。 |
 | `reifu sync [dir]` | `--import` / `--force` / `--create` / `--no-hooks` / `--dry-run` | `.reifu.jsonc` から各エージェント設定への非破壊同期・逆取り込み。 |
 | `reifu status [dir]` | `--quiet` / `--json` | 環境判定・リンク状態・設定同期状態の診断出力。`--json` 時は `stdout` に単一 JSON のみ出力。 |
 | `reifu preset list` | （なし） | 内蔵およびユーザー設定ディレクトリ（`os.UserConfigDir()/reifu/presets/`）のプリセット一覧を表示（オーバーライド元も明示）。 |
@@ -486,6 +487,7 @@ type ReifuConfig struct {
 {
   "root": "/abs/path/to/project",
   "env": "windows",
+  "sandbox": {"mode": "workspace-write", "network_access": true},
   "state_missing": false,
   "has_issues": false,
   "links": [
@@ -565,6 +567,10 @@ type ReifuConfig struct {
 | `PhaseListReport` | `root`, `phases`（昇順の `PhaseListEntry` 必須配列）, `orphans`（台帳にあるが対応する `.md` がない名前の昇順必須配列）。`PhaseListEntry` は `name`, `status`（`completed` / `pending`）, `decided_by`（`ledger` / `run` / `none`）, `at`（任意）, `run_id`（任意） |
 | `PhaseMarkReport` | `root`, `changed`（更新されたフェーズ名の昇順必須配列）, `unchanged`（台帳と現在の判定が既に同じ `status` だった名前の昇順必須配列。新しいランで台帳と逆の状態に上書きされている場合は時刻を更新して `changed` にする）, `commit`（作成した短い SHA または空文字）, `dry_run` |
 
+[`sandbox network`](../specs/011_network_default.md) の `--json` は `{"network_access":true,"changed":true,"synced":true}` を返す。照会と変更不要時は `changed` と `synced` がともに `false` で Exit 0。正本の読み取り・検証エラーは Exit 1 で stdout は空。書き込み後に同期がドリフト・衝突で止まった場合は正本の変更を保持し、`changed: true` と `synced: false` を返す。終了コード（ドリフト・衝突は Exit 2）と stderr は通常の同期と同じ。
+
+`status --json` には正本が存在する場合に `"sandbox": {"mode":"workspace-write","network_access":true}` が含まれる。`network_access` の省略時は `false`。正本が存在しない場合は `sandbox` を省略する。
+
 `status --json` は既存のレポートに `runner` を追加する。`runner.pending_phases` は必須配列で、現在の `runner.phases` のうち完了済みでない名前を昇順で返す。完了済み判定は Git 管理の台帳 `prompts/phases/completed.json` と全ラン履歴（`.reifu.run.json` および `.reifu/runs/<run_id>/run.json`、同一 `run_id` はチェックポイント優先、`started_at` 降順・同値は `run_id` 降順）を組み合わせて行う。各フェーズ（大文字小文字非区別）について、台帳の項目（時刻 `at`）と、そのフェーズを含む最も新しいラン（時刻 `started_at`）のうち新しい方で判定し、同値なら台帳を優先する（片方のみならそちら、どちらもなければ未完了）。台帳が勝てば `status == "completed"`、ランが勝てばそのランでの `status == "completed"` で完了済みとする。読めない・壊れた `run.json` や初回保存前の未作成ファイルは警告を出さずに飛ばし、破損した台帳は `status` では飛ばしてラン履歴のみで判定する。台帳も読めるラン記録もなければ `runner.phases` と同じになる。`runner.latest_run` は最新のランの要約（取得できなければ省略）。ランナーの状態は `has_issues` と `status --quiet` の終了判定から独立している。設定ファイルが未作成のディレクトリでも `status --json` は `runner` と `state_missing: true` を返す。
 
 `run --skip-completed` は、台帳と履歴から未完了と判定したフェーズだけを、フェーズ順に新しいランに記録する。`--phase` または `--from` と併用した場合は、指定範囲に絞ってから判定する。`--resume` との併用は Exit 1 になる。読めない・壊れた `run.json` は stderr に 1 行ずつ警告を出して飛ばし（初回保存前の未作成ファイルは警告なし）、台帳も読めるラン記録もなければ警告を出して指定範囲の全フェーズを対象とする。破損した台帳は Exit 1 でエラー終了する。実行対象がなければ「実行するフェーズがない」と報告し、`phases: []` の完了済みランを保存して Exit 0 を返す。`--dry-run` は対象フェーズだけを計画に含め、保存を行わない。
@@ -596,14 +602,16 @@ type ReifuConfig struct {
 
 コマンドは起動環境を受け継ぎ、`REIFU_RUN_ID`、`REIFU_ROOT`、`REIFU_RUN_STATUS`、`REIFU_EXIT_CODE`、`REIFU_COMPLETED`、`REIFU_TOTAL` を同じ値で受け取る。エージェントの起動環境からは `REIFU_ON_FINISH` を除く。
 
+`go-cli`、`rust-cli`、`ts-web`、`ts-electron` で `sandbox.network_access` が `false` の場合、`run` は依存ダウンロードに関する注意を stderr に出して続行する。注意は dry-run でも表示する。
+
 ## `RunEvent` の NDJSON スキーマ
 
 `run --stream-json` は各行を UTF-8 / LF の JSON オブジェクトとして出力する。常に `schema_version: 1`、`type`、`timestamp`（UTC RFC3339Nano）、`elapsed_ms` を含む。`elapsed_ms` が意味を持つのは `heartbeat`、`step_completed`、`phase_completed`、`phase_failed` で、他のイベントでは `0` になる。以下の追加フィールドは空なら省略する。
 
 | `type` | 主な追加フィールド |
 | --- | --- |
-| `run_plan` | `plan` |
-| `run_started` | `run_id`, `state` |
+| `run_plan` | `plan`, `network_access`（真偽値） |
+| `run_started` | `run_id`, `state`, `network_access`（真偽値） |
 | `phase_started` | `phase`, `phase_index`（1 始まり）, `phase_total`, `step` |
 | `step_started` | フェーズ識別情報, `step`, `agent`, `path`, `warning`（カスタムエージェント） |
 | `log` | フェーズ識別情報, `step`, `agent`, `text` |

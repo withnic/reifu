@@ -34,6 +34,11 @@ func projectConfig(root string, required bool) (model.ReifuConfig, error) {
 		cfg.Links.Targets = []string{"CLAUDE.md", "GEMINI.md"}
 		return cfg, nil
 	}
+	return parseProjectConfig(data)
+}
+
+func parseProjectConfig(data []byte) (model.ReifuConfig, error) {
+	var cfg model.ReifuConfig
 	if err := jsonc.Unmarshal(data, &cfg); err != nil {
 		return cfg, fmt.Errorf("parse %s: %w", syncer.MasterPath, err)
 	}

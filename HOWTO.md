@@ -172,6 +172,10 @@ reifu phase list       # 台帳から引き継がれた完了状態を確認
 
 Claude Code 専用スキルは、共有スキルとは別の名前で `.claude/skills/<name>/SKILL.md` に手動配置できます。正本にも管理履歴にもないディレクトリはそのまま利用できます。正本から削除したスキルの管理済みリンクは同期時に削除されます。リンクを独立ディレクトリに置き換えていた場合は警告が出るので、内容を確認してから `--force` で削除してください。同じ名前で共有スキルを新規登録するときも、宛先の置き換えには `--force` が必要です。
 
+### エージェントのネットワーク設定
+
+内蔵プリセットで作成したプロジェクトでは、Codex の `workspace-write` でネットワークを既定で許可します。既存プロジェクトで依存のダウンロードが止まる場合は `reifu sandbox network on` を実行してください。`off` で制限を戻し、`reifu sandbox network` で現在値を確認できます。変更時は `.reifu.jsonc` のコメントを保持し、通常の `sync` と同じ処理で反映します。ドリフト・衝突で Exit 2 が返った場合は正本の変更が残るため、衝突を解消して `reifu sync` を実行してください。
+
 ## 3. クロスプラットフォーム検証フック（`reifu hook verify`）
 
 `go-cli` / `ts-web` / `ts-electron` / `rust-cli` プリセットでは、Claude Code の `Stop` フックおよび Gemini CLI の `AfterAgent` フックに `"reifu hook verify"` が設定されます。
@@ -230,7 +234,7 @@ Go コードの変更や再ビルドなしで、JSONC ファイルを 1 個置�
        ],
        "deny_paths": [".env", ".env.*", "**/.env", "**/.env.*"]
      },
-     "sandbox": { "mode": "workspace-write", "approval_policy": "never", "network_access": false },
+     "sandbox": { "mode": "workspace-write", "approval_policy": "never", "network_access": true },
      "hooks": { "verify_command": "reifu hook verify" },
      "workflow": {
        "stack": "C++ (CMake)",
@@ -433,6 +437,8 @@ reifu logs -f                         # 実装ログを追従。Ctrl+C で終了
 ---
 
 ## 7. コンパニオンから CLI を呼び出す
+
+ネットワークスイッチには `status --json` の `sandbox.mode` と `sandbox.network_access` を使います。変更は `reifu sandbox network on <dir> --json`（無効化は `off`）で行い、`network_access`、`changed`、`synced` と終了コードを読み取ります。`run_started` と dry-run の `run_plan` の `network_access` はラン開始時の値です。
 
 1. `reifu preset list --json` でプリセットを選ぶ。`reifu new <dir> --dry-run --json` または `reifu init <dir> --dry-run --json` で予定を表示し、適用時に `--dry-run` を外す。
 2. `reifu status <dir> --json` で設定とランナーの状態を読む。`reifu sync <dir> --dry-run --json` は変更予定と警告を返し、`reifu sync <dir> --json` で適用する。

@@ -93,6 +93,9 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 			if err := parsed.Validate(); err != nil {
 				t.Fatalf("rendered .reifu.jsonc failed validation: %v", err)
 			}
+			if !cfg.Sandbox.NetworkAccess || !parsed.Sandbox.NetworkAccess {
+				t.Fatalf("%s must enable network access in the builtin and rendered config", name)
+			}
 			if !slices.Equal(cfg.Permissions.AllowCommands, []string{"*"}) {
 				t.Fatalf("%s default allow_commands = %v, want [*]", name, cfg.Permissions.AllowCommands)
 			}

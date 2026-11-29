@@ -49,6 +49,11 @@ type TargetState struct {
 	RulesFileSHA256       string     `json:"rules_file_sha256,omitempty"`
 }
 
+type SandboxStatus struct {
+	Mode          SandboxMode `json:"mode"`
+	NetworkAccess bool        `json:"network_access"`
+}
+
 // StatusReport matches the JSON schema for `reifu status --json`.
 type StatusReport struct {
 	Root         string                     `json:"root"`
@@ -59,6 +64,7 @@ type StatusReport struct {
 	Skills       []LinkReport               `json:"skills,omitempty"`
 	Targets      map[AgentName]TargetReport `json:"targets"`
 	Runner       *RunnerStatus              `json:"runner,omitempty"`
+	Sandbox      *SandboxStatus             `json:"sandbox,omitempty"`
 }
 
 type SyncReport struct {

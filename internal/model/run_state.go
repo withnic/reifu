@@ -169,6 +169,7 @@ type RunEvent struct {
 	ElapsedMS      int64        `json:"elapsed_ms"`
 	Status         PhaseStatus  `json:"status,omitempty"`
 	Error          string       `json:"error,omitempty"`
+	NetworkAccess  *bool        `json:"network_access,omitempty"`
 	Warning        string       `json:"warning,omitempty"`
 	DeniedCommands []string     `json:"denied_commands,omitempty"`
 	Plan           *RunPlan     `json:"plan,omitempty"`

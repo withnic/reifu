@@ -1339,6 +1339,7 @@ func TestProjectWorkflow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	contains(t, string(override), `"network_access": true`)
 	override = bytes.Replace(override, []byte("go run *"), []byte("go list *"), 1)
 	if err := os.WriteFile(filepath.Join(s.presets, "go-cli.jsonc"), override, 0644); err != nil {
 		t.Fatal(err)

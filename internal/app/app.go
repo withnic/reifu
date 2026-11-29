@@ -33,6 +33,7 @@ Commands:
   init [dir]     Initialize reifu in an existing directory
   link [dir]     Verify or rebuild AGENTS.md links (CLAUDE.md, GEMINI.md)
   sync [dir]     Compile .reifu.jsonc to agent configs and detect drift
+  sandbox        Show or change agent network access (network [on|off])
   status [dir]   Show environment, link, and sync status (--json, --quiet)
   preset         List or export presets (list, export)
   hook           Run cross-platform agent hooks (verify)
@@ -43,7 +44,7 @@ Commands:
   version        Show version and build commit hash (--json)
   help [cmd]     Show help for reifu or a specific command
 
-JSON output is also available for new, init, link, sync, preset list, and phase.`
+JSON output is also available for new, init, link, sync, sandbox network, preset list, and phase.`
 
 func jsonEncoder(w io.Writer) *json.Encoder {
 	encoder := json.NewEncoder(w)
@@ -89,6 +90,8 @@ func (c CLI) run(args []string) error {
 		return c.link(args[1:])
 	case "sync":
 		return c.sync(args[1:])
+	case "sandbox":
+		return c.sandbox(args[1:])
 	case "status":
 		return c.status(args[1:])
 	case "preset":
@@ -116,7 +119,7 @@ func (c CLI) help(args []string) error {
 	switch args[0] {
 	case "new", "init", "link", "sync", "status", "version", "run", "logs", "scan":
 		return c.run([]string{args[0], "--help"})
-	case "preset", "hook", "phase":
+	case "preset", "hook", "phase", "sandbox":
 		if len(args) >= 2 {
 			return c.run([]string{args[0], args[1], "--help"})
 		}

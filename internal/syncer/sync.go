@@ -89,6 +89,11 @@ func Sync(root string, options Options) (result Result, err error) {
 	return result, err
 }
 
+// SyncLocked runs sync while the caller holds the project lock.
+func SyncLocked(root string, options Options) (Result, error) {
+	return sync(root, options, nil)
+}
+
 // SyncInit compiles the proposed master during init. The caller holds the
 // project lock, except when previewing with DryRun.
 func SyncInit(root string, options Options, master []byte) (Result, error) {

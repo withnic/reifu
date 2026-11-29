@@ -40,7 +40,7 @@ reifu/
 ├── .claude/
 │   └── settings.json                   # Claude Code 用設定（Stopフック・権限ガードレール）
 ├── .codex/
-│   ├── config.toml                     # Codex CLI 用設定（workspace-write & network_access=false）
+│   ├── config.toml                     # Codex CLI 用設定（workspace-write & プリセットでは network_access=true）
 │   └── rules/
 │       └── reifu.rules                 # Codex CLI Execpolicy 禁止コマンドルール（deny_commands から生成）
 ├── .gemini/
@@ -319,6 +319,12 @@ reifu/
 * ランとフックでは `scan` を変更すると停止する。利用者がラン外で変更を確認してコミットした許可リストを使うことで、エージェントが同じ差分で検査対象を除外できなくする。
 * CLI 出力、ログ、コンパニオンに渡す結果では値を伏せる。検査結果の保存や共有で秘密情報が再露出するのを防ぐ。ランの `secret_scan_failed` イベントには件数だけを渡す。
 
+### ADR-011: 内蔵プリセットのネットワークを既定で許可（2026-11-29）
+
+* 依存キャッシュのない環境でも初回ランでパッケージを取得できるよう、全内蔵プリセットで `sandbox.network_access: true` を明示する。破壊コマンドは `deny_commands` で制限し、Codex の書き込み範囲は `workspace-write` で制限する。
+* 既存プロジェクトのネットワーク方針を維持するため、正本の自動移行は行わず、キー省略時は `false` のままにする。利用者が `reifu sandbox network on|off` で明示的に切り替える。
+* 正本の更新と通常の同期を同じプロジェクトロック内で行う。ドリフトや衝突で同期が止まっても利用者が指定した値を正本に残し、通常の同期と同じ方法で解消できるようにする。
+
 # **5\. エージェントディレクトリ存在判定ポリシー**
 
 * `reifu sync` 実行時、`.reifu.jsonc` の `agents.targets` に含まれる各エージェント（`claude`, `codex`, `gemini`）について、プロジェクト直下の対応ディレクトリ（`.claude/`, `.codex/`, `.gemini/`）の存在を確認する。
@@ -345,7 +351,7 @@ reifu/
 
 ## コンパニオンとのプロセス連携
 
-コンパニオンは `reifu` をサブプロセスとして起動し、標準入出力と終了コードを扱う。`preset list`、`sync`、`link`、`new`、`init`、`status`、`logs`、`run`、`phase`、`scan`、`version` の `--json` は標準出力に単一の JSON 値を返す。`sync` とセットアップの警告は JSON の `warnings` で取得できる。`link --check --json` の Exit 3 でも検査結果を読める。ダッシュボードは `status --json` の `runner` から Git 状態、フェーズ、エージェントの検出結果、最新ランを取得する。Git 検査の上限は 5 秒で、最新ランは読み取りに成功した場合に返す。
+コンパニオンは `reifu` をサブプロセスとして起動し、標準入出力と終了コードを扱う。`preset list`、`sync`、`link`、`new`、`init`、`status`、`logs`、`run`、`phase`、`scan`、`version` の `--json` は標準出力に単一の JSON 値を返す。`sync` とセットアップの警告は JSON の `warnings` で取得できる。`link --check --json` の Exit 3 でも検査結果を読める。`sandbox network --json` はネットワークの現在値と、正本の変更および同期の有無を返す。ダッシュボードは `status --json` の `sandbox` と、`run_started` / `run_plan` の `network_access` を参照できる。`status --json` の `runner` からは Git 状態、フェーズ、エージェントの検出結果、最新ランを取得する。Git 検査の上限は 5 秒で、最新ランは読み取りに成功した場合に返す。
 
 `run --stream-json` は `--json` と排他で、進捗と正規化済みエージェント出力を NDJSON で送る。ログファイルへの保存は継続する。イベント書き出しを直列化し、ロック取得順は `agentStream.mu` → `execution.eventMu` とする。標準出力の読み手が止まると、エージェント出力の書き込みにも背圧がかかる。親プロセスは標準出力と標準エラーを並行して読み続ける。端末通知のフォールバックは標準エラーに送り、ランサマリ書き込み失敗などの警告テキストはストリーム時に破棄する。
 

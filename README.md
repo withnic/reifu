@@ -94,6 +94,7 @@ reifu sync
 | :---- | :---- |
 | `reifu new <dir>` | 新規ディレクトリを作成し、雛形・リンク・各エージェント設定を生成 |
 | `reifu init [dir]` | 既存の空フォルダ／Git リポジトリに `reifu` を導入 |
+| `reifu sandbox network [on\|off] [dir]` | ネットワーク設定を照会・変更し、変更時に同期（`--json` 対応） |
 | `reifu sync [dir]` | `.reifu.jsonc` を各エージェント設定へ非破壊コンパイル（`--import`, `--dry-run`, `--no-hooks` 対応） |
 | `reifu status [dir]` | 環境・リンク・同期状態を診断（`--json`, `--quiet` 対応） |
 | `reifu run [dir]` | フェーズを順番に実装・レビューし、ローカルにコミット（`--resume`, `--skip-completed` 対応） |
@@ -111,6 +112,10 @@ reifu sync
 `reifu run --on-finish '<command>'` はラン終了後に指定コマンドを 1 回実行します。CLI 指定がなければ `REIFU_ON_FINISH` を使い、`--on-finish=""` で無効にできます。コマンドはプロジェクトルートで起動し、結果の JSON を標準入力から受け取ります。PowerShell 通知と Slack 投稿の例は [HOWTO](HOWTO.md#終了コマンド) を参照してください。
 
 ---
+
+## エージェントのネットワーク
+
+全内蔵プリセットは、依存を取得できるように Codex の `workspace-write` でネットワークを既定で許可します。既存プロジェクトで切り替えるには `reifu sandbox network on` または `reifu sandbox network off` を実行します。引数なしの `reifu sandbox network` で現在値を確認できます。
 
 ## コミット・push 前の機密チェック
 
@@ -132,6 +137,10 @@ reifu run ./my-app --implementer codex --reviewer claude --stream-json --cancel-
 ```
 
 操作コマンドは単一 JSON 値を標準出力に返す。`link --check` はリンクに問題があると JSON を出して Exit 3 になる。`status` の `runner` で Git、フェーズ、未完了フェーズ（`pending_phases`）、エージェント、最新ランを確認できる。`pending_phases` と `run --skip-completed` は、Git 管理されるフェーズ完了台帳 `prompts/phases/completed.json`（時刻 `at`）と、`.reifu.run.json`・`.reifu/runs/<run_id>/run.json` の全ラン履歴（同一 `run_id` はチェックポイント優先・`started_at` 降順・同値は `run_id` 降順で各フェーズを含む最も新しいラン）のうち新しい方で完了／未完了を判断する（大文字小文字非区別、同時刻は台帳優先、壊れた `run.json` は飛ばす）。`run --skip-completed` のラン記録と件数は実行対象のフェーズだけを含む。プロジェクト全体の完了状態とコミットは `reifu phase list --json` で確認し、手動切替には `reifu phase mark / unmark` を使う。同期とセットアップの警告は `warnings` に入る。
+
+`status --json` の `sandbox` に `mode` と `network_access` が入ります。`sandbox network on --json` は `network_access`、`changed`、`synced` を返します。ドリフト・衝突で同期が止まると Exit 2 になり、正本の変更は残ります。
+
+`run --stream-json` の `run_started` と dry-run の `run_plan` に `network_access` が入ります。
 
 `run --stream-json` は 1 行 1 イベントで、各行に `elapsed_ms` が入る。所要時間を報告するのは `heartbeat`、`step_completed`、`phase_completed`、`phase_failed` で、それ以外では `0` になる。終端は `run_plan` / `run_completed` / `run_failed` のいずれか 1 行で、早期エラーでは CLI が `run_failed` を補う。ブロックによる Exit 2 は `blocked`、それ以外のフォールバックは `failed`。`agy` のヘッドレス自動拒否で停止した場合は `phase_failed` / `run_failed` に `denied_commands` が含まれ、`reifu logs` および `.reifu/runs/<run-id>/<phase>_commands.json` でも確認できる。`implement_commit` / `review_commit` から再開したステップは `commit` / `step_completed` のみを発行する。端末通知のフォールバックは標準エラーに出力され、ストリーム時のランサマリ書き込み警告などは破棄される。
 

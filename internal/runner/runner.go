@@ -165,7 +165,7 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		if e.reviewer.Name != "" {
 			plan.Reviewer = &e.reviewer
 		}
-		e.emit(model.RunEvent{Type: model.EventRunPlan, Plan: plan})
+		e.emit(model.RunEvent{Type: model.EventRunPlan, Plan: plan, NetworkAccess: &e.Config.Sandbox.NetworkAccess})
 		return Result{Plan: plan}, nil
 	}
 	if err := fsx.EnsureDirWithinRoot(root, ".reifu"); err != nil {
@@ -511,7 +511,7 @@ func (e *execution) execute(ctx context.Context) (runErr error) {
 		return err
 	}
 	if e.EventSink != nil {
-		e.emit(model.RunEvent{Type: model.EventRunStarted, State: e.snapshot()})
+		e.emit(model.RunEvent{Type: model.EventRunStarted, State: e.snapshot(), NetworkAccess: &e.Config.Sandbox.NetworkAccess})
 	}
 	defer func() {
 		e.finishedAt = time.Now().UTC()

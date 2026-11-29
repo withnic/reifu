@@ -14,7 +14,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/withnic/reifu/internal/jsonc"
 	"github.com/withnic/reifu/internal/model"
 	"github.com/withnic/reifu/internal/runner"
 	"github.com/withnic/reifu/internal/syncer"
@@ -166,12 +165,15 @@ func (c CLI) runPhases(args []string) (runErr error) {
 		return err
 	}
 	if data != nil {
-		if err := jsonc.Unmarshal(data, &opts.Config); err != nil {
-			return fmt.Errorf("parse %s: %w", syncer.MasterPath, err)
+		opts.Config, err = parseProjectConfig(data)
+		if err != nil {
+			return err
 		}
-		opts.Config.ApplyDefaults()
-		if err := opts.Config.Validate(); err != nil {
-			return fmt.Errorf("validate %s: %w", syncer.MasterPath, err)
+	}
+	if !opts.Config.Sandbox.NetworkAccess {
+		switch opts.Config.Project.Preset {
+		case "go-cli", "rust-cli", "ts-web", "ts-electron":
+			fmt.Fprintln(c.Stderr, "エージェントのネットワークが許されていません（sandbox.network_access: false）。依存をダウンロードできずに止まることがあります。許すには `reifu sandbox network on` を実行してください。")
 		}
 	}
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)

@@ -44,6 +44,9 @@ func (c CLI) status(args []string) error {
 		Root: root, Env: string(env), Links: linked, Skills: state.Skills, Targets: state.Targets,
 		StateMissing: state.StateMissing, HasIssues: state.StateMissing || state.HasSkillIssues,
 	}
+	if cfg.Version != 0 {
+		report.Sandbox = &model.SandboxStatus{Mode: cfg.Sandbox.Mode, NetworkAccess: cfg.Sandbox.NetworkAccess}
+	}
 	for _, link := range report.Links {
 		report.HasIssues = report.HasIssues || !linkOK(cfg.Links.Mode, link)
 	}
