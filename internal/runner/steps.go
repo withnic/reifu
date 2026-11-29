@@ -346,6 +346,9 @@ func (e *execution) banner(i int, p *model.PhaseRunRecord, step string, a AgentC
 
 func (e *execution) agent(ctx context.Context, i int, p *model.PhaseRunRecord, step string, a AgentCommand, executable, path string, prompt []byte, log io.Writer) (bool, error) {
 	prompt = bytes.TrimPrefix(prompt, []byte{0xef, 0xbb, 0xbf})
+	if !a.IsCustom {
+		prompt = withPromptAddition(prompt, a.Name, e.promptAdditions[a.Name])
+	}
 	var cmdArgs []string
 	var stdin io.Reader
 	if usesPromptArg(a.Argv) {

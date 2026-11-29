@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path"
 	"slices"
 	"strings"
 
@@ -135,6 +136,11 @@ func (c CLI) presetApply(args []string) error {
 		// Ignore the backup before publishing it, and publish the master last
 		// so a failed scaffold write leaves the old preset available for retry.
 		for _, file := range files {
+			if dir := path.Dir(file); dir != "." {
+				if err := fsx.EnsureDirWithinRoot(root, dir); err != nil {
+					return err
+				}
+			}
 			if err := fsx.WriteFileAtomicPreservingBytes(root, file, writes[file]); err != nil {
 				return err
 			}
@@ -251,6 +257,29 @@ func switchPresetConfig(raw []byte, current, preset model.ReifuConfig) ([]byte, 
 			deny = append(deny, command)
 		}
 	}
+	// Keep the current agent overrides and add the preset's for agents that
+	// have none yet.
+	if len(preset.Agents.Overrides) != 0 {
+		agents, _ := master["agents"].(map[string]any)
+		if agents == nil {
+			agents = make(map[string]any)
+			master["agents"] = agents
+		}
+		overrides := make(map[string]any)
+		if existing, ok := agents["overrides"].(map[string]any); ok {
+			for agent, value := range existing {
+				overrides[agent] = value
+			}
+		}
+		for agent, override := range preset.Agents.Overrides {
+			if _, ok := overrides[string(agent)]; !ok {
+				overrides[string(agent)] = override
+			}
+		}
+		if err := set(agents, "overrides", "agents.overrides", overrides); err != nil {
+			return nil, nil, err
+		}
+	}
 	if err := errors.Join(
 		set(project, "preset", "project.preset", preset.Project.Preset),
 		set(permissions, "allow_commands", "permissions.allow_commands", preset.Permissions.AllowCommands),
@@ -318,6 +347,20 @@ func (c CLI) planPresetFiles(root string, current, updated model.ReifuConfig) (m
 	previous, err := template.Render(current, true)
 	if err != nil {
 		return nil, nil, err
+	}
+	for file, data := range next {
+		if !strings.HasPrefix(file, syncer.InstructionsDir+"/") {
+			continue
+		}
+		current, err := readRegular(root, file)
+		if err != nil {
+			return nil, nil, err
+		}
+		if current == nil {
+			writes[file] = data
+		} else if !bytes.Equal(current, data) {
+			skipped = append(skipped, file)
+		}
 	}
 	for _, file := range presetPrompts {
 		data, err := readRegular(root, file)

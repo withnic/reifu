@@ -1,0 +1,7 @@
+# Codex だけへの追加の指示
+
+このファイルは `AGENTS.md` に足す、Codex だけへの指示です（`reifu sync` で各エージェントに反映されます）。
+
+* Codex の Windows サンドボックスの中では、Electron の `sandbox: true` が起動を止めます（`node_modules\electron\dist` の権限の確認に通らない）。権限を足してもサンドボックスの中では直りません。
+* そのため、`npm run dev`・`npm run test:e2e`・`npm run package` など Electron を起動するコマンドは実行しないでください。`npm test` には Electron を起動するテストを入れないでください。
+* Electron の起動を伴う確認が必要なときは、手順と期待する結果を `docs/design/03_architecture.md` の手動確認の表に書き、ほかの検査（lint・typecheck・`npm test`）が通れば完了にしてください。Electron が起動しないことを理由に BLOCKED にしないでください。

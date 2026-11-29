@@ -110,7 +110,8 @@ func TestPresetApply(t *testing.T) {
 	}
 	parseCLIJSON(t, out, &preview)
 	if !preview.Changed || preview.Synced || !slices.Contains(preview.Files, presetBackupPath) ||
-		!slices.Equal(preview.Keys, []string{"project.preset", "permissions.allow_commands", "permissions.strict_allow_commands", "hooks", "workflow"}) {
+		!slices.Contains(preview.Files, "docs/agents/codex.md") ||
+		!slices.Equal(preview.Keys, []string{"agents.overrides", "project.preset", "permissions.allow_commands", "permissions.strict_allow_commands", "hooks", "workflow"}) {
 		t.Fatalf("dry-run report = %s", out)
 	}
 	if !reflect.DeepEqual(before, presetSnapshot(t, s.root)) {
@@ -151,6 +152,8 @@ func TestPresetApply(t *testing.T) {
 		}
 	}
 	current.Hooks, current.Workflow = target.Hooks, target.Workflow
+	// The preset's agent overrides are added for agents that have none.
+	current.Agents.Overrides = target.Agents.Overrides
 	updatedMaster := s.read(presetMasterPath)
 	if got := presetConfig(t, updatedMaster); !reflect.DeepEqual(got, current) {
 		t.Fatalf("updated config = %+v, want %+v", got, current)

@@ -187,6 +187,36 @@ Claude Code 専用スキルは、共有スキルとは別の名前で `.claude/s
 
 合うプリセットがない場合（Python など）は `minimal` のまま進め、必要なら `.reifu.jsonc` の `workflow.verify_steps` を自分で設定してください。
 
+### エージェントごとに命令と制限を足す
+
+共通の決まりは `AGENTS.md` と `.reifu.jsonc` に書きます。エージェントの違い（サンドボックスの有無など）に合わせたいときは、そのエージェントだけへの追加を足します。
+
+* **追加の命令**: `docs/agents/<agent>.md`（`claude`・`codex`・`gemini`・`agy`）に書いて `reifu sync` を実行します。
+  * Claude Code: `.claude/rules/reifu-agent.md` に書き出されます（`claude -p` でも読まれます）。
+  * Antigravity: `.agents/rules/reifu-agent.md` に `trigger: always_on` 付きで書き出されます。
+  * Codex・Gemini CLI: `reifu run` がプロンプトの最後に足します（Codex のプロジェクト設定は信頼が要り、Gemini CLI にはプロジェクトのルールの置き場がないため）。対話で起動したときには読まれません。
+  * 書き出したファイルは直接直さず、`docs/agents/` を直してください。直接直すと `reifu status` にドリフトとして出て、`reifu sync` は `--force` まで止まります。`reifu init` は既存の `docs/agents/` を上書きしません。
+* **追加の制限**: `.reifu.jsonc` の `agents.overrides.<agent>` に書きます。
+
+```jsonc
+"agents": {
+  "targets": ["claude", "codex", "gemini"],
+  "overrides": {
+    "codex": {
+      "permissions": {
+        "add_deny_commands": ["npm run dev", "npm run test:e2e", "npm run package"],
+        "remove_allow_commands": ["npm run dev", "npm run package"]
+      },
+      "sandbox": { "network_access": true }
+    }
+  }
+}
+```
+
+使えるキーは `permissions.add_allow_commands`・`add_deny_commands`・`remove_allow_commands`・`add_deny_paths` と `sandbox.mode`・`sandbox.network_access` だけです（知らないキーは設定エラー）。共通の `deny_commands`・`deny_paths` は外せません。`reifu sandbox network` は共通の値だけを変え、上書きのあるエージェントについては注意を出します。
+
+`ts-electron` で作ると、Codex には Electron を起動しない指示（`docs/agents/codex.md`）と、`npm run dev`・`npm run test:e2e`・`npm run package` を止める上書きが入ります。Codex の Windows サンドボックスの中では Electron の `sandbox: true` が起動できないためです。Claude Code など、サンドボックスのないエージェントは今までどおり起動して確かめられます。
+
 ### Codex でプロジェクトを信頼する
 
 組み込みの Codex は、`reifu run` から正本のネットワークと承認の設定を受け取ります。プロジェクトが未信頼の場合は `.codex/` の設定と `deny_commands` から生成した rules が効かないため、ランの冒頭に注意が出ます。信頼状態は `reifu status` で確認できます。

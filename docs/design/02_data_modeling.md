@@ -561,6 +561,12 @@ type ReifuConfig struct {
 
 [`preset apply`](../specs/014_preset_after_phase0.md) の `--json` は `{"preset":"ts-electron","previous":"minimal","changed":true,"files":[…],"skipped":[…],"synced":true,"backup_path":".reifu.jsonc.bak"}` を返す（`files` は名前順）。同じプリセットでは `changed: false` で何も書かずに Exit 0。知らないプリセット・読めない設定・検査に通らない設定は何も書かずに Exit 1。書き換えのあとの sync が止まった場合は、書き換えたファイルを残して `synced: false` と sync と同じ終了コードを返す。`--dry-run` は `changed: true`、`synced: false` と、変わるキーの `keys` を返し、何も書かない。
 
+`agents.overrides.<agent>`（`claude`・`codex`・`gemini`・`agy`）は、そのエージェントに渡す前に共通の設定へ当てる上書き。`permissions.add_allow_commands`・`add_deny_commands`・`remove_allow_commands`（`allow_commands` と `strict_allow_commands` から消す）・`add_deny_paths` と、`sandbox.mode`・`sandbox.network_access` だけを受け付け、知らないキーは設定エラー。共通の deny は消せない。上書きを当てた値で `danger-full-access` と `approval_policy: never` の組み合わせも検査する。
+
+`docs/agents/<agent>.md` は UTF-8・64 KiB まで。`reifu sync` が Claude Code には `.claude/rules/reifu-agent.md`（`agents.targets` にあるときだけ）、Antigravity には `.agents/rules/reifu-agent.md`（先頭に `trigger: always_on` の front matter）として書き出し、書いた中身の SHA-256 を `.reifu.state.json` の `managed_instructions` に残す。書き出したファイルが記録と違う、または reifu が書いていないファイルがあるときは `DRIFTED` で、`sync` は `--force` まで Exit 2。ソースを消すと、reifu が書いたファイルだけを消す。Codex・Gemini CLI は `reifu run` がプロンプトの最後に `## <agent> だけへの追加の指示（docs/agents/<agent>.md）` として足す（組み込みのエージェントだけ）。
+
+`status --json` は、上書きのあるエージェントの `targets.<agent>` に `"overrides": true`、`instructions` に書き出したファイルの `{agent, source, path, status}`、`agent_instructions` に `{"codex":"docs/agents/codex.md"}` のようなソースの一覧を出す。`sync --json` も `instructions` を出す。
+
 `status --json` の `recommended_preset` は、`docs/design/01_project_overview.md` の最初の `<!-- reifu:preset=<name> -->`（`<name>` は英小文字・数字・`-`）の値。記録がない・名前が不正なときは省略する。今のプリセットは `.reifu.jsonc` の `project.preset` で判断する。
 
 `status --json` の `codex` は、正本の `agents.targets` に Codex が含まれる場合だけ出力する。`{"trust":"trusted"}` の値は `trusted`、`untrusted`、`unknown` のいずれか。

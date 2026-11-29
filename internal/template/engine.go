@@ -59,6 +59,14 @@ func RenderWithOptions(cfg model.ReifuConfig, opts RenderOptions) (map[string][]
 		".gitignore":     "common/gitignore.tmpl",
 		".reifu.jsonc":   "common/reifu.jsonc.tmpl",
 	}
+	// Preset-specific additions for one agent (docs/agents/<agent>.md).
+	if agentEntries, err := fs.ReadDir(embedded, "embedded/agents/"+cfg.Project.Preset); err == nil {
+		for _, entry := range agentEntries {
+			if !entry.IsDir() {
+				files["docs/agents/"+strings.TrimSuffix(entry.Name(), ".tmpl")] = "agents/" + cfg.Project.Preset + "/" + entry.Name()
+			}
+		}
+	}
 	if opts.Docs {
 		files["docs/specs/README.md"] = "specs/README.md.tmpl"
 		files["prompts/phases/.gitkeep"] = "prompts/phases/.gitkeep"

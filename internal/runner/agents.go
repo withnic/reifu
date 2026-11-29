@@ -27,6 +27,8 @@ func ResolveAgent(cfg model.ReifuConfig, name string) (AgentCommand, error) {
 			return AgentCommand{Name: normalized, Argv: slices.Clone(argv), IsCustom: true}, nil
 		}
 	}
+	// Built-in commands use the shared settings with agents.overrides applied.
+	cfg = cfg.ForAgent(model.AgentName(normalized))
 	var argv []string
 	switch normalized {
 	case "claude":

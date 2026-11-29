@@ -117,8 +117,16 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(noDocs) != 4 {
-				t.Fatalf("expected 4 files with docs=false, got %d", len(noDocs))
+			want := 4
+			if name == "ts-electron" {
+				// docs/agents/codex.md
+				want = 5
+				if _, ok := noDocs["docs/agents/codex.md"]; !ok {
+					t.Fatalf("ts-electron should render docs/agents/codex.md")
+				}
+			}
+			if len(noDocs) != want {
+				t.Fatalf("expected %d files with docs=false, got %d", want, len(noDocs))
 			}
 		})
 	}

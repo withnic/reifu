@@ -3,7 +3,9 @@ package app
 import (
 	"errors"
 	"fmt"
+	"github.com/withnic/reifu/internal/model"
 	"os"
+	"strings"
 
 	"github.com/withnic/reifu/internal/fsx"
 	"github.com/withnic/reifu/internal/jsonc"
@@ -54,6 +56,7 @@ func (c CLI) sandbox(args []string) error {
 		Synced        bool `json:"synced"`
 	}
 	valid := false
+	var overridden []string
 	read := func() ([]byte, error) {
 		valid = false
 		data, err := readRegular(root, syncer.MasterPath)
@@ -69,10 +72,21 @@ func (c CLI) sandbox(args []string) error {
 		}
 		valid = true
 		report.NetworkAccess = cfg.Sandbox.NetworkAccess
+		overridden = overridden[:0]
+		for _, agent := range model.OverrideAgents {
+			if o, ok := cfg.Agents.Overrides[agent]; ok && o.Sandbox != nil && o.Sandbox.NetworkAccess != nil {
+				overridden = append(overridden, string(agent))
+			}
+		}
 		return data, nil
 	}
 	if _, err := read(); err != nil {
 		return err
+	}
+	if len(overridden) != 0 {
+		if _, err := fmt.Fprintf(c.Stderr, "warning: agents.overrides sets sandbox.network_access for %s; it wins over the shared value\n", strings.Join(overridden, ", ")); err != nil {
+			return err
+		}
 	}
 	enabled := setting == "on"
 	if setting != "" && report.NetworkAccess != enabled {

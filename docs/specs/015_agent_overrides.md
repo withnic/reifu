@@ -38,9 +38,9 @@
 | エージェント | 書き出し先 | 読み込まれ方 |
 |---|---|---|
 | `claude` | `.claude/rules/reifu-agent.md`（中身を写す） | Claude Code は `.claude/rules/*.md` を `CLAUDE.md` と一緒に読む |
-| `codex` | `.codex/config.toml` の `developer_instructions`（中身を文字列で入れる） | Codex は `AGENTS.md` の前に入れる。プロジェクトを信頼していないと読まれない（仕様 013） |
-| `gemini` | `.gemini/settings.json` の `context.fileName` に `["GEMINI.md", "docs/agents/gemini.md"]` 相当（§5 で確かめる形） | Gemini CLI はそれらを文脈として読む |
-| `agy` | `.agents/rules/reifu-agent.md`（中身を写す） | Antigravity は `.agents/rules/*.md` を読む。Gemini CLI は読まない |
+| `codex` | なし（`reifu run` がプロンプトの最後に足す。§5 の結果） | `developer_instructions` は信頼が要り、TOML への埋め込みも要るため使わない |
+| `gemini` | なし（`reifu run` がプロンプトの最後に足す。§5 の結果） | この PC では確かめられなかった |
+| `agy` | `.agents/rules/reifu-agent.md`（先頭に `trigger: always_on` の front matter） | Antigravity は front matter のある `.agents/rules/*.md` を読む。Gemini CLI は読まない |
 
 * 写したファイルの先頭に `<!-- reifu: generated from docs/agents/<agent>.md. Edit the source and run reifu sync. -->` を入れる。中身が変わっていたら（手で直されたら）、ほかの書き出し先と同じくドリフトとして扱う（`status`・`sync` の終了コードは今のまま）。
 * `docs/agents/<agent>.md` は 64 KiB までとし、超えたら設定エラーにする。UTF-8 として読めなければ設定エラーにする。
@@ -74,7 +74,7 @@
 
 ### 3.3 プリセット
 
-* `ts-electron` の `reifu new` / `init` / `preset apply` で、`docs/agents/codex.md` を作る（あれば上書きしない）。中身は次のとおり。
+* `ts-electron` の `reifu new` / `init` / `preset apply` で、`docs/agents/codex.md` を作る（あれば上書きしない。`init --force` でも上書きしない）。中身は次のとおり。
   * 「Codex の Windows サンドボックスの中では Electron の `sandbox: true` が起動できない。`npm run dev`・`npm run test:e2e`・`npm run package` は実行しない」
   * 「Electron の起動を伴う確認が必要なときは、手順を `docs/design/03_architecture.md` の手動確認の表に書き、ほかの検査が通れば完了にする（BLOCKED にしない）」
 * 同時に `agents.overrides.codex.permissions` を、上の例のとおりに入れる。
@@ -86,15 +86,15 @@
 
 ## 4. 受け入れ基準
 
-- [ ] `docs/agents/<agent>.md` が、§3.1 の 4 つの場所に正しく書き出される。ソースを消すと、書き出したものも消える
-- [ ] 書き出したものを手で直すと、`status` でドリフトとして出る
-- [ ] 64 KiB を超える・UTF-8 でない・知らない `overrides` のキーは設定エラーになる
-- [ ] `overrides` の `add_*` / `remove_allow_commands` / `sandbox` が、そのエージェントの設定とランの引数にだけ効く。共通の deny は消せない
-- [ ] `reifu sandbox network` で、上書きのあるエージェントについて注意が出る
-- [ ] `ts-electron` で作ると、`docs/agents/codex.md` と `overrides.codex` が入り、Codex の rules に `npm run dev` の deny が入る。ほかのエージェントの設定は変わらない
-- [ ] `CLAUDE.md`・`GEMINI.md` のハードリンクと `link --check` は今のまま
-- [ ] `status --json` の `overrides` と `agent_instructions`
-- [ ] `README.md`・`HOWTO.md`・設計書に書かれている
+- [x] `docs/agents/<agent>.md` が、§3.1 の 4 つの場所に正しく書き出される。ソースを消すと、書き出したものも消える
+- [x] 書き出したものを手で直すと、`status` でドリフトとして出る
+- [x] 64 KiB を超える・UTF-8 でない・知らない `overrides` のキーは設定エラーになる
+- [x] `overrides` の `add_*` / `remove_allow_commands` / `sandbox` が、そのエージェントの設定とランの引数にだけ効く。共通の deny は消せない
+- [x] `reifu sandbox network` で、上書きのあるエージェントについて注意が出る
+- [x] `ts-electron` で作ると、`docs/agents/codex.md` と `overrides.codex` が入り、Codex の rules に `npm run dev` の deny が入る。ほかのエージェントの設定は変わらない
+- [x] `CLAUDE.md`・`GEMINI.md` のハードリンクと `link --check` は今のまま
+- [x] `status --json` の `overrides` と `agent_instructions`
+- [x] `README.md`・`HOWTO.md`・設計書に書かれている
 
 ## 5. 実装の前に確かめること（結果を `docs/design/03` の ADR に書く）
 
@@ -103,3 +103,10 @@
 * Gemini CLI: `context.fileName` にパス（`docs/agents/gemini.md`）を書けるか。書けなければ、`.gemini/reifu-agent.md` を書き出して、`GEMINI.md` から読まれる形にするか、`context.fileName` にファイル名で足す。
 * Antigravity: `.agents/rules/*.md` が headless の実行（reifu のラン）でも読まれるか。
 * 確かめられないものは、ランのプロンプトの最後に `docs/agents/<agent>.md` を足す形で代わりにする（そのエージェントだけ）。
+
+### §5 の結果（2026-11-29）
+
+* Claude Code 2.1.332: `.claude/rules/*.md` は `claude -p` でも、信頼していないフォルダーでも読まれた。
+* Antigravity 1.5.20: `.agents/rules/*.md` は、front matter の `trigger: always_on` があるときだけ headless で読まれた。
+* Codex: 利用枠の上限で確かめられなかった。`developer_instructions` は信頼が要るので、プロンプトに足す形にした。
+* Gemini CLI 0.71.1: Gemini Code Assist の終了で動かず確かめられなかった。プロンプトに足す形にした。信頼していないフォルダーでは headless の起動を拒否した。

@@ -72,10 +72,13 @@ type execution struct {
 	implementPath, reviewPath string
 	agySettingsRel            string
 	agySettingsData           []byte
-	gitRepo                   bool
-	ledger                    *model.PhaseLedger
-	eventMu                   sync.Mutex
-	finishedAt                time.Time
+	// promptAdditions holds docs/agents/<agent>.md for agents that have no
+	// project file of their own for it (ADR-015).
+	promptAdditions map[string][]byte
+	gitRepo         bool
+	ledger          *model.PhaseLedger
+	eventMu         sync.Mutex
+	finishedAt      time.Time
 }
 
 func (e *execution) emit(ev model.RunEvent) {
@@ -380,10 +383,13 @@ func (e *execution) prepare() error {
 			return err
 		}
 	}
+	if err := e.loadPromptAdditions(); err != nil {
+		return err
+	}
 	needsAgyImpl := !e.implementer.IsCustom && e.implementer.Name == "agy"
 	needsAgyRev := !e.run.NoReview && !e.reviewer.IsCustom && e.reviewer.Name == "agy"
 	if needsAgyImpl || needsAgyRev {
-		data, ok, err := compiler.CompileAgySettings(e.Config)
+		data, ok, err := compiler.CompileAgySettings(e.Config.ForAgent(model.AgentAgy))
 		if err != nil {
 			return err
 		}

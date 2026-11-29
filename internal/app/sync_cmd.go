@@ -41,6 +41,7 @@ func (c CLI) sync(args []string) error {
 			ChangedPaths: append([]string{}, result.ChangedPaths...),
 			Warnings:     append([]string{}, result.Warnings...),
 			Targets:      result.Targets, Skills: append([]model.LinkReport{}, result.Skills...),
+			Instructions: result.Instructions,
 		}))
 	}
 	if err != nil {

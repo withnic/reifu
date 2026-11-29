@@ -190,7 +190,8 @@ func (c CLI) setupProject(command string, args []string, requireNew bool) error 
 					if bytes.Equal(current, proposed) {
 						continue
 					}
-					if target == ".gitattributes" && !*force {
+					// docs/agents/<agent>.md is the user's text: never replace it.
+					if target == ".gitattributes" && !*force || strings.HasPrefix(target, syncer.InstructionsDir+"/") {
 						continue
 					}
 					if target != ".gitignore" && !*force {

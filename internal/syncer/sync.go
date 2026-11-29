@@ -43,8 +43,12 @@ type Result struct {
 	Targets        map[model.AgentName]model.TargetReport
 	Skills         []model.LinkReport
 	HasSkillIssues bool
-	ChangedPaths   []string
-	Warnings       []string
+	Instructions   []model.InstructionReport
+	// HasInstructionIssues reports a generated instruction file that was
+	// edited or that reifu did not write.
+	HasInstructionIssues bool
+	ChangedPaths         []string
+	Warnings             []string
 }
 
 type projectSnapshot struct {
@@ -73,6 +77,12 @@ func Inspect(root string) (Result, error) {
 	plan, err := planSkills(root, snapshot.config, snapshot.state, Options{}, true, true)
 	snapshot.result.Skills = plan.reports
 	snapshot.result.HasSkillIssues = plan.issues
+	if err != nil {
+		return snapshot.result, err
+	}
+	instructions, err := planInstructions(root, snapshot.config, snapshot.state, false)
+	snapshot.result.Instructions = instructions.reports
+	snapshot.result.HasInstructionIssues = len(instructions.drifted) != 0
 	return snapshot.result, err
 }
 
@@ -107,7 +117,7 @@ func PlanNewProject(cfg model.ReifuConfig, options Options, master []byte) (Resu
 		result.Targets[agent] = model.TargetReport{Path: targetPaths[agent], Status: model.StatusStateMissing}
 	}
 	snapshot := projectSnapshot{config: cfg, master: master}
-	_, _, _, _, err := snapshot.plan(options, skillPlan{}, &result)
+	_, _, _, _, err := snapshot.plan(options, skillPlan{}, instructionPlan{}, &result)
 	return result, err
 }
 
@@ -123,7 +133,16 @@ func sync(root string, options Options, proposed []byte) (result Result, err err
 			return err
 		}
 		result.Skills = skills.reports
-		master, targets, rulesChange, state, err := snapshot.plan(options, skills, &result)
+		instructions, err := planInstructions(root, snapshot.config, snapshot.state, options.Force)
+		if err != nil {
+			return err
+		}
+		result.Instructions = instructions.reports
+		result.HasInstructionIssues = len(instructions.drifted) != 0
+		if len(instructions.drifted) != 0 && !options.Force {
+			return &model.ExitError{Code: model.ExitDrift, Err: fmt.Errorf("%s changed externally; edit the source in %s/ and use --force to overwrite", strings.Join(instructions.drifted, ", "), InstructionsDir)}
+		}
+		master, targets, rulesChange, state, err := snapshot.plan(options, skills, instructions, &result)
 		if wErr := writeWarnings(options.Warnings, result.Warnings); wErr != nil {
 			return wErr
 		}
@@ -153,6 +172,9 @@ func sync(root string, options Options, proposed []byte) (result Result, err err
 					return err
 				}
 			}
+		}
+		if err := instructions.apply(root); err != nil {
+			return err
 		}
 		if rulesChange.write {
 			if err := fsx.EnsureDirWithinRoot(root, path.Dir(CodexRulesPath)); err != nil {
@@ -249,7 +271,7 @@ func readProject(root string, create bool, proposed []byte) (projectSnapshot, er
 				}
 			}
 		}
-		snapshot.result.Targets[agent] = model.TargetReport{Path: target, Status: status}
+		snapshot.result.Targets[agent] = model.TargetReport{Path: target, Status: status, Overrides: snapshot.config.HasOverride(agent)}
 	}
 	return snapshot, nil
 }
@@ -291,7 +313,7 @@ func readOptional(root, target string) ([]byte, error) {
 	return data, nil
 }
 
-func (s projectSnapshot) plan(options Options, skills skillPlan, result *Result) ([]byte, map[model.AgentName][]byte, codexRulesChange, []byte, error) {
+func (s projectSnapshot) plan(options Options, skills skillPlan, instructions instructionPlan, result *Result) ([]byte, map[model.AgentName][]byte, codexRulesChange, []byte, error) {
 	var sources []importSource
 	var divergent []string
 	for _, agent := range s.config.Agents.Targets {
@@ -329,11 +351,12 @@ func (s projectSnapshot) plan(options Options, skills skillPlan, result *Result)
 	}
 
 	next := model.ReifuState{
-		Version:         model.CurrentSchemaVersion,
-		MasterSHA256:    SHA256(master),
-		ManagedCommands: slices.Clone(cfg.Permissions.AllowCommands),
-		Targets:         make(map[model.AgentName]model.TargetState),
-		ManagedSkills:   skills.managed,
+		Version:             model.CurrentSchemaVersion,
+		MasterSHA256:        SHA256(master),
+		ManagedCommands:     slices.Clone(cfg.Permissions.AllowCommands),
+		Targets:             make(map[model.AgentName]model.TargetState),
+		ManagedSkills:       skills.managed,
+		ManagedInstructions: instructions.managed,
 	}
 	targets := make(map[model.AgentName][]byte)
 	var rulesChange codexRulesChange
@@ -346,6 +369,8 @@ func (s projectSnapshot) plan(options Options, skills skillPlan, result *Result)
 		if s.state != nil {
 			previous = s.state.Targets[agent]
 		}
+		// Each agent gets the shared settings with its agents.overrides applied.
+		agentCfg := cfg.ForAgent(agent)
 		command := ""
 		if agent != model.AgentCodex {
 			command = compiler.ResolveVerifyCommand(cfg.Hooks, options.TargetOS, options.NoHooks)
@@ -354,7 +379,7 @@ func (s projectSnapshot) plan(options Options, skills skillPlan, result *Result)
 		var hasCodexRules bool
 		if agent == model.AgentCodex {
 			var err error
-			codexRulesOut, hasCodexRules, err = compiler.CompileCodexRules(cfg)
+			codexRulesOut, hasCodexRules, err = compiler.CompileCodexRules(agentCfg)
 			if err != nil {
 				return nil, nil, codexRulesChange{}, nil, fmt.Errorf("compile %s: %w", CodexRulesPath, err)
 			}
@@ -364,7 +389,7 @@ func (s projectSnapshot) plan(options Options, skills skillPlan, result *Result)
 			(!hasCodexRules && previous.RulesPath == "" && s.codexRules == nil)
 		if report.Status == model.StatusInSync && next.MasterSHA256 == s.state.MasterSHA256 &&
 			command == previous.AppliedVerifyCommand &&
-			targetEnvUnchanged(agent, cfg, previous, options.TargetOS) &&
+			targetEnvUnchanged(agent, agentCfg, previous, options.TargetOS) &&
 			codexRulesUnchanged {
 			if err := captureAllowRules(agent, report.Path, s.files[agent], &previous); err != nil {
 				return nil, nil, codexRulesChange{}, nil, err
@@ -378,13 +403,13 @@ func (s projectSnapshot) plan(options Options, skills skillPlan, result *Result)
 		var err error
 		switch agent {
 		case model.AgentClaude:
-			out, applied, err = compiler.CompileClaude(existing, cfg, previous, options.TargetOS, options.NoHooks)
+			out, applied, err = compiler.CompileClaude(existing, agentCfg, previous, options.TargetOS, options.NoHooks)
 		case model.AgentGemini:
-			out, applied, err = compiler.CompileGemini(existing, cfg, previous, options.TargetOS, options.NoHooks)
+			out, applied, err = compiler.CompileGemini(existing, agentCfg, previous, options.TargetOS, options.NoHooks)
 		case model.AgentCodex:
-			out, err = compiler.CompileCodex(existing, cfg)
+			out, err = compiler.CompileCodex(existing, agentCfg)
 			if err == nil && hasCodexRules {
-				applied.AppliedDenyCommands = slices.Clone(cfg.Permissions.DenyCommands)
+				applied.AppliedDenyCommands = slices.Clone(agentCfg.Permissions.DenyCommands)
 				applied.RulesPath = CodexRulesPath
 				applied.RulesFileSHA256 = SHA256(codexRulesOut)
 				if !bytes.Equal(codexRulesOut, s.codexRules) {
@@ -430,9 +455,11 @@ func (s projectSnapshot) plan(options Options, skills skillPlan, result *Result)
 		}
 	}
 	skills.describe(result)
+	result.ChangedPaths = append(result.ChangedPaths, instructions.changedPaths()...)
 	if s.state != nil && len(result.ChangedPaths) == 0 &&
 		next.MasterSHA256 == s.state.MasterSHA256 && reflect.DeepEqual(next.Targets, s.state.Targets) &&
-		maps.EqualFunc(next.ManagedSkills, s.state.ManagedSkills, slices.Equal[[]string]) {
+		maps.EqualFunc(next.ManagedSkills, s.state.ManagedSkills, slices.Equal[[]string]) &&
+		maps.Equal(next.ManagedInstructions, s.state.ManagedInstructions) {
 		return master, targets, codexRulesChange{}, nil, nil
 	}
 	next.LastSyncedAt = time.Now().UTC()

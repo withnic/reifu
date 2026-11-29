@@ -96,8 +96,9 @@ type ProjectMeta struct {
 	Preset string `json:"preset"`
 }
 type AgentsConfig struct {
-	Targets       []AgentName `json:"targets"`
-	CreateMissing bool        `json:"create_missing"`
+	Targets       []AgentName                 `json:"targets"`
+	CreateMissing bool                        `json:"create_missing"`
+	Overrides     map[AgentName]AgentOverride `json:"overrides,omitempty"`
 }
 type LinksConfig struct {
 	Mode    LinkMode `json:"mode"`
@@ -246,6 +247,9 @@ func (c ReifuConfig) Validate() error {
 	}
 	if c.Sandbox.Mode == SandboxDangerFullAccess && c.Sandbox.ApprovalPolicy == ApprovalNever {
 		return invalid("sandbox.approval_policy", fmt.Errorf("%q requires an approval policy other than %q", c.Sandbox.Mode, ApprovalNever))
+	}
+	if err := c.validateOverrides(); err != nil {
+		return err
 	}
 	fields := []struct {
 		name   string

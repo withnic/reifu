@@ -129,6 +129,8 @@ reifu sync
 
 組み込みの Codex を `reifu run` で使うと、プロジェクトの信頼状態にかかわらず、正本のネットワークと承認の設定を起動引数で渡します。Codex が未信頼のプロジェクトの `.codex/` と rules を読み飛ばす場合は、ランの冒頭に注意を表示します。内容を確認してから、そのフォルダーで Codex を開いて信頼するか、`reifu codex trust` を実行してください。明示的な `untrusted` を解除するには、Codex の設定を利用者自身で変更します。
 
+エージェントごとの違いに合わせたいときは、`docs/agents/<agent>.md` にそのエージェントだけへの命令を、`.reifu.jsonc` の `agents.overrides.<agent>` にそのエージェントだけの制限を書きます（[HOWTO](HOWTO.md#エージェントごとに命令と制限を足す)）。`ts-electron` では、Codex に Electron を起動させない設定が最初から入ります。
+
 何を作るかが決まっていないときは `minimal` で作ります。`minimal` の Phase 0 では、エージェントが技術の方針に合う組み込みプリセットを勧め、決めた名前を `docs/design/01_project_overview.md` に `<!-- reifu:preset=<name> -->` として記録します。`reifu status` に勧めのプリセットが表示されたら、内容を確認してから `reifu preset apply <name>` で切り替えます。名前・エージェント・リンク・`sandbox`・`scan`・`runner` は残り、元の設定は `.reifu.jsonc.bak` に保存されます。
 
 ## コミット・push 前の機密チェック

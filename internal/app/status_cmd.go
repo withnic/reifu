@@ -48,10 +48,16 @@ func (c CLI) status(args []string) error {
 	}
 	report := model.StatusReport{
 		Root: root, Env: string(env), Links: linked, Skills: state.Skills, Targets: state.Targets,
-		StateMissing: state.StateMissing, HasIssues: state.StateMissing || state.HasSkillIssues,
+		StateMissing: state.StateMissing, HasIssues: state.StateMissing || state.HasSkillIssues || state.HasInstructionIssues,
+		Instructions: state.Instructions,
 	}
 	if cfg.Version != 0 {
 		report.Sandbox = &model.SandboxStatus{Mode: cfg.Sandbox.Mode, NetworkAccess: cfg.Sandbox.NetworkAccess}
+		if found, err := syncer.AgentInstructions(root); err != nil {
+			return err
+		} else if len(found) != 0 {
+			report.AgentInstructions = found
+		}
 		if slices.Contains(cfg.Agents.Targets, model.AgentCodex) {
 			report.Codex = &model.CodexStatus{Trust: codextrust.DefaultStore(c.HomeDir).Check(root)}
 		}
@@ -120,7 +126,16 @@ func (c CLI) printStatus(report model.StatusReport) error {
 	slices.Sort(agents)
 	for _, agent := range agents {
 		target := report.Targets[agent]
-		if _, err := fmt.Fprintf(c.Stdout, "%s  %s  %s\n", agent, target.Status, target.Path); err != nil {
+		overrides := ""
+		if target.Overrides {
+			overrides = "  (agents.overrides)"
+		}
+		if _, err := fmt.Fprintf(c.Stdout, "%s  %s  %s%s\n", agent, target.Status, target.Path, overrides); err != nil {
+			return err
+		}
+	}
+	for _, instruction := range report.Instructions {
+		if _, err := fmt.Fprintf(c.Stdout, "%s  %s  %s (from %s)\n", instruction.Agent, instruction.Status, instruction.Path, instruction.Source); err != nil {
 			return err
 		}
 	}

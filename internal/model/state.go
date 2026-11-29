@@ -24,12 +24,15 @@ const (
 )
 
 type ReifuState struct {
-	Version         SchemaVersion             `json:"version"`
-	LastSyncedAt    time.Time                 `json:"last_synced_at"`
-	MasterSHA256    string                    `json:"master_sha256"`
-	ManagedCommands []string                  `json:"managed_commands"`
-	ManagedSkills   map[string][]string       `json:"managed_skills,omitempty"`
-	Targets         map[AgentName]TargetState `json:"targets"`
+	Version         SchemaVersion       `json:"version"`
+	LastSyncedAt    time.Time           `json:"last_synced_at"`
+	MasterSHA256    string              `json:"master_sha256"`
+	ManagedCommands []string            `json:"managed_commands"`
+	ManagedSkills   map[string][]string `json:"managed_skills,omitempty"`
+	// ManagedInstructions maps each generated agent instruction file to the
+	// SHA-256 of the content reifu wrote, so edits and foreign files are kept.
+	ManagedInstructions map[string]string         `json:"managed_instructions,omitempty"`
+	Targets             map[AgentName]TargetState `json:"targets"`
 }
 
 type TargetState struct {
@@ -67,6 +70,10 @@ type StatusReport struct {
 	Runner            *RunnerStatus              `json:"runner,omitempty"`
 	Sandbox           *SandboxStatus             `json:"sandbox,omitempty"`
 	Codex             *CodexStatus               `json:"codex,omitempty"`
+	// Instructions are the files generated from docs/agents/<agent>.md.
+	Instructions []InstructionReport `json:"instructions,omitempty"`
+	// AgentInstructions maps each agent to its docs/agents/<agent>.md source.
+	AgentInstructions map[AgentName]string `json:"agent_instructions,omitempty"`
 }
 
 type CodexStatus struct {
@@ -81,6 +88,7 @@ type SyncReport struct {
 	Warnings     []string                   `json:"warnings"`
 	Targets      map[AgentName]TargetReport `json:"targets"`
 	Skills       []LinkReport               `json:"skills"`
+	Instructions []InstructionReport        `json:"instructions,omitempty"`
 }
 
 type LinkCommandReport struct {
@@ -127,6 +135,15 @@ type LinkReport struct {
 }
 
 type TargetReport struct {
+	Path      string       `json:"path"`
+	Status    TargetStatus `json:"status"`
+	Overrides bool         `json:"overrides,omitempty"`
+}
+
+// InstructionReport describes one file generated from docs/agents/<agent>.md.
+type InstructionReport struct {
+	Agent  AgentName    `json:"agent"`
+	Source string       `json:"source"`
 	Path   string       `json:"path"`
 	Status TargetStatus `json:"status"`
 }
