@@ -103,6 +103,11 @@
       "status": "completed",
       "at": "2026-11-29T14:34:24Z",
       "source": "manual"
+    },
+    "19_agent_limits": {
+      "status": "completed",
+      "at": "2026-11-29T15:22:10Z",
+      "source": "manual"
     }
   }
 }
