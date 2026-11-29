@@ -24,6 +24,7 @@ type CLI struct {
 	WorkDir string
 	// HomeDir overrides os.UserHomeDir when nonempty (used in tests).
 	HomeDir string
+	updates *updateOptions
 }
 
 const usage = `Usage: reifu <command> [options]
@@ -41,7 +42,8 @@ Commands:
   run [dir]      Execute and review phases (--on-finish, REIFU_ON_FINISH)
   logs [dir]     Show phase run history, logs, and reviews
   phase          List project-wide phase status and commits or mark phases completed/pending (list, mark, unmark)
-  version        Show version and build commit hash (--json)
+  version        Show version and build commit hash (--check, --json)
+  update         Install the latest release (--dry-run, --json)
   help [cmd]     Show help for reifu or a specific command
 
 JSON output is also available for new, init, link, sync, sandbox network, preset list, and phase.`
@@ -80,6 +82,8 @@ func (c CLI) run(args []string) error {
 		return err
 	case "-v", "--version", "version":
 		return c.version(args[1:])
+	case "update":
+		return c.update(args[1:])
 	case "help":
 		return c.help(args[1:])
 	case "new":
@@ -117,7 +121,7 @@ func (c CLI) help(args []string) error {
 		return err
 	}
 	switch args[0] {
-	case "new", "init", "link", "sync", "status", "version", "run", "logs", "scan":
+	case "new", "init", "link", "sync", "status", "version", "update", "run", "logs", "scan":
 		return c.run([]string{args[0], "--help"})
 	case "preset", "hook", "phase", "sandbox":
 		if len(args) >= 2 {

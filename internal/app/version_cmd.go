@@ -103,6 +103,7 @@ func (v VersionInfo) FormatText() string {
 func (c CLI) version(args []string) error {
 	f := c.flags("version", "")
 	asJSON := f.Bool("json", false, "output version information as JSON")
+	check := f.Bool("check", false, "check GitHub for the latest stable release")
 	operands, err := c.parseFlags(f, "version", "", args)
 	if err != nil {
 		return err
@@ -112,6 +113,9 @@ func (c CLI) version(args []string) error {
 	}
 
 	info := CurrentVersionInfo()
+	if *check {
+		return c.checkVersion(info.Version, *asJSON)
+	}
 	if *asJSON {
 		enc := jsonEncoder(c.Stdout)
 		enc.SetIndent("", "  ")

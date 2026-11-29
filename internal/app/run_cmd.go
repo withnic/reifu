@@ -91,6 +91,7 @@ func (c CLI) runPhases(args []string) (runErr error) {
 	if *streamJSON && *asJSON {
 		return errors.New("--stream-json and --json are mutually exclusive")
 	}
+	defer c.updateNotice(*asJSON || *streamJSON)
 	var result runner.Result
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

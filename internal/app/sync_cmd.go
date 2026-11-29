@@ -25,6 +25,7 @@ func (c CLI) sync(args []string) error {
 	if err := c.rejectHomeDir(root); err != nil {
 		return err
 	}
+	defer c.updateNotice(*asJSON)
 	env, err := sysenv.Detect(root)
 	if err != nil {
 		return err

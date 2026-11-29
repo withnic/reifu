@@ -263,6 +263,16 @@ Go コードの変更や再ビルドなしで、JSONC ファイルを 1 個置�
 
 ---
 
+## reifu 本体の更新
+
+1. `reifu version --check` で GitHub の最新正式版を確認します。
+2. GitHub Releases の配布物から導入した場合は `reifu update --dry-run` で現在のパス・版と対象の配布物を確認します。
+3. 実行中のランがすべて終わってから `reifu update` を実行します。reifu は配布物を `checksums.txt` の SHA-256 と照合し、交換後の版を確認します。版が違う場合や確認できない場合は元の実行ファイルに戻します。
+
+winget や Homebrew で入れた場合は、そのパッケージマネージャーで更新します。`go install` で入れた場合は `go install github.com/withnic/reifu/cmd/reifu@latest` を使います。内蔵プリセットの `deny_commands` は `reifu update*` を拒否します。既存プロジェクトでも同じ制限を使うには、正本に追記して `reifu sync` を実行してください。
+
+`run`、`status`、`sync`、`new`、`init` の対話実行では、最大 24 時間に 1 回、自動で版を確認して新しい版があれば stderr に通知します。JSON・NDJSON・quiet 出力、フック、CI、比較不能な版、stderr が端末でない場合には確認しません。`REIFU_NO_UPDATE_CHECK=1` でも自動確認を止められます。
+
 ## 5. OS 別セキュリティガードと終了コード
 
 ### 自動適用される保護
@@ -437,6 +447,8 @@ reifu logs -f                         # 実装ログを追従。Ctrl+C で終了
 ---
 
 ## 7. コンパニオンから CLI を呼び出す
+
+更新ボタンには `version --check --json` の `current`、`latest`、`update_available`、`url`、`comparable` を使用します。利用者が選んだら `update --json` を呼び、`from`、`to`、`updated`、`path` を読みます。両コマンドとも Exit 0 で JSON、Exit 1 で stderr の診断を返します。shikiban はラン中に `update` を呼ばず、reifu プロセスが終了してから更新を許可します。[コンパニオン API の詳細](docs/design/02_data_modeling.md#コンパニオン-api-のレスポンス)
 
 ネットワークスイッチには `status --json` の `sandbox.mode` と `sandbox.network_access` を使います。変更は `reifu sandbox network on <dir> --json`（無効化は `off`）で行い、`network_access`、`changed`、`synced` と終了コードを読み取ります。`run_started` と dry-run の `run_plan` の `network_access` はラン開始時の値です。
 

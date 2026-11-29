@@ -37,6 +37,7 @@
       "reifu hook verify"
     ],
     "deny_commands": [
+      "reifu update*",
       "git push *",
       "git push*",
       "git reset --hard*",

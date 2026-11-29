@@ -78,6 +78,7 @@ func (c CLI) setupProject(command string, args []string, requireNew bool) error 
 	if err := c.rejectHomeDir(root); err != nil {
 		return err
 	}
+	defer c.updateNotice(*asJSON)
 	if requireNew {
 		if _, err := os.Lstat(root); err == nil {
 			return fmt.Errorf("directory %q already exists (use \"reifu init\" for an existing directory)", root)

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 	"unicode/utf8"
 )
@@ -112,9 +113,11 @@ func removeTemp(path string) error {
 
 // OpenRegular opens a regular file for reading. On Windows it retries the transient
 // sharing violation or access denial seen while a writer atomically replaces the file.
+// If the file was present, retry a transient missing name during the same replace.
 func OpenRegular(path string) (*os.File, error) {
 	var file *os.File
-	err := retrySharing(func() error {
+	found := false
+	err := retryFileOperation(func() error {
 		info, err := os.Stat(path)
 		if err != nil {
 			return err
@@ -122,16 +125,23 @@ func OpenRegular(path string) (*os.File, error) {
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("%q must be a regular file", path)
 		}
+		found = true
 		file, err = os.Open(path)
 		return err
+	}, func(err error) bool {
+		return sharingViolation(err) || (runtime.GOOS == "windows" && found && os.IsNotExist(err))
 	})
 	return file, err
 }
 
 func retrySharing(run func() error) error {
+	return retryFileOperation(run, sharingViolation)
+}
+
+func retryFileOperation(run func() error, retryable func(error) bool) error {
 	for i := 0; ; i++ {
 		err := run()
-		if i == 5 || !sharingViolation(err) {
+		if i == 5 || !retryable(err) {
 			return err
 		}
 		time.Sleep(20 * time.Millisecond << i)

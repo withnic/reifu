@@ -325,6 +325,14 @@ reifu/
 * 既存プロジェクトのネットワーク方針を維持するため、正本の自動移行は行わず、キー省略時は `false` のままにする。利用者が `reifu sandbox network on|off` で明示的に切り替える。
 * 正本の更新と通常の同期を同じプロジェクトロック内で行う。ドリフトや衝突で同期が止まっても利用者が指定した値を正本に残し、通常の同期と同じ方法で解消できるようにする。
 
+### ADR-012 — 版の確認と手動更新（2026-11-29）
+
+* 実行ファイルの交換は利用者が明示した `reifu update` に限る。ラン中にエージェントが呼ぶ `reifu hook verify` の挙動が変わるのを防ぎ、利用者が更新時点を把握できるようにする。内蔵プリセットでは `reifu update*` を拒否する。
+* shikiban の初回導入と同じく、配布物は同じ Release の `checksums.txt` にある SHA-256 と照合する。配布済みのチェックサムで取り違えや破損を検知でき、署名用の鍵配布や信頼設定を導入せずに初回導入と検証方式をそろえられる。検証範囲は同じ Release 内のチェックサムとの一致までとする。
+* 通知は `run`、`status`、`sync`、`new`、`init` の対話実行終了時に限る。機械出力（`--json`、`--stream-json`、`status --quiet`）、`hook`、`CI` が空でない場合、`REIFU_NO_UPDATE_CHECK=1`、比較不能な版、stderr が端末以外の場合は通信も通知も省く。失敗を含む確認結果と時刻を `os.UserCacheDir()/reifu/update-check.json` に保存し、次の確認まで 24 時間空ける。
+* HTTP とアーカイブ処理は `internal/app`、実行ファイルの交換・復元および Windows の次回起動時のバックアップ削除は `internal/fsx`、端末と導入元の判定は `internal/sysenv` が担当する。取得先と HTTP クライアント、通知の時計とキャッシュ位置を差し替え、ローカルの HTTP サーバーと一時ディレクトリだけで検証する。
+* Release の取得は HTTPS に限定し、Go 標準のプロキシ設定に従う。Release JSON の上限は 1 MiB、待ち時間は明示確認で 10 秒、対話実行の通知で 3 秒とする。
+
 # **5\. エージェントディレクトリ存在判定ポリシー**
 
 * `reifu sync` 実行時、`.reifu.jsonc` の `agents.targets` に含まれる各エージェント（`claude`, `codex`, `gemini`）について、プロジェクト直下の対応ディレクトリ（`.claude/`, `.codex/`, `.gemini/`）の存在を確認する。
@@ -351,7 +359,9 @@ reifu/
 
 ## コンパニオンとのプロセス連携
 
-コンパニオンは `reifu` をサブプロセスとして起動し、標準入出力と終了コードを扱う。`preset list`、`sync`、`link`、`new`、`init`、`status`、`logs`、`run`、`phase`、`scan`、`version` の `--json` は標準出力に単一の JSON 値を返す。`sync` とセットアップの警告は JSON の `warnings` で取得できる。`link --check --json` の Exit 3 でも検査結果を読める。`sandbox network --json` はネットワークの現在値と、正本の変更および同期の有無を返す。ダッシュボードは `status --json` の `sandbox` と、`run_started` / `run_plan` の `network_access` を参照できる。`status --json` の `runner` からは Git 状態、フェーズ、エージェントの検出結果、最新ランを取得する。Git 検査の上限は 5 秒で、最新ランは読み取りに成功した場合に返す。
+コンパニオンは `reifu` をサブプロセスとして起動し、標準入出力と終了コードを扱う。`preset list`、`sync`、`link`、`new`、`init`、`status`、`logs`、`run`、`phase`、`scan`、`version`（`--check` を含む）、`update` の `--json` は標準出力に単一の JSON 値を返す。`sync` とセットアップの警告は JSON の `warnings` で取得できる。`link --check --json` の Exit 3 でも検査結果を読める。`sandbox network --json` はネットワークの現在値と、正本の変更および同期の有無を返す。ダッシュボードは `status --json` の `sandbox` と、`run_started` / `run_plan` の `network_access` を参照できる。`status --json` の `runner` からは Git 状態、フェーズ、エージェントの検出結果、最新ランを取得する。Git 検査の上限は 5 秒で、最新ランは読み取りに成功した場合に返す。
+
+shikiban は `version --check --json` で版を確認し、利用者が選んだ場合に `update --json` で更新する。ラン中は更新を呼ばず、ランのプロセス終了を待つ。レスポンスと終了コードは [コンパニオン API](02_data_modeling.md#コンパニオン-api-のレスポンス) を参照。
 
 `run --stream-json` は `--json` と排他で、進捗と正規化済みエージェント出力を NDJSON で送る。ログファイルへの保存は継続する。イベント書き出しを直列化し、ロック取得順は `agentStream.mu` → `execution.eventMu` とする。標準出力の読み手が止まると、エージェント出力の書き込みにも背圧がかかる。親プロセスは標準出力と標準エラーを並行して読み続ける。端末通知のフォールバックは標準エラーに送り、ランサマリ書き込み失敗などの警告テキストはストリーム時に破棄する。
 

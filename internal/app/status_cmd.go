@@ -19,6 +19,7 @@ func (c CLI) status(args []string) error {
 	if err != nil {
 		return err
 	}
+	defer c.updateNotice(*asJSON || *quiet)
 	env, err := sysenv.Detect(root)
 	if err != nil {
 		return err

@@ -1628,7 +1628,7 @@ func TestHelpAndSpecImport(t *testing.T) {
 	if stderr != "" {
 		t.Fatalf("unexpected help stderr: %q", stderr)
 	}
-	for _, cmd := range []string{"new <dir>", "init [dir]", "link [dir]", "sync [dir]", "status [dir]", "preset", "hook", "version"} {
+	for _, cmd := range []string{"new <dir>", "init [dir]", "link [dir]", "sync [dir]", "status [dir]", "preset", "hook", "version", "update"} {
 		contains(t, out, cmd)
 	}
 	out, stderr = s.run(0, "help", "new")

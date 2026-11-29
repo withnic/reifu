@@ -2,7 +2,7 @@
 
 # **1\. データモデル全体像**
 
-霊符（reifu）が扱うデータはすべてプロジェクトルート配下のローカルファイルとして永続化される。データベースや外部サービスは使用しない。
+プロジェクトの設定と実行状態はプロジェクトルート配下のローカルファイルに保存する。版の確認結果は利用者のキャッシュに保存し、配布情報は GitHub Releases から取得する。
 
 * **`.reifu.jsonc`（プロジェクト設定マスター / SSOT）**: 人間とAIが編集可能なコメント付きJSON形式のマスター設定。
 * **`.reifu.state.json`（同期状態スナップショット）**: 前回 `init` または `sync` 実行時の各設定ファイルのSHA-256ハッシュと管理対象ルールを記録するロックファイル（`.gitignore` 対象）。
@@ -480,6 +480,8 @@ type ReifuConfig struct {
 | `reifu phase list [dir]` | `--json` | 現在のフェーズごとに台帳とラン履歴から完了／未完了と決め手（`ledger` / `run` / `none`）と実装・レビューのコミットを表示。台帳のみに残る項目は `orphans` として出力。 |
 | `reifu phase mark <name>...` | `--dir <dir>` / `--no-commit` / `--dry-run` / `--json` | 指定フェーズを `prompts/phases/completed.json` に `completed`（`source: "manual"`）で記録し、既定では台帳ファイルのみを固定メッセージ `chore(phase): mark completed <name>[, ...]` でコミット。 |
 | `reifu phase unmark <name>...` | `--dir <dir>` / `--no-commit` / `--dry-run` / `--json` | 指定フェーズを `prompts/phases/completed.json` に `pending`（`source: "manual"`）で記録し、既定では台帳ファイルのみを固定メッセージ `chore(phase): mark pending <name>[, ...]` でコミット。 |
+| `reifu version --check` | `--json` | GitHub Releases の最新正式版と現在の版を比較する。 |
+| `reifu update` | `--dry-run` / `--json` | 最新版の配布物を SHA-256 で照合し、実行ファイルを交換して起動確認する。 |
 
 ## **6.2 `reifu status --json` 出力スキーマ**
 
@@ -547,7 +549,7 @@ type ReifuConfig struct {
 | 終了コード | エラー種別 | 発生条件とメッセージ方針 |
 | :---- | :---- | :---- |
 | `0` | 正常終了 | すべての処理が正常完了（`status --quiet` でドリフト・未同期・リンク切れなしの場合も `0`） |
-| `1` | 一般エラー / バリデーション失敗 | 引数不正、`.reifu.jsonc` 構文エラー、バリデーション違反（パストラバーサル・危険構成等）、I/O権限エラー、対象ディレクトリ不存在 |
+| `1` | 一般エラー / バリデーション失敗 | 引数不正、`.reifu.jsonc` 構文エラー、バリデーション違反（パストラバーサル・危険構成等）、I/O権限エラー、対象ディレクトリ不存在、版の確認失敗または更新失敗 |
 | `2` | 設定ドリフト / 衝突 / 危険取り込み検知 | `sync` 時に外部変更（`DRIFTED` / `CONFLICT`）や `--import` 時の危険コマンド・矛盾を検知、または `status --quiet` で `STATE_MISSING` / ドリフト / リンク切れを検知、`hook verify` 失敗、`scan` のエラー（`--strict` では警告も対象）、`run` の安全停止（エージェント異常終了・タイムアウト・Ctrl+C 中断・`BLOCKED_REPORT.md` 検出） |
 | `3` | リンク整合性エラー | `link --check` 時に `CLAUDE.md` / `GEMINI.md` が `AGENTS.md` と異なる inode / 実体になっている場合 |
 
@@ -568,6 +570,10 @@ type ReifuConfig struct {
 | `PhaseMarkReport` | `root`, `changed`（更新されたフェーズ名の昇順必須配列）, `unchanged`（台帳と現在の判定が既に同じ `status` だった名前の昇順必須配列。新しいランで台帳と逆の状態に上書きされている場合は時刻を更新して `changed` にする）, `commit`（作成した短い SHA または空文字）, `dry_run` |
 
 [`sandbox network`](../specs/011_network_default.md) の `--json` は `{"network_access":true,"changed":true,"synced":true}` を返す。照会と変更不要時は `changed` と `synced` がともに `false` で Exit 0。正本の読み取り・検証エラーは Exit 1 で stdout は空。書き込み後に同期がドリフト・衝突で止まった場合は正本の変更を保持し、`changed: true` と `synced: false` を返す。終了コード（ドリフト・衝突は Exit 2）と stderr は通常の同期と同じ。キーを足すときは、直前のメンバーの字下げ（なければ閉じ括弧の字下げ＋1 段）と、その行の改行（LF / CRLF）に合わせる。照会は読み取りだけなのでホームディレクトリでも行えるが、変更はほかの書き込み系コマンドと同じくホームディレクトリ直下を拒否する。
+
+`version --check --json` は `{"current":"0.8.0","latest":"0.8.1","update_available":true,"url":"https://github.com/withnic/reifu/releases/tag/v0.8.1","comparable":true}` を返す。版文字列は先頭の `v` を除く。比較不能なら `comparable: false`、`update_available: false`。有効な Release を取得できれば Exit 0、取得や応答の検証に失敗すると Exit 1 で stdout は空。
+
+`update --json` は `{"from":"0.8.0","to":"0.8.1","updated":true,"path":"/opt/reifu/reifu"}` を返す。パスはリンク解決後の実行ファイルを指す。更新不要・比較不能・プレビューは `updated: false` で Exit 0。更新候補があるプレビューに限り `asset` に配布物の名前が入る。更新失敗時は Exit 1 で stdout は空。shikiban はすべてのランが終了するまで `update` を呼ばない。reifu は更新時にプロジェクトのラン状態を検査しない。
 
 `status --json` には正本が存在する場合に `"sandbox": {"mode":"workspace-write","network_access":true}` が含まれる。`network_access` の省略時は `false`。正本が存在しない場合は `sandbox` を省略する。
 

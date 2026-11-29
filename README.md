@@ -105,6 +105,8 @@ reifu sync
 | `reifu hook verify [dir]` | `.reifu.jsonc` の `workflow.verify_steps` をシェル非経由で検証実行 |
 | `reifu scan [dir]` | 作業ツリーや未 push のコミットの秘密情報・個人情報を検査（`--unpushed` / `--range` / `--json` / `--strict`） |
 | `reifu version` | バージョン・コミットハッシュ・ビルド情報を表示（`--json`、`-v` / `--version` 対応） |
+| `reifu version --check` | GitHub Releases で最新版を確認（`--json` 対応） |
+| `reifu update` | 手動で最新版を導入（`--dry-run` / `--json` 対応） |
 | `reifu help [cmd]` | 全体またはサブコマンド別のヘルプを表示 |
 
 `reifu run --notify` は完了・停止時に通知します。`reifu run --notify=phase` では途中のフェーズ完了時にも通知します。プロジェクトの既定値は `.reifu.jsonc` の `runner.notify`（`off` / `end` / `phase`）で設定できます。未設定時は `off` です。
@@ -112,6 +114,12 @@ reifu sync
 `reifu run --on-finish '<command>'` はラン終了後に指定コマンドを 1 回実行します。CLI 指定がなければ `REIFU_ON_FINISH` を使い、`--on-finish=""` で無効にできます。コマンドはプロジェクトルートで起動し、結果の JSON を標準入力から受け取ります。PowerShell 通知と Slack 投稿の例は [HOWTO](HOWTO.md#終了コマンド) を参照してください。
 
 ---
+
+## reifu 本体の更新
+
+`reifu version --check` で最新版を確認できます。GitHub Releases の配布物から導入した場合は、`reifu update --dry-run` で対象を確認し、ランが終わってから `reifu update` を実行してください。更新時は配布物を SHA-256 で照合します。winget、Homebrew、`go install` で導入した場合は同じ方法で更新してください。
+
+対話実行では、対象コマンドの終了時に新しい版を最大 24 時間に 1 回お知らせします。`REIFU_NO_UPDATE_CHECK=1` でこの通知を止められます。詳しくは [HOWTO](HOWTO.md#reifu-本体の更新) を参照してください。
 
 ## エージェントのネットワーク
 
