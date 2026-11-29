@@ -211,7 +211,7 @@ func (r RunState) Summary() RunSummary {
 			summary.Status = phase.Status
 		}
 	}
-	if summary.Total > 0 && summary.Completed == summary.Total {
+	if r.Phases != nil && summary.Completed == summary.Total {
 		summary.Status = PhaseCompleted
 	}
 	return summary

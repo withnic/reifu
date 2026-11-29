@@ -67,7 +67,7 @@ func validateRunState(run model.RunState) error {
 	if err := model.ValidateRunID(run.RunID); err != nil {
 		return err
 	}
-	if run.Version != 1 || len(run.Phases) == 0 || run.RunDir != runsDir+"/"+run.RunID {
+	if run.Version != 1 || run.Phases == nil || run.RunDir != runsDir+"/"+run.RunID {
 		return fmt.Errorf("invalid metadata for run %q", run.RunID)
 	}
 	seen := make(map[string]bool, len(run.Phases))
@@ -259,6 +259,9 @@ func ReadPhaseLog(root string, run model.RunState, phaseName string) ([]byte, er
 	if err := validateRunState(run); err != nil {
 		return nil, err
 	}
+	if len(run.Phases) == 0 && phaseName == "" {
+		return nil, fmt.Errorf("run %q has no phases: %w", run.RunID, os.ErrNotExist)
+	}
 	i := latestPhase(run)
 	if phaseName != "" {
 		var err error
@@ -276,6 +279,9 @@ func ReadPhaseLog(root string, run model.RunState, phaseName string) ([]byte, er
 func ReadPhaseCommands(root string, run model.RunState, phaseName string) (model.PhaseCommandsLog, error) {
 	if err := validateRunState(run); err != nil {
 		return model.PhaseCommandsLog{}, err
+	}
+	if len(run.Phases) == 0 && phaseName == "" {
+		return model.PhaseCommandsLog{}, fmt.Errorf("run %q has no phases: %w", run.RunID, os.ErrNotExist)
 	}
 	i := latestPhase(run)
 	if phaseName != "" {
@@ -362,7 +368,7 @@ func FollowLog(ctx context.Context, root string, run model.RunState, phaseName s
 	first := -1
 	for {
 		current, err := LoadRun(root, run.RunID)
-		if errors.Is(err, os.ErrNotExist) && first == -1 && len(run.Phases) > 0 {
+		if errors.Is(err, os.ErrNotExist) && first == -1 {
 			// The latest checkpoint can be visible before its initial snapshot.
 			current, err = loadState(root, checkpoint)
 			if err == nil && current.RunID != run.RunID {
@@ -371,6 +377,9 @@ func FollowLog(ctx context.Context, root string, run model.RunState, phaseName s
 		}
 		if err != nil {
 			return err
+		}
+		if len(current.Phases) == 0 && phaseName == "" {
+			return nil
 		}
 		last := latestPhase(current)
 		if phaseName != "" {

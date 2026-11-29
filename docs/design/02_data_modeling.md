@@ -403,7 +403,7 @@ type ReifuConfig struct {
 
 * **読み込み時の検証**: `version != 1`、不正 JSON、`phases` がオブジェクトでない、`status` / `at` / `source` / `run_id` が不正、不正なフェーズ名、または大文字小文字を区別しない名前の重複がある場合は破損とみなす。`reifu status` は破損した台帳をスキップしてラン履歴のみで判定し、`reifu run` と `reifu phase` は破損状態のまま上書きしないよう終了コード `1` でエラー終了する。
 * **初回作成時の履歴取り込み**: 台帳ファイルが未存在の状態で初めて書き込むとき（`reifu run` のフェーズ完了または `reifu phase mark` / `unmark`）は、まずラン履歴（`.reifu.run.json` と `.reifu/runs/<run_id>/run.json`）から完了済みフェーズを `status: "completed"`・`source: "history"`・`at: <そのランの started_at>`・`run_id` 付きで取り込み、今回の変更と同じコミットに含める。
-* **ラン時の自動更新**: フェーズ完了時に `status: "completed"`・`source: "run"`・`run_id` をアトミック書き込みし、そのフェーズの最後のコミット（レビュー修正コミット、`--no-review` 時は実装コミット）に含める（`prompts/phases/completed.json` は `runtimePaths` に含めない）。`--no-commit` では書き込みのみ、`--dry-run` では書かない。`--skip-completed` で引き継いだフェーズや `--resume` で既に完了しているフェーズは書き直さない。
+* **ラン時の自動更新**: フェーズ完了時に `status: "completed"`・`source: "run"`・`run_id` をアトミック書き込みし、そのフェーズの最後のコミット（レビュー修正コミット、`--no-review` 時は実装コミット）に含める（`prompts/phases/completed.json` は `runtimePaths` に含めない）。`--no-commit` では書き込みのみ、`--dry-run` では書かない。`--skip-completed` で除外したフェーズや `--resume` で既に完了しているフェーズは書き直さない。
 
 # **5\. 状態遷移とドリフト検知・逆取り込み（`--import`）アルゴリズム**
 
@@ -467,7 +467,7 @@ type ReifuConfig struct {
 | `reifu hook verify [dir]` | （なし） | `.reifu.jsonc` の `workflow.verify_steps` をシェル非経由で順次実行するクロスプラットフォーム検証フック。`stop_hook_active: true`、`BLOCKED_REPORT.md` 存在、`workflow.require_files` 未存在、未定義 npm スクリプト時は Exit `0` でスキップ。失敗時は `stderr` へ出力し Exit `2`（`stdout` 非汚染）。 |
 | `reifu run [dir]` | `--implementer <agent>` / `--reviewer <agent>` / `--phase <name>` / `--from <name>` / `--no-review` / `--no-commit` / `--allow-dirty` / `--resume` / `--skip-completed` / `--timeout <dur>` / `--notify[=mode]` / `--dry-run` / `--json` | `prompts/phases/*.md` を辞書順に「実装 → コミット → `prompts/review.md` レビュー → コミット」で自動実行。`claude` / `codex` / `gemini` / `agy`（`antigravity`）対応。進捗を `.reifu.run.json`、ログ・レビュー結果を `.reifu/runs/<run-id>/` へ保存。`--notify` で完了／停止時の通知音・OS 通知に対応。 |
 | `reifu logs [dir]` | `--list` / `--run <id>` / `--phase <name>` / `--review` / `-f` (`--follow`) / `--json` | `reifu run` の実行進捗サマリー・実装ログ・レビューレポートを安全に読み取り専用で閲覧（`-f` は都度クローズ方式でロック競合ゼロ）。 |
-| `reifu phase list [dir]` | `--json` | 現在のフェーズごとに台帳とラン履歴から完了／未完了と決め手（`ledger` / `run` / `none`）を表示。台帳のみに残る項目は `orphans` として出力。 |
+| `reifu phase list [dir]` | `--json` | 現在のフェーズごとに台帳とラン履歴から完了／未完了と決め手（`ledger` / `run` / `none`）と実装・レビューのコミットを表示。台帳のみに残る項目は `orphans` として出力。 |
 | `reifu phase mark <name>...` | `--dir <dir>` / `--no-commit` / `--dry-run` / `--json` | 指定フェーズを `prompts/phases/completed.json` に `completed`（`source: "manual"`）で記録し、既定では台帳ファイルのみを固定メッセージ `chore(phase): mark completed <name>[, ...]` でコミット。 |
 | `reifu phase unmark <name>...` | `--dir <dir>` / `--no-commit` / `--dry-run` / `--json` | 指定フェーズを `prompts/phases/completed.json` に `pending`（`source: "manual"`）で記録し、既定では台帳ファイルのみを固定メッセージ `chore(phase): mark pending <name>[, ...]` でコミット。 |
 
@@ -558,13 +558,15 @@ type ReifuConfig struct {
 
 `status --json` は既存のレポートに `runner` を追加する。`runner.pending_phases` は必須配列で、現在の `runner.phases` のうち完了済みでない名前を昇順で返す。完了済み判定は Git 管理の台帳 `prompts/phases/completed.json` と全ラン履歴（`.reifu.run.json` および `.reifu/runs/<run_id>/run.json`、同一 `run_id` はチェックポイント優先、`started_at` 降順・同値は `run_id` 降順）を組み合わせて行う。各フェーズ（大文字小文字非区別）について、台帳の項目（時刻 `at`）と、そのフェーズを含む最も新しいラン（時刻 `started_at`）のうち新しい方で判定し、同値なら台帳を優先する（片方のみならそちら、どちらもなければ未完了）。台帳が勝てば `status == "completed"`、ランが勝てばそのランでの `status == "completed"` で完了済みとする。読めない・壊れた `run.json` や初回保存前の未作成ファイルは警告を出さずに飛ばし、破損した台帳は `status` では飛ばしてラン履歴のみで判定する。台帳も読めるラン記録もなければ `runner.phases` と同じになる。`runner.latest_run` は最新のランの要約（取得できなければ省略）。ランナーの状態は `has_issues` と `status --quiet` の終了判定から独立している。設定ファイルが未作成のディレクトリでも `status --json` は `runner` と `state_missing: true` を返す。
 
-`run --skip-completed` は新しいランを作り、上記と同じ台帳＋履歴の判定規則で完了済みフェーズを引き継ぐ。ラン履歴で完了済み記録がある場合は `status`、`implement_commit`、`review_commit`、`implement_log`、`review_report`、`commands_log`、`duration_ms` を引き継ぎ、台帳のみで完了済みと判定されたフェーズ（`git clone` 直後や手動 `mark` 等）は `status: "completed"` とし、コミットとログのパスは空のまま引き継ぐ。読めない・壊れた `run.json` は stderr に 1 行ずつ警告を出して飛ばし（初回保存前の未作成ファイルは警告なし）、台帳もなく読めるラン記録も 1 つもない場合は stderr に警告を出して全フェーズを対象とする。破損した台帳は Exit 1 でエラー終了する。未完了のフェーズがなければ新しい完了状態を保存して Exit 0 を返す。dry-run では計画に完了済みフェーズを含め、保存を行わない。`--phase`、`--from`、`--resume` との併用は Exit 1 になる。完了済みの記録の `implement_log` / `review_report` / `commands_log` は、検証時に元のランのディレクトリ（`.reifu/runs/<有効な run_id>/<大文字小文字だけ異なってよいフェーズ名>_*`）を指すか、台帳のみで引き継いだ場合はすべて空であることだけが許される。
+`run --skip-completed` は、台帳と履歴から未完了と判定したフェーズだけを、フェーズ順に新しいランに記録する。`--phase` または `--from` と併用した場合は、指定範囲に絞ってから判定する。`--resume` との併用は Exit 1 になる。読めない・壊れた `run.json` は stderr に 1 行ずつ警告を出して飛ばし（初回保存前の未作成ファイルは警告なし）、台帳も読めるラン記録もなければ警告を出して指定範囲の全フェーズを対象とする。破損した台帳は Exit 1 でエラー終了する。実行対象がなければ「実行するフェーズがない」と報告し、`phases: []` の完了済みランを保存して Exit 0 を返す。`--dry-run` は対象フェーズだけを計画に含め、保存を行わない。
+
+`reifu phase list` でプロジェクト全体の状況を確認できる。完了と判定され、かつそのフェーズを含む最も新しいランでも `completed` の場合は、判定の決め手にかかわらずそのランのコミットを表示する。表では `RUN ID` の後ろに `IMPLEMENT COMMIT` と `REVIEW COMMIT` が続き、値がなければ `-` を表示する。`--json` は `implement_commit` と `review_commit` を返し、空の値は省略する。
 
 ## 終了コマンドの標準入力と環境変数
 
 `run --on-finish` / `REIFU_ON_FINISH` の指定は起動時に解決する。ランの状態には保存せず、再開時もその起動時の指定を使う。
 
-標準入力は UTF-8 / LF の単一 JSON オブジェクトで、書き込み後に閉じる。`schema_version: 1`、`event: "run_finished"`、`run_id`、`root`（絶対パス）、`status`（`completed` / `failed` / `blocked`）、`exit_code`（reifu の終了コード）、`started_at`、`finished_at`（UTC RFC3339Nano）、`completed`、`total`、`phases` を含む。失敗時は終端イベントと同じ `error` を含む。中止とタイムアウトは `failed`。件数と `phases` には引き継いだフェーズも含む。各フェーズは `name` と `status`、値がある場合は `implement_commit` と `review_commit` を含む。ログ・レビュー・プロンプトの本文やログ・レビューのパスは含めない。
+標準入力は UTF-8 / LF の単一 JSON オブジェクトで、書き込み後に閉じる。`schema_version: 1`、`event: "run_finished"`、`run_id`、`root`（絶対パス）、`status`（`completed` / `failed` / `blocked`）、`exit_code`（reifu の終了コード）、`started_at`、`finished_at`（UTC RFC3339Nano）、`completed`、`total`、`phases` を含む。失敗時は終端イベントと同じ `error` を含む。中止とタイムアウトは `failed`。件数と `phases` はそのランの記録にあるフェーズが対象。各フェーズは `name` と `status`、値がある場合は `implement_commit` と `review_commit` を含む。ログ・レビュー・プロンプトの本文やログ・レビューのパスは含めない。
 
 コマンドは起動環境を受け継ぎ、`REIFU_RUN_ID`、`REIFU_ROOT`、`REIFU_RUN_STATUS`、`REIFU_EXIT_CODE`、`REIFU_COMPLETED`、`REIFU_TOTAL` を同じ値で受け取る。エージェントの起動環境からは `REIFU_ON_FINISH` を除く。
 
@@ -587,6 +589,6 @@ type ReifuConfig struct {
 | `run_completed` | `run_id`, `status: "completed"`, `state` |
 | `run_failed` | `run_id`, `status: "failed" \| "blocked"`, `error`, `denied_commands`（許可不足で拒否されたコマンドがある場合）, `state` |
 
-`--skip-completed` で引き継いだフェーズは `run_started` と終端イベントの `state` に含まれる。フェーズ単位のイベントは実行したフェーズから送られ、完了数と総数には引き継いだフェーズも含まれる。
+`run_started` と終端イベントの `state.phases`、フェーズイベントの `phase_index` / `phase_total`、`run --json` とラン終了時の表、`logs` の一覧とラン別の表、`status --json` の `runner.latest_run` は、いずれもそのランの記録にあるフェーズを対象とする。
 
 ランごとの終端イベントは `run_plan`、`run_completed`、`run_failed` のうち 1 行。ランナーが終端を送る前にエラー終了した場合は、CLI が `run_failed` を補う。フォールバックの `status` は `BLOCKED_REPORT.md` による Exit 2 で `blocked`、それ以外で `failed` になる。`--resume` で `implement_commit` / `review_commit` から再開したステップでは `commit` / `step_completed` が出て、`step_started` は省略される。キャンセルとタイムアウトはどちらも `failed` になり、`error` の `context canceled` / `context deadline exceeded` で区別できる。

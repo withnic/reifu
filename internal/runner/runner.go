@@ -106,13 +106,16 @@ func (e *execution) phaseEvent(kind model.RunEventType, i int, phase *model.Phas
 
 func Run(ctx context.Context, opts Options) (Result, error) {
 	var selections int
-	for _, selected := range []bool{opts.Phase != "", opts.From != "", opts.Resume, opts.SkipCompleted} {
+	for _, selected := range []bool{opts.Phase != "", opts.From != "", opts.Resume} {
 		if selected {
 			selections++
 		}
 	}
 	if selections > 1 {
-		return Result{}, fmt.Errorf("--phase, --from, --resume and --skip-completed are mutually exclusive")
+		return Result{}, fmt.Errorf("--phase, --from and --resume are mutually exclusive")
+	}
+	if opts.Resume && opts.SkipCompleted {
+		return Result{}, fmt.Errorf("--resume and --skip-completed are mutually exclusive")
 	}
 	if opts.Resume && (opts.NoReview || opts.NoCommit) {
 		return Result{}, fmt.Errorf("resume cannot be combined with --no-review or --no-commit")
@@ -304,9 +307,6 @@ func (e *execution) prepare() error {
 			return err
 		}
 		e.run.Phases = phases
-		if e.SkipCompleted {
-			e.carryCompleted()
-		}
 		if e.Phase != "" || e.From != "" {
 			i, err := phaseIndex(e.run, firstSet(e.Phase, e.From))
 			if err != nil {
@@ -318,6 +318,9 @@ func (e *execution) prepare() error {
 				e.run.Phases = phases[i:]
 			}
 		}
+		if e.SkipCompleted {
+			e.selectPendingPhases()
+		}
 	}
 	e.run.Notify = model.NotifyMode(firstSet(string(e.Notify), string(e.run.Notify), string(e.Config.Runner.Notify), string(model.NotifyOff)))
 	if err := e.run.Notify.Validate(); err != nil {
@@ -325,7 +328,7 @@ func (e *execution) prepare() error {
 	}
 	e.run.Implementer = firstSet(e.Implementer, e.run.Implementer, e.Config.Runner.Implementer)
 	e.run.Reviewer = firstSet(e.Reviewer, e.run.Reviewer, e.Config.Runner.Reviewer, e.run.Implementer)
-	if e.SkipCompleted && e.run.Summary().Status == model.PhaseCompleted {
+	if e.SkipCompleted && len(e.run.Phases) == 0 {
 		fmt.Fprintln(e.Diagnostics, "実行するフェーズがない")
 		return nil
 	}
@@ -385,33 +388,12 @@ func (e *execution) prepare() error {
 	return nil
 }
 
-func (e *execution) carryCompleted() {
-	names := make([]string, len(e.run.Phases))
-	for i, phase := range e.run.Phases {
-		names[i] = phase.Name
-	}
+func (e *execution) selectPendingPhases() {
+	names := phaseNames(e.run.Phases)
 	decisions := decidePhases(e.Root, names, e.ledger, e.Diagnostics)
-	for i := range e.run.Phases {
-		phase := &e.run.Phases[i]
-		d := decisions[strings.ToLower(phase.Name)]
-		if !d.completed {
-			continue
-		}
-		if d.history == nil || d.history.phase.Status != model.PhaseCompleted {
-			// Completed only according to the ledger: no commits or logs to carry.
-			phase.Status = model.PhaseCompleted
-			phase.ImplementLog, phase.ReviewReport, phase.CommandsLog = "", "", ""
-			continue
-		}
-		prior := d.history.phase
-		phase.Status = prior.Status
-		phase.ImplementCommit = prior.ImplementCommit
-		phase.ReviewCommit = prior.ReviewCommit
-		phase.ImplementLog = prior.ImplementLog
-		phase.ReviewReport = prior.ReviewReport
-		phase.CommandsLog = prior.CommandsLog
-		phase.DurationMS = prior.DurationMS
-	}
+	e.run.Phases = slices.DeleteFunc(e.run.Phases, func(phase model.PhaseRunRecord) bool {
+		return decisions[strings.ToLower(phase.Name)].completed
+	})
 }
 
 func firstSet(values ...string) string {
@@ -537,7 +519,7 @@ func (e *execution) execute(ctx context.Context) (runErr error) {
 			e.emit(event)
 		}
 	}()
-	if e.SkipCompleted && e.run.Summary().Status == model.PhaseCompleted {
+	if e.SkipCompleted && len(e.run.Phases) == 0 {
 		e.summary()
 	}
 	for i := range e.run.Phases {

@@ -53,6 +53,10 @@ func ListPhases(root string) (model.PhaseListReport, error) {
 		entry := model.PhaseListEntry{Name: name, Status: model.LedgerPending, DecidedBy: d.decidedBy, RunID: d.runID}
 		if d.completed {
 			entry.Status = model.LedgerCompleted
+			if d.history != nil && d.history.phase.Status == model.PhaseCompleted {
+				entry.ImplementCommit = d.history.phase.ImplementCommit
+				entry.ReviewCommit = d.history.phase.ReviewCommit
+			}
 		}
 		if d.decidedBy != model.DecidedByNone {
 			at := d.at.UTC()

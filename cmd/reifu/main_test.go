@@ -101,7 +101,7 @@ func TestPhaseAgentProcess(t *testing.T) {
 	role := os.Args[len(os.Args)-2]
 	phase := "01_first"
 	for _, name := range []string{
-		"02_second", "03_third", "04_fourth", "05_fifth",
+		"02_second", "03_third", "04_fourth", "05_fifth", "05_failed_then_marked",
 		"01_p1", "02_p2", "03_p3", "04_p4", "05_p5",
 		"06_p6", "07_p7", "08_p8", "09_p9", "10_p10",
 	} {
@@ -479,15 +479,6 @@ func checkPendingPhases(t *testing.T, s cliTest, want ...string) {
 	}
 }
 
-func checkCarriedPhase(t *testing.T, got, prior model.PhaseRunRecord) {
-	t.Helper()
-	if got.Status != model.PhaseCompleted || got.ImplementCommit != prior.ImplementCommit ||
-		got.ReviewCommit != prior.ReviewCommit || got.ImplementLog != prior.ImplementLog ||
-		got.ReviewReport != prior.ReviewReport || got.CommandsLog != prior.CommandsLog || got.DurationMS != prior.DurationMS {
-		t.Fatalf("carried phase %+v differs from prior phase %+v", got, prior)
-	}
-}
-
 func TestRunSkipCompletedCLI(t *testing.T) {
 	s := phaseCLI(t)
 	for _, name := range []string{"03_third", "04_fourth"} {
@@ -536,22 +527,19 @@ func TestRunSkipCompletedCLI(t *testing.T) {
 	out, _ = s.run(model.ExitOK, "run", "--skip-completed", "--dry-run", "--json")
 	var plan model.RunPlan
 	parseCLIJSON(t, out, &plan)
-	if plan.State.Summary().Completed != 4 || plan.State.Summary().Total != 5 ||
-		plan.State.Phases[4].Status != model.PhasePending || s.read(".reifu.run.json") != checkpoint {
+	if plan.State.Summary().Completed != 0 || plan.State.Summary().Total != 1 ||
+		plan.State.Phases[0].Name != "05_fifth" || plan.State.Phases[0].Status != model.PhasePending || s.read(".reifu.run.json") != checkpoint {
 		t.Fatalf("unexpected dry run: %s", out)
 	}
 	missing(t, filepath.Join(s.root, plan.State.RunDir))
 	missing(t, filepath.Join(s.root, "implement-05_fifth.txt"))
-	for i, phase := range prior.Phases {
-		checkCarriedPhase(t, plan.State.Phases[i], phase)
-	}
 
 	out, _ = s.run(model.ExitOK, "run", "--skip-completed", "--stream-json")
 	events = parseRunEvents(t, out)
 	begin, end := events[0], events[len(events)-1]
 	if begin.Type != model.EventRunStarted || end.Type != model.EventRunCompleted || begin.State == nil || end.State == nil ||
-		begin.State.Summary().Completed != 4 || begin.State.Summary().Total != 5 || begin.RunID == prior.RunID ||
-		end.State.Summary().Completed != 5 || end.State.Summary().Total != 5 || end.RunID != begin.RunID {
+		begin.State.Summary().Completed != 0 || begin.State.Summary().Total != 1 || begin.RunID == prior.RunID ||
+		end.State.Summary().Completed != 1 || end.State.Summary().Total != 1 || end.RunID != begin.RunID {
 		t.Fatalf("unexpected events: %s", out)
 	}
 	started = nil
@@ -566,22 +554,47 @@ func TestRunSkipCompletedCLI(t *testing.T) {
 	if !slices.Equal(started, []string{"05_fifth"}) {
 		t.Fatalf("executed %v, want 05_fifth", started)
 	}
-	for i, phase := range prior.Phases {
-		checkCarriedPhase(t, begin.State.Phases[i], phase)
-		checkCarriedPhase(t, end.State.Phases[i], phase)
-	}
 	checkPendingPhases(t, s)
-	out, _ = s.run(model.ExitOK, "logs", "--run", end.RunID, "--phase", "01_first")
-	contains(t, out, "mock implement 01_first")
-	out, _ = s.run(model.ExitOK, "logs", "--review", "--phase", "01_first")
-	contains(t, out, "mock review 01_first")
-	commands, err := runner.ReadPhaseCommands(s.root, *end.State, "01_first")
-	if err != nil || commands.Phase != "01_first" {
-		t.Fatalf("unexpected inherited commands: %+v, %v", commands, err)
+	out, _ = s.run(model.ExitOK, "logs", "--run", end.RunID)
+	contains(t, out, "completed (1/1 completed)")
+	contains(t, out, "05_fifth")
+	if strings.Contains(out, "01_first") {
+		t.Fatalf("skipped phase in run table: %s", out)
 	}
-	contains(t, s.read(end.State.RunDir+"/summary.md"), "../"+prior.RunID+"/01_first_implement.log")
+	_, stderr = s.run(model.ExitGeneral, "logs", "--run", end.RunID, "--phase", "01_first")
+	contains(t, stderr, "unknown phase")
+	out, _ = s.run(model.ExitOK, "logs", "--run", prior.RunID, "--phase", "01_first")
+	contains(t, out, "mock implement 01_first")
+	out, _ = s.run(model.ExitOK, "logs", "--run", prior.RunID, "--review", "--phase", "01_first")
+	contains(t, out, "mock review 01_first")
+	commands, err := runner.ReadPhaseCommands(s.root, *prior, "01_first")
+	if err != nil || commands.Phase != "01_first" {
+		t.Fatalf("unexpected original commands: %+v, %v", commands, err)
+	}
+	summary := s.read(end.State.RunDir + "/summary.md")
+	contains(t, summary, "05_fifth")
+	if strings.Contains(summary, "01_first") {
+		t.Fatalf("skipped phase in summary: %s", summary)
+	}
+	out, _ = s.run(model.ExitOK, "logs", "--list")
+	for _, line := range strings.Split(out, "\n") {
+		if strings.Contains(line, end.RunID) {
+			contains(t, line, "1/1")
+			break
+		}
+		if line == "" {
+			t.Fatalf("missing run in logs --list: %s", out)
+		}
+	}
+	out, _ = s.run(model.ExitOK, "status", "--json")
+	var latest model.StatusReport
+	parseCLIJSON(t, out, &latest)
+	if latest.Runner == nil || latest.Runner.LatestRun == nil || latest.Runner.LatestRun.RunID != end.RunID ||
+		latest.Runner.LatestRun.Completed != 1 || latest.Runner.LatestRun.Total != 1 {
+		t.Fatalf("unexpected latest_run: %s", out)
+	}
 
-	// Carry the same paths across another run and a case-only rename, with no agents configured.
+	// Verify an empty run after a case-only rename and without agent configuration.
 	s.remove("prompts/phases/01_first.md")
 	s.write("prompts/phases/01_FIRST.md", "Implement 01_FIRST\n")
 	s.remove("prompts/review.md")
@@ -597,10 +610,10 @@ func TestRunSkipCompletedCLI(t *testing.T) {
 	out, _ = s.run(model.ExitOK, "logs", "--json")
 	var saved model.RunState
 	parseCLIJSON(t, out, &saved)
-	if saved.RunID != events[1].RunID || saved.Phases[0].Name != "01_FIRST" || saved.Phases[0].File != "prompts/phases/01_FIRST.md" {
+	if saved.RunID != events[1].RunID || saved.Phases == nil || saved.Summary().Total != 0 || saved.Summary().Completed != 0 {
 		t.Fatalf("unexpected saved run: %s", out)
 	}
-	checkCarriedPhase(t, saved.Phases[0], prior.Phases[0])
+	s.run(model.ExitOK, "logs", "-f")
 	checkPendingPhases(t, s)
 
 	// With run history still in .reifu/runs/, removing or corrupting .reifu.run.json
@@ -620,8 +633,8 @@ func TestRunSkipCompletedCLI(t *testing.T) {
 	out, stderr = s.run(model.ExitOK, "run", "--skip-completed", "--dry-run", "--json", "--implementer", "codex", "--no-review")
 	contains(t, stderr, "warning: could not read .reifu.run.json")
 	parseCLIJSON(t, out, &plan)
-	if plan.State.Summary().Completed != 5 || plan.State.Summary().Total != 5 {
-		t.Fatalf("corrupt checkpoint with valid history did not carry phases: %s", out)
+	if plan.State.Summary().Completed != 0 || plan.State.Summary().Total != 0 {
+		t.Fatalf("corrupt checkpoint with valid history did not skip completed phases: %s", out)
 	}
 
 	// Without any run history the Git-tracked phase ledger still knows the
@@ -695,17 +708,20 @@ func TestRunSkipCompletedAcrossHistoryCLI(t *testing.T) {
 		t.Fatalf("want latest_run %s, got %s", run2.RunID, out)
 	}
 
-	// --skip-completed must run only 09 and 10, carrying 01..05 from run1 and 06..08 from run2.
+	// --skip-completed must record and run only 09 and 10.
 	out, _ = s.run(model.ExitOK, "run", "--skip-completed", "--stream-json")
 	events = parseRunEvents(t, out)
 	begin, end := events[0], events[len(events)-1]
 	if begin.State == nil || end.State == nil ||
-		begin.State.Summary().Completed != 8 || begin.State.Summary().Total != 10 ||
-		end.State.Summary().Completed != 10 || end.State.Summary().Total != 10 {
+		begin.State.Summary().Completed != 0 || begin.State.Summary().Total != 2 ||
+		end.State.Summary().Completed != 2 || end.State.Summary().Total != 2 {
 		t.Fatalf("unexpected run 3 events: %s", out)
 	}
 	var started []string
 	for _, ev := range events {
+		if ev.Phase != "" && (ev.PhaseTotal != 2 || ev.PhaseIndex != slices.Index([]string{"09_p9", "10_p10"}, ev.Phase)+1 || ev.PhaseIndex == 0) {
+			t.Fatalf("unexpected phase event counts: %+v", ev)
+		}
 		if ev.Type == model.EventPhaseStarted {
 			started = append(started, ev.Phase)
 		}
@@ -713,18 +729,15 @@ func TestRunSkipCompletedAcrossHistoryCLI(t *testing.T) {
 	if !slices.Equal(started, []string{"09_p9", "10_p10"}) {
 		t.Fatalf("executed %v, want [09_p9 10_p10]", started)
 	}
-	for i := 0; i < 5; i++ {
-		checkCarriedPhase(t, begin.State.Phases[i], run1.Phases[i])
-		checkCarriedPhase(t, end.State.Phases[i], run1.Phases[i])
-	}
-	for i := 0; i < 3; i++ {
-		checkCarriedPhase(t, begin.State.Phases[5+i], run2.Phases[i])
-		checkCarriedPhase(t, end.State.Phases[5+i], run2.Phases[i])
+	for i, name := range started {
+		if begin.State.Phases[i].Name != name || end.State.Phases[i].Name != name {
+			t.Fatalf("unexpected phase order: %s", out)
+		}
 	}
 	checkPendingPhases(t, s)
-	out, _ = s.run(model.ExitOK, "logs", "--run", end.RunID, "--phase", "01_p1")
+	out, _ = s.run(model.ExitOK, "logs", "--run", run1.RunID, "--phase", "01_p1")
 	contains(t, out, "mock implement 01_p1")
-	out, _ = s.run(model.ExitOK, "logs", "--run", end.RunID, "--phase", "06_p6")
+	out, _ = s.run(model.ExitOK, "logs", "--run", run2.RunID, "--phase", "06_p6")
 	contains(t, out, "mock implement 06_p6")
 }
 
@@ -775,17 +788,15 @@ func TestRunSkipCompletedHistoryOverridesAndCorruptCLI(t *testing.T) {
 		t.Fatalf("want pending [03_third], got %s", out)
 	}
 
-	// run --skip-completed must warn about the corrupt run.json and still carry 01_first (run1) and 02_second (run3).
+	// run --skip-completed must warn about the corrupt run.json and still skip 01_first and 02_second.
 	out, stderr = s.run(model.ExitOK, "run", "--skip-completed", "--dry-run", "--json")
 	contains(t, stderr, "20261129T000000Z-0000000000000bad/run.json")
 	var plan model.RunPlan
 	parseCLIJSON(t, out, &plan)
-	if plan.State.Summary().Completed != 2 || plan.State.Summary().Total != 3 ||
-		plan.State.Phases[2].Status != model.PhasePending {
+	if plan.State.Summary().Completed != 0 || plan.State.Summary().Total != 1 ||
+		plan.State.Phases[0].Name != "03_third" || plan.State.Phases[0].Status != model.PhasePending {
 		t.Fatalf("unexpected dry-run plan with corrupt history: %s", out)
 	}
-	checkCarriedPhase(t, plan.State.Phases[0], run1.Phases[0])
-	checkCarriedPhase(t, plan.State.Phases[1], run3.Phases[0])
 }
 
 func TestRunSkipCompletedRestartsFailedPhaseCLI(t *testing.T) {
@@ -813,12 +824,156 @@ func TestRunSkipCompletedRestartsFailedPhaseCLI(t *testing.T) {
 		t.Fatalf("unexpected phase restart: %+v", started)
 	}
 	begin := events[0].State
-	if begin == nil || begin.Phases[1].Status != model.PhasePending || begin.Phases[1].ImplementCommit != "" ||
-		begin.Phases[1].ImplementLog == stopped.Phases[1].ImplementLog {
+	if begin == nil || len(begin.Phases) != 1 || begin.Phases[0].Name != "02_second" || begin.Phases[0].Status != model.PhasePending || begin.Phases[0].ImplementCommit != "" ||
+		begin.Phases[0].ImplementLog == stopped.Phases[1].ImplementLog {
 		t.Fatalf("failed phase was not reset: %s", out)
 	}
-	checkCarriedPhase(t, begin.Phases[0], stopped.Phases[0])
 	checkPendingPhases(t, s)
+}
+
+func TestRunSkipCompletedSelectionsCLI(t *testing.T) {
+	s := phaseCLI(t)
+	s.run(model.ExitOK, "run", "--phase", "01_first")
+	s.write("prompts/phases/03_third.md", "Implement third\n")
+	s.run(model.ExitOK, "phase", "mark", "03_third")
+	for _, tc := range []struct {
+		flag, name string
+		want       []string
+	}{
+		{"--phase", "01_first", nil},
+		{"--phase", "03_third", nil},
+		{"--phase", "02_second", []string{"02_second"}},
+		{"--from", "01_first", []string{"02_second"}},
+		{"--from", "03_third", nil},
+	} {
+		out, _ := s.run(model.ExitOK, "run", "--skip-completed", tc.flag, tc.name, "--dry-run", "--json")
+		var plan model.RunPlan
+		parseCLIJSON(t, out, &plan)
+		var names []string
+		for _, phase := range plan.State.Phases {
+			names = append(names, phase.Name)
+		}
+		if !slices.Equal(names, tc.want) || plan.State.Summary().Completed != 0 {
+			t.Fatalf("%s %s: want %v, got %s", tc.flag, tc.name, tc.want, out)
+		}
+	}
+}
+
+func TestRunSkipCompletedImportsOriginalRunsCLI(t *testing.T) {
+	s := phaseCLI(t)
+	implement := func(flags ...string) model.RunState {
+		t.Helper()
+		out, _ := s.run(model.ExitOK, append([]string{"run", "--json", "--allow-dirty"}, flags...)...)
+		var run model.RunState
+		parseCLIJSON(t, out, &run)
+		return run
+	}
+	first := implement()
+	if first.Summary().Completed != 2 || first.Summary().Total != 2 {
+		t.Fatalf("unexpected first run: %+v", first)
+	}
+	s.remove(model.PhaseLedgerPath)
+	s.write("prompts/phases/03_third.md", "Implement third\n")
+	second := implement("--skip-completed")
+	if second.Summary().Completed != 1 || len(second.Phases) != 1 || second.Phases[0].Name != "03_third" {
+		t.Fatalf("unexpected second run: %+v", second)
+	}
+	s.remove(model.PhaseLedgerPath)
+	s.write("prompts/phases/04_fourth.md", "Implement fourth\n")
+	third := implement("--skip-completed")
+	if third.Summary().Completed != 1 || len(third.Phases) != 1 || third.Phases[0].Name != "04_fourth" {
+		t.Fatalf("unexpected third run: %+v", third)
+	}
+	ledger := readLedgerCLI(t, s)
+	for name, run := range map[string]model.RunState{"01_first": first, "02_second": first, "03_third": second} {
+		entry := ledger.Phases[name]
+		if entry.Status != model.LedgerCompleted || entry.Source != model.LedgerSourceHistory ||
+			entry.RunID != run.RunID || !entry.At.Equal(run.StartedAt.Truncate(time.Second)) {
+			t.Errorf("%s: want history from %s at %s, got %+v", name, run.RunID, run.StartedAt, entry)
+		}
+	}
+}
+
+func TestPhaseListCommitsCLI(t *testing.T) {
+	s := phaseCLI(t)
+	out, _ := s.run(model.ExitOK, "run", "--json")
+	var initial model.RunState
+	parseCLIJSON(t, out, &initial)
+	s.write("prompts/phases/03_manual.md", "Manual phase\n")
+	s.write("prompts/phases/04_pending.md", "Pending phase\n")
+	s.write("prompts/phases/05_failed_then_marked.md", "Failed phase\n")
+	s.git("add", "prompts")
+	s.git("commit", "-qm", "add phases")
+
+	t.Setenv("REIFU_CLI_TEST_FAIL_REVIEW", "02_second")
+	s.run(model.ExitDrift, "run", "--phase", "02_second")
+	t.Setenv("REIFU_CLI_TEST_FAIL_REVIEW", "05_failed_then_marked")
+	out, _ = s.run(model.ExitDrift, "run", "--phase", "05_failed_then_marked", "--allow-dirty", "--json")
+	var failed model.RunState
+	parseCLIJSON(t, out, &failed)
+	if failed.Phases[0].Status != model.PhaseFailed {
+		t.Fatalf("fixture must have a failed phase: %s", out)
+	}
+	// Exercise a failed latest record that still has an implementation commit.
+	failed.Phases[0].ImplementCommit = s.git("rev-parse", "HEAD")
+	fixture, err := json.Marshal(failed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.write(".reifu.run.json", string(fixture)+"\n")
+	s.write(failed.RunDir+"/run.json", string(fixture)+"\n")
+	s.run(model.ExitOK, "phase", "mark", "03_manual", "05_failed_then_marked")
+
+	out, _ = s.run(model.ExitOK, "phase", "list", "--json")
+	var report model.PhaseListReport
+	var raw struct{ Phases []map[string]json.RawMessage }
+	parseCLIJSON(t, out, &report)
+	parseCLIJSON(t, out, &raw)
+	prior := initial.Phases[0]
+	if len(report.Phases) != 5 || prior.ImplementCommit == "" || prior.ReviewCommit == "" {
+		t.Fatalf("unexpected fixture or phase list: %s", out)
+	}
+	for i, want := range []struct {
+		name   string
+		status model.LedgerStatus
+		source model.PhaseDecisionSource
+	}{
+		{"01_first", model.LedgerCompleted, model.DecidedByLedger},
+		{"02_second", model.LedgerPending, model.DecidedByRun},
+		{"03_manual", model.LedgerCompleted, model.DecidedByLedger},
+		{"04_pending", model.LedgerPending, model.DecidedByNone},
+		{"05_failed_then_marked", model.LedgerCompleted, model.DecidedByLedger},
+	} {
+		p := report.Phases[i]
+		if p.Name != want.name || p.Status != want.status || p.DecidedBy != want.source {
+			t.Fatalf("unexpected phase: %+v", p)
+		}
+		if i == 0 {
+			if p.ImplementCommit != prior.ImplementCommit || p.ReviewCommit != prior.ReviewCommit || p.RunID != initial.RunID {
+				t.Fatalf("unexpected phase commits: %+v", p)
+			}
+		} else if raw.Phases[i]["implement_commit"] != nil || raw.Phases[i]["review_commit"] != nil {
+			t.Fatalf("unexpected commit keys for %s: %s", p.Name, out)
+		}
+	}
+
+	out, _ = s.run(model.ExitOK, "phase", "list")
+	rows := strings.Split(strings.TrimSpace(out), "\n")
+	if len(rows) != 6 {
+		t.Fatalf("unexpected table: %s", out)
+	}
+	contains(t, rows[0], "IMPLEMENT COMMIT")
+	contains(t, rows[0], "REVIEW COMMIT")
+	for i, row := range rows[1:] {
+		fields := strings.Fields(row)
+		want := []string{"-", "-"}
+		if i == 0 {
+			want = []string{prior.ImplementCommit, prior.ReviewCommit}
+		}
+		if len(fields) != 7 || fields[0] != report.Phases[i].Name || !slices.Equal(fields[5:], want) {
+			t.Fatalf("unexpected phase row: %s", row)
+		}
+	}
 }
 
 func TestPhaseCLIGuards(t *testing.T) {
@@ -836,8 +991,6 @@ func TestPhaseCLIGuards(t *testing.T) {
 		{"--phase", "01_first", "--from", "02_second"},
 		{"--resume", "--phase", "01_first"},
 		{"--resume", "--from", "01_first"},
-		{"--skip-completed", "--phase", "01_first"},
-		{"--skip-completed", "--from", "02_second"},
 		{"--skip-completed", "--resume"},
 	} {
 		_, stderr := s.run(1, append([]string{"run", "--dry-run", "--implementer", "agy"}, args...)...)
@@ -2000,16 +2153,12 @@ func TestRunSkipCompletedFromLedgerCLI(t *testing.T) {
 		t.Fatalf("executed %v, want [02_second]", started)
 	}
 	end := events[len(events)-1].State
-	if end == nil || end.Summary().Completed != 2 {
+	if end == nil || end.Summary().Completed != 1 || end.Summary().Total != 1 || end.Phases[0].Name != "02_second" {
 		t.Fatalf("unexpected final state: %s", out)
-	}
-	carried := end.Phases[0]
-	if carried.Status != model.PhaseCompleted || carried.ImplementCommit != "" || carried.ImplementLog != "" || carried.ReviewReport != "" {
-		t.Fatalf("unexpected carried phase %+v", carried)
 	}
 	missing(t, filepath.Join(s.root, "implement-01_first.txt"))
 	out, _ = s.run(model.ExitOK, "logs")
-	contains(t, out, "completed (2/2 completed)")
+	contains(t, out, "completed (1/1 completed)")
 	out, _ = s.run(model.ExitOK, "logs", "--review")
 	contains(t, out, "mock review 02_second")
 	checkPendingPhases(t, s)

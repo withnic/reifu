@@ -47,11 +47,13 @@ const (
 
 // PhaseListEntry is one phase in `reifu phase list --json`.
 type PhaseListEntry struct {
-	Name      string              `json:"name"`
-	Status    LedgerStatus        `json:"status"`
-	DecidedBy PhaseDecisionSource `json:"decided_by"`
-	At        *time.Time          `json:"at,omitempty"`
-	RunID     string              `json:"run_id,omitempty"`
+	Name            string              `json:"name"`
+	Status          LedgerStatus        `json:"status"`
+	DecidedBy       PhaseDecisionSource `json:"decided_by"`
+	At              *time.Time          `json:"at,omitempty"`
+	RunID           string              `json:"run_id,omitempty"`
+	ImplementCommit string              `json:"implement_commit,omitempty"`
+	ReviewCommit    string              `json:"review_commit,omitempty"`
 }
 
 // PhaseListReport is the output of `reifu phase list --json`.

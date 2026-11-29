@@ -14,7 +14,7 @@ import (
 
 const phaseUsage = `Usage: reifu phase <list|mark|unmark>
 
-  list [dir] [--json]                  Show each phase and whether it is completed
+  list [dir] [--json]                  Show project-wide phase status and commits
   mark <name>... [--dir <dir>]         Record phases as completed in ` + model.PhaseLedgerPath + `
   unmark <name>... [--dir <dir>]       Record phases as pending again
                                        (mark/unmark: --no-commit, --dry-run, --json)`
@@ -56,13 +56,13 @@ func (c CLI) phaseList(args []string) error {
 		return writeJSON(c.Stdout, report)
 	}
 	table := tabwriter.NewWriter(c.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(table, "PHASE\tSTATUS\tDECIDED BY\tAT (UTC)\tRUN ID")
+	fmt.Fprintln(table, "PHASE\tSTATUS\tDECIDED BY\tAT (UTC)\tRUN ID\tIMPLEMENT COMMIT\tREVIEW COMMIT")
 	for _, phase := range report.Phases {
 		at := "-"
 		if phase.At != nil {
 			at = phase.At.UTC().Format(time.RFC3339)
 		}
-		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n", phase.Name, phase.Status, phase.DecidedBy, at, firstNonEmpty(phase.RunID, "-"))
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", phase.Name, phase.Status, phase.DecidedBy, at, firstNonEmpty(phase.RunID, "-"), firstNonEmpty(phase.ImplementCommit, "-"), firstNonEmpty(phase.ReviewCommit, "-"))
 	}
 	if err := table.Flush(); err != nil {
 		return err

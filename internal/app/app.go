@@ -38,7 +38,7 @@ Commands:
   hook           Run cross-platform agent hooks (verify)
   run [dir]      Execute and review phases (--on-finish, REIFU_ON_FINISH)
   logs [dir]     Show phase run history, logs, and reviews
-  phase          List phases or mark them completed/pending (list, mark, unmark)
+  phase          List project-wide phase status and commits or mark phases completed/pending (list, mark, unmark)
   version        Show version and build commit hash (--json)
   help [cmd]     Show help for reifu or a specific command
 

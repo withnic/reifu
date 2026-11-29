@@ -77,7 +77,7 @@ reifu logs -f          # 実行中の実装ログを追従表示
 # 5. 途中停止した場合は原因解消後に中断ステップから再開
 reifu run --resume --allow-dirty
 
-# 6. 機能追加でフェーズを足したら、完了済みフェーズを引き継いで残りを実行
+# 6. 機能追加でフェーズを足したら、未完了フェーズだけを実行・記録
 reifu run --skip-completed --implementer codex --reviewer claude
 
 # 7. .reifu.jsonc を編集したら各エージェント設定へ反映
@@ -98,7 +98,7 @@ reifu sync
 | `reifu status [dir]` | 環境・リンク・同期状態を診断（`--json`, `--quiet` 対応） |
 | `reifu run [dir]` | フェーズを順番に実装・レビューし、ローカルにコミット（`--resume`, `--skip-completed` 対応） |
 | `reifu logs [dir]` | 実行履歴・実装ログ・レビューレポートを閲覧（`-f` で追従） |
-| `reifu phase list / mark / unmark` | フェーズの完了状態一覧表示および台帳 `prompts/phases/completed.json` の手動更新（`--no-commit`, `--dry-run`, `--json` 対応） |
+| `reifu phase list / mark / unmark` | プロジェクト全体のフェーズ完了状態・実装とレビューのコミット一覧、および台帳 `prompts/phases/completed.json` の手動更新（`--no-commit`, `--dry-run`, `--json` 対応） |
 | `reifu link [dir]` | `AGENTS.md` リンクの検証（`--check`）および再構築（`--force`） |
 | `reifu preset list / export` | 内蔵・カスタムプリセットの一覧表示および書き出し |
 | `reifu hook verify [dir]` | `.reifu.jsonc` の `workflow.verify_steps` をシェル非経由で検証実行 |
@@ -124,7 +124,7 @@ reifu phase list ./my-app --json
 reifu run ./my-app --implementer codex --reviewer claude --stream-json --cancel-on-stdin-eof
 ```
 
-操作コマンドは単一 JSON 値を標準出力に返す。`link --check` はリンクに問題があると JSON を出して Exit 3 になる。`status` の `runner` で Git、フェーズ、未完了フェーズ（`pending_phases`）、エージェント、最新ランを確認できる。`pending_phases` と `run --skip-completed` は、Git 管理されるフェーズ完了台帳 `prompts/phases/completed.json`（時刻 `at`）と、`.reifu.run.json`・`.reifu/runs/<run_id>/run.json` の全ラン履歴（同一 `run_id` はチェックポイント優先・`started_at` 降順・同値は `run_id` 降順で各フェーズを含む最も新しいラン）のうち新しい方で完了／未完了を判断する（大文字小文字非区別、同時刻は台帳優先、壊れた `run.json` は飛ばす）。完了状態の個別確認や手動切替には `reifu phase list / mark / unmark` を使う。同期とセットアップの警告は `warnings` に入る。
+操作コマンドは単一 JSON 値を標準出力に返す。`link --check` はリンクに問題があると JSON を出して Exit 3 になる。`status` の `runner` で Git、フェーズ、未完了フェーズ（`pending_phases`）、エージェント、最新ランを確認できる。`pending_phases` と `run --skip-completed` は、Git 管理されるフェーズ完了台帳 `prompts/phases/completed.json`（時刻 `at`）と、`.reifu.run.json`・`.reifu/runs/<run_id>/run.json` の全ラン履歴（同一 `run_id` はチェックポイント優先・`started_at` 降順・同値は `run_id` 降順で各フェーズを含む最も新しいラン）のうち新しい方で完了／未完了を判断する（大文字小文字非区別、同時刻は台帳優先、壊れた `run.json` は飛ばす）。`run --skip-completed` のラン記録と件数は実行対象のフェーズだけを含む。プロジェクト全体の完了状態とコミットは `reifu phase list --json` で確認し、手動切替には `reifu phase mark / unmark` を使う。同期とセットアップの警告は `warnings` に入る。
 
 `run --stream-json` は 1 行 1 イベントで、各行に `elapsed_ms` が入る。所要時間を報告するのは `heartbeat`、`step_completed`、`phase_completed`、`phase_failed` で、それ以外では `0` になる。終端は `run_plan` / `run_completed` / `run_failed` のいずれか 1 行で、早期エラーでは CLI が `run_failed` を補う。ブロックによる Exit 2 は `blocked`、それ以外のフォールバックは `failed`。`agy` のヘッドレス自動拒否で停止した場合は `phase_failed` / `run_failed` に `denied_commands` が含まれ、`reifu logs` および `.reifu/runs/<run-id>/<phase>_commands.json` でも確認できる。`implement_commit` / `review_commit` から再開したステップは `commit` / `step_completed` のみを発行する。端末通知のフォールバックは標準エラーに出力され、ストリーム時のランサマリ書き込み警告などは破棄される。
 

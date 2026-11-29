@@ -356,7 +356,7 @@ func TestRunWritesLedger(t *testing.T) {
 		}
 	})
 
-	t.Run("carried and previously completed phases are not rewritten", func(t *testing.T) {
+	t.Run("skipped and previously completed phases are not rewritten", func(t *testing.T) {
 		opts, progress := fixture(t, true)
 		t.Setenv("REIFU_HELPER_MODE", "fail-review")
 		first, err := Run(context.Background(), opts)
@@ -388,7 +388,7 @@ func TestRunWritesLedger(t *testing.T) {
 		skip := opts
 		skip.SkipCompleted = true
 		res, err := Run(context.Background(), skip)
-		if err != nil || res.State.Summary().Completed != 2 {
+		if err != nil || len(res.State.Phases) != 0 {
 			t.Fatalf("skip-completed: %+v (%v)\n%s", res.State, err, progress)
 		}
 		after, err := os.ReadFile(filepath.Join(opts.Root, filepath.FromSlash(ledgerPath)))
@@ -397,7 +397,7 @@ func TestRunWritesLedger(t *testing.T) {
 		}
 	})
 
-	t.Run("--skip-completed carries ledger-only phases without logs", func(t *testing.T) {
+	t.Run("--skip-completed omits ledger-only phases", func(t *testing.T) {
 		opts, progress := fixture(t, true)
 		writeLedgerFixture(t, opts.Root, `{"version":1,"phases":{"01_ALPHA":{"status":"completed","at":"2026-11-29T01:00:00Z","source":"manual"}}}`+"\n")
 		gitOK(t, opts.Root, "add", ledgerPath)
@@ -407,10 +407,8 @@ func TestRunWritesLedger(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%v\n%s", err, progress)
 		}
-		carried := res.State.Phases[0]
-		if carried.Status != model.PhaseCompleted || carried.ImplementCommit != "" || carried.ReviewCommit != "" ||
-			carried.ImplementLog != "" || carried.ReviewReport != "" || carried.CommandsLog != "" {
-			t.Fatalf("unexpected carried phase %+v", carried)
+		if len(res.State.Phases) != 1 || res.State.Phases[0].Name != "02_beta" || res.State.Phases[0].Status != model.PhaseCompleted {
+			t.Fatalf("unexpected run phases %+v", res.State.Phases)
 		}
 		if strings.Contains(progress.String(), "01_alpha (implement") {
 			t.Fatalf("ledger-only phase was executed:\n%s", progress)
@@ -426,20 +424,20 @@ func TestRunWritesLedger(t *testing.T) {
 		if _, err := ReadReviews(opts.Root, saved, ""); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := ReadPhaseLog(opts.Root, saved, "01_alpha"); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("expected missing log for ledger-only phase, got %v", err)
+		if _, err := ReadPhaseLog(opts.Root, saved, "01_alpha"); err == nil || !strings.Contains(err.Error(), "unknown phase") {
+			t.Fatalf("expected missing phase for ledger-only phase, got %v", err)
 		}
 		ledger := readLedgerFixture(t, opts.Root)
 		if ledger.Phases["01_ALPHA"].Source != model.LedgerSourceManual || ledger.Phases["02_beta"].RunID != res.State.RunID {
 			t.Fatalf("unexpected ledger %+v", ledger)
 		}
 		summary, err := os.ReadFile(filepath.Join(opts.Root, filepath.FromSlash(res.State.RunDir+"/summary.md")))
-		if err != nil || !strings.Contains(string(summary), "(phase ledger)") {
-			t.Fatalf("summary does not mark ledger-only phase: %s (%v)", summary, err)
+		if err != nil || !strings.Contains(string(summary), "02_beta") || strings.Contains(string(summary), "01_alpha") {
+			t.Fatalf("summary contains unexpected phases: %s (%v)", summary, err)
 		}
 	})
 
-	t.Run("--resume succeeds after --skip-completed carried a ledger-only phase", func(t *testing.T) {
+	t.Run("--resume succeeds after --skip-completed skipped a ledger-only phase", func(t *testing.T) {
 		opts, progress := fixture(t, true)
 		writeLedgerFixture(t, opts.Root, `{"version":1,"phases":{"01_alpha":{"status":"completed","at":"2026-11-29T01:00:00Z","source":"manual"}}}`+"\n")
 		gitOK(t, opts.Root, "add", ledgerPath)
@@ -455,9 +453,9 @@ func TestRunWritesLedger(t *testing.T) {
 		resume.Resume, resume.AllowDirty = true, true
 		res, err := Run(context.Background(), resume)
 		if err != nil {
-			t.Fatalf("resume after ledger-only carry: %v\n%s", err, progress)
+			t.Fatalf("resume after ledger-only skip: %v\n%s", err, progress)
 		}
-		if res.State.Summary().Completed != 2 {
+		if res.State.Summary().Completed != 1 || len(res.State.Phases) != 1 || res.State.Phases[0].Name != "02_beta" {
 			t.Fatalf("unexpected resumed state: %+v", res.State)
 		}
 		if _, err := os.Lstat(filepath.Join(opts.Root, "01_alpha-implement.txt")); !os.IsNotExist(err) {

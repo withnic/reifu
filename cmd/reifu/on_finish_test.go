@@ -154,15 +154,16 @@ func TestRunOnFinishCLI(t *testing.T) {
 	for _, tc := range []struct {
 		name, status, errorText string
 		code                    model.ExitCode
-		completed               int
+		completed, total        int
 		flags                   []string
 	}{
-		{"completed", "completed", "", 0, 2, []string{"--json"}},
-		{"failed", "failed", "exit status 7", 2, 0, nil},
-		{"blocked", "blocked", "BLOCKED_REPORT.md", 2, 0, nil},
-		{"canceled", "failed", "context canceled", 2, 0, []string{"--cancel-on-stdin-eof"}},
-		{"timed out", "failed", "context deadline exceeded", 2, 0, []string{"--timeout=300ms"}},
-		{"all carried", "completed", "", 0, 2, []string{"--skip-completed"}},
+		{"completed", "completed", "", 0, 2, 2, []string{"--json"}},
+		{"failed", "failed", "exit status 7", 2, 0, 2, nil},
+		{"blocked", "blocked", "BLOCKED_REPORT.md", 2, 0, 2, nil},
+		{"canceled", "failed", "context canceled", 2, 0, 2, []string{"--cancel-on-stdin-eof"}},
+		{"timed out", "failed", "context deadline exceeded", 2, 0, 2, []string{"--timeout=300ms"}},
+		{"all skipped", "completed", "", 0, 0, 0, []string{"--skip-completed"}},
+		{"one skipped", "completed", "", 0, 1, 1, []string{"--skip-completed", "--json"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := phaseCLI(t)
@@ -173,8 +174,10 @@ func TestRunOnFinishCLI(t *testing.T) {
 				t.Setenv("REIFU_CLI_TEST_BLOCK", "1")
 			case "timed out", "canceled":
 				t.Setenv("REIFU_CLI_TEST_WAIT", "1")
-			case "all carried":
+			case "all skipped":
 				s.run(0, "run", "--on-finish=")
+			case "one skipped":
+				s.run(0, "run", "--phase", "01_first", "--on-finish=")
 			}
 			dir := t.TempDir()
 			captureFile := filepath.Join(dir, "captured")
@@ -199,6 +202,9 @@ func TestRunOnFinishCLI(t *testing.T) {
 			diagnostics := waitFinishCLI(t, cmd, stderr, tc.code)
 			contains(t, diagnostics, "finish stdout")
 			contains(t, diagnostics, "finish stderr")
+			if tc.name == "all skipped" {
+				contains(t, diagnostics, "実行するフェーズがない")
+			}
 
 			var capture finishCapture
 			parseCLIJSON(t, getFinishFile(t, captureFile), &capture)
@@ -215,13 +221,13 @@ func TestRunOnFinishCLI(t *testing.T) {
 			parseCLIJSON(t, string(capture.Input), &payload)
 			if payload.SchemaVersion != 1 || payload.Event != "run_finished" || payload.RunID == "" ||
 				payload.Root != s.root || capture.Root != s.root || payload.Status != tc.status ||
-				payload.ExitCode != tc.code || payload.Completed != tc.completed || payload.Total != 2 ||
-				payload.StartedAt.IsZero() || payload.FinishedAt.Before(payload.StartedAt) || len(payload.Phases) != 2 {
+				payload.ExitCode != tc.code || payload.Completed != tc.completed || payload.Total != tc.total ||
+				payload.StartedAt.IsZero() || payload.FinishedAt.Before(payload.StartedAt) || payload.Phases == nil || len(payload.Phases) != tc.total {
 				t.Fatalf("unexpected payload: %s", capture.Input)
 			}
 			for key, want := range map[string]string{
 				"RUN_ID": payload.RunID, "ROOT": s.root, "RUN_STATUS": tc.status, "COMPLETED": strconv.Itoa(tc.completed),
-				"TOTAL": "2", "EXIT_CODE": strconv.Itoa(int(tc.code)), "ON_FINISH": finishInvocation(exe, captureFile),
+				"TOTAL": strconv.Itoa(tc.total), "EXIT_CODE": strconv.Itoa(int(tc.code)), "ON_FINISH": finishInvocation(exe, captureFile),
 			} {
 				if capture.Env[key] != want {
 					t.Errorf("%s=%q, want %q", key, capture.Env[key], want)
@@ -239,7 +245,7 @@ func TestRunOnFinishCLI(t *testing.T) {
 			}
 			var saved model.RunState
 			parseCLIJSON(t, string(capture.State), &saved)
-			if saved.RunID != payload.RunID || saved.Summary().Completed != tc.completed || saved.Summary().Status != model.PhaseStatus(tc.status) {
+			if saved.RunID != payload.RunID || len(saved.Phases) != tc.total || saved.Summary().Completed != tc.completed || saved.Summary().Status != model.PhaseStatus(tc.status) {
 				t.Fatalf("unexpected checkpoint at command start: %s", capture.State)
 			}
 			for i, phase := range payload.Phases {
@@ -249,7 +255,7 @@ func TestRunOnFinishCLI(t *testing.T) {
 				}
 				for key, want := range map[string]string{"implement_commit": record.ImplementCommit, "review_commit": record.ReviewCommit} {
 					value, ok := phase[key]
-					if value != want || ok != (want != "") || (tc.name == "all carried" && !ok) {
+					if value != want || ok != (want != "") || (tc.name == "one skipped" && !ok) {
 						t.Fatalf("phase %v: %s=%q, want %q", phase, key, value, want)
 					}
 				}
@@ -262,10 +268,11 @@ func TestRunOnFinishCLI(t *testing.T) {
 			if actual := getFinishFile(t, stdout); actual != capture.Output {
 				t.Fatalf("stdout changed after finish command started: %q vs %q", actual, capture.Output)
 			}
-			if tc.name == "completed" {
+			if slices.Contains(tc.flags, "--json") {
 				var printed model.RunState
 				parseCLIJSON(t, capture.Output, &printed)
-				if printed.RunID != payload.RunID {
+				if printed.RunID != payload.RunID || printed.Summary().Total != tc.total || printed.Summary().Completed != tc.completed ||
+					(tc.name == "one skipped" && printed.Phases[0].Name != "02_second") {
 					t.Fatalf("unexpected --json result: %s", capture.Output)
 				}
 			} else {

@@ -219,7 +219,7 @@ reifu/
 * **子プロセスツリーの終了**: タイムアウトや Ctrl+C では、直下の子だけでなくプロセスツリー全体を止める（`sysenv.KillTreeOnCancel`）。Windows では `claude` / `codex` / `gemini` が `.cmd` シム（`cmd.exe` → `node`）であることが多く、直下の子だけを止めると本体が作業ツリーの編集を続けてしまう。Windows は `taskkill /T /F`、Linux / macOS はプロセスグループ（`Setpgid`）への `SIGKILL` で止める。制限付きアカウント（サンドボックス用ユーザー等）では、自分が起動したプロセスでも `taskkill` がアクセス拒否になることがあるため、失敗時は Toolhelp スナップショットで子孫を辿って `TerminateProcess` し、最後に直下の子を止める。PID 再利用で無関係なプロセスを止めないよう、親より前に作成されたプロセスは子孫とみなさない。
 * **エージェントのパス解決**: `runner.agents` の先頭要素は、名前だけなら `PATH` から探す。相対パス（`./scripts/agent` 等）は、エージェントの作業ディレクトリと同じプロジェクトルートを基準に解決する。
 * **再開時の作業ツリー**: `--resume` でも未コミット変更の検査は省かない。失敗したステップが残した変更をそのままコミットしないよう、確認した上で `--allow-dirty` を付けて再開する。再開時の `no_review` / `no_commit` は `.reifu.run.json` に記録した値を使う。
-* **完了済みフェーズの引き継ぎと台帳更新**: `--skip-completed`（`carryCompleted`）、`status --json`（`InspectStatus` の `runner.pending_phases`）、および `reifu phase list`（`ListPhases`）は共通の判定処理（`decidePhases`）を使い、Git 管理の台帳 `prompts/phases/completed.json`（時刻 `at`）と全ラン履歴（`.reifu.run.json` および `.reifu/runs/<run_id>/run.json`、同一 `run_id` はチェックポイント優先、`started_at` 降順・同値は `run_id` 降順）のうち新しい方で各フェーズの完了状態を決定する（大文字小文字非区別、同値は台帳優先）。破損した `run.json` は停止せずスキップする（`run` は stderr に 1 行ずつ警告、`status` は無警告）。破損した台帳は `status` では飛ばし、`run` と `phase` は上書き防止のため Exit 1 とする。`--skip-completed` はラン履歴から完了記録を引き継ぎ、台帳のみで完了済みとなったフェーズは `status: "completed"` でコミット・ログパス空のまま引き継ぐ。フェーズ完了時は `prompts/phases/completed.json` をアトミック更新し（台帳未存在時は先にラン履歴から `source: "history"` を取り込む）、そのフェーズの最後のコミット（レビュー修正コミット、`--no-review` 時は実装コミット）に含める。`reifu phase mark` / `unmark` は `git commit -- prompts/phases/completed.json` で台帳ファイルのみを単独コミットし、作業ツリー内の他変更には触れない。
+* **実行対象の選択と台帳更新**: `--skip-completed`（`selectPendingPhases`）、`status --json`（`InspectStatus` の `runner.pending_phases`）、および `reifu phase list`（`ListPhases`）は共通の判定処理（`decidePhases`）を使い、Git 管理の台帳 `prompts/phases/completed.json`（時刻 `at`）と全ラン履歴（`.reifu.run.json` および `.reifu/runs/<run_id>/run.json`、同一 `run_id` はチェックポイント優先、`started_at` 降順・同値は `run_id` 降順）のうち新しい方で各フェーズの完了状態を決定する（大文字小文字非区別、同値は台帳優先）。破損した `run.json` は停止せずスキップする（`run` は stderr に 1 行ずつ警告、`status` は無警告）。破損した台帳は `status` では飛ばし、`run` と `phase` は上書き防止のため Exit 1 とする。`--skip-completed` は選んだ範囲の未完了フェーズだけを実行・記録する。ランの各出力と終了コマンドは、その記録を共通の集計元とする。フェーズ完了時は `prompts/phases/completed.json` をアトミック更新し（台帳未存在時は先にラン履歴から `source: "history"` を取り込む）、そのフェーズの最後のコミット（レビュー修正コミット、`--no-review` 時は実装コミット）に含める。`reifu phase mark` / `unmark` は `git commit -- prompts/phases/completed.json` で台帳ファイルのみを単独コミットし、作業ツリー内の他変更には触れない。
 * **コミット済みチェックポイント**: コミット直前に `commit_base`（その時点の HEAD）を保存する。コミット後・状態保存前に中断された場合、再開時に HEAD の親とコミット件名が一致すればそのコミットを再利用し、二重コミットしない。
 * **通知** — ランナーは `--notify` と `runner.notify` から通知のタイミングを決め、`internal/sysenv` が本文をサニタイズして OS ごとの通知を送る。Windows は MessageBeep と OSC 9、macOS は端末ベルと `osascript`、Linux / WSL2 は端末ベルと `notify-send` を使う。端末向けの出力は標準エラーが端末の場合に限る。Windows の OSC 9 は、コンソールの VT 処理（`ENABLE_VIRTUAL_TERMINAL_PROCESSING`）を有効にできた場合だけ書き込み、書き込み後に元のモードへ戻す（旧コンソールにエスケープが生のまま表示されるのを防ぐ）。通知処理はベストエフォートで、外部コマンドは最大 3 秒で打ち切る。`--dry-run`、`CI`、`REIFU_NO_NOTIFY` は通知を抑止する。
 
@@ -283,7 +283,7 @@ reifu/
 * **背景**: 005 実装時点では `run --skip-completed` と `status --json` の `runner.pending_phases` が最新チェックポイント（`.reifu.run.json`）のみを参照していたため、`--from` や `--phase` で一部フェーズだけを実行したあとに過去のランで完了済みのフェーズまで未完了扱いになり、コンパニオン（shikiban）の既定実行で過去フェーズが再実行される問題が起きた。
 * **決定**:
   1. `internal/runner` に共通の履歴解決処理（`loadRunHistory` / `completedPhasesFromHistory`）を設け、`.reifu.run.json` と `.reifu/runs/<run_id>/run.json` の全記録を集約する。同一 `run_id` はチェックポイントを優先し、`started_at` 降順・同値は `run_id` 降順（`ListRuns` と同一順序）で並べ、各フェーズを含む最も新しいランの `status == completed` のみを完了済みと判定する（大文字小文字非区別、全フェーズ確定時点で走査終了）。
-  2. `carryCompleted`（`run --skip-completed`）と `InspectStatus`（`runner.pending_phases`）の双方をこの共通処理へ統一する。`runner.latest_run` の決め方は変えない。
+  2. 006 の実装当時の `carryCompleted`（`run --skip-completed`、009 で廃止）と `InspectStatus`（`runner.pending_phases`）の双方をこの共通処理へ統一する。`runner.latest_run` の決め方は変えない。
   3. 読めない・壊れた `run.json` で停止せずスキップし、呼び出し側で警告出力の有無を切り替えられるようにする（`run` は stderr に 1 行ずつ警告、`status` は無警告のベストエフォート）。初回保存前の `run.json` 未作成は警告なしで飛ばす。既存の `ListRuns` は厳格エラーのまま変更しない。
 * **採用理由**: 既存のフラグ・終了コード・JSON スキーマを保ちながら、`--from` / `--phase` と `--skip-completed` を混在させた運用でも正確な未完了フェーズ一覧と引き継ぎを実現できる。また判定ロジックを 1 箇所に集約することで `status` と `run` の挙動の不一致を防げる。
 
@@ -304,6 +304,12 @@ reifu/
 
 * **指定元** — 利用者が起動時に指定する `--on-finish` と `REIFU_ON_FINISH` に限定する。リポジトリに保存される `.reifu.jsonc` で指定できると、clone したプロジェクトの作者が選んだコマンドが利用者の環境で実行されるため。
 * **実行順序** — 状態の保存、終端イベントまたは最終 JSON の書き出し、終了コマンドの順に処理する。コマンドが遅くてもコンパニオンは終端イベントを受け取った時点で結果を表示でき、保存済みの状態を参照できる。
+
+### ADR-009: ランの記録を実行対象に限定（2026-11-29）
+
+* 完了済みフェーズの書き写しを廃止する。書き写しただけのランが履歴上の最新実行になり、台帳への取り込みやフェーズ一覧の `run_id` と時刻が実際の実行元を指さなくなるため。
+* プロジェクト全体は `reifu phase list` で確認する。台帳と全ラン履歴から完了状態を判定し、完了と判定されたフェーズについて、最新の実行記録も完了なら実装・レビューコミットを表示する。ラン単位の件数はそのランの記録から集計する。
+* 1.0 より前のため既存のランと台帳は自動移行せず、必要な場合の手動修正手順を HOWTO に記載する。
 
 # **5\. エージェントディレクトリ存在判定ポリシー**
 
