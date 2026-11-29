@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+
+	"github.com/withnic/reifu/internal/model"
 )
 
-var runtimePaths = []string{".reifu", ".reifu.run.json", ".reifu.state.json", ".reifu.lock", ".reifu.tmp.*", "BLOCKED_REPORT.md"}
+var runtimePaths = model.RuntimePaths
 
 func sourcePaths() []string {
 	paths := []string{"--", "."}

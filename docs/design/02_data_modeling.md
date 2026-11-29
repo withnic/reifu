@@ -114,7 +114,7 @@
 
 `runner.notify` は省略、空文字列、`off`、`end`、`phase` を受け付ける。解決順は `--notify`、`--resume` 時の保存値、`runner.notify`、既定の `off`。解決値を `.reifu.run.json` とラン履歴の `run.json` に `notify` として保存する。旧ランの状態にこのキーがなければ設定ファイルへフォールバックする。
 
-任意の `scan.allow` の各項目には `rule` と、`value`（完全一致）または `path`（リポジトリ相対・スラッシュ区切りのグロブ）が必要。両方があれば両方の一致が必要。`private-key` と `home-path` は `value` が必須。対象ルールは [仕様 010](../specs/010_secret_scan.md) を参照。ランとフックは `HEAD` に対する `scan` の変更を `scan-config-changed` として扱う。
+任意の `scan.allow` の各項目には `rule` と、`value`（完全一致）または `path`（リポジトリ相対・スラッシュ区切りのグロブ）が必要。両方があれば両方の一致が必要。`private-key` と `home-path` は `value` が必須。対象ルールは [仕様 010](../specs/010_secret_scan.md) を参照。ランとフックは `HEAD` に対する `scan` の変更を `scan-config-changed` として扱う。作業ツリーの検査は `.reifu/runs/` に加え、ランがコミットしないランタイムパス（`model.RuntimePaths`）を `.gitignore` の有無にかかわらず除外する。履歴の検査では `.reifu/runs/` 以外を除外しない。
 
 ## **2.3 Go データ型定義（`internal/model`）**
 

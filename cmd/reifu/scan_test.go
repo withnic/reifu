@@ -115,6 +115,39 @@ func TestScanCommitHistoryCLI(t *testing.T) {
 	s.run(model.ExitGeneral, "scan", "--unpushed", "--json")
 }
 
+func TestScanSkipsRuntimePathsWithoutGitignoreCLI(t *testing.T) {
+	s := scanTestRepository(t)
+	if _, err := os.Stat(filepath.Join(s.root, ".gitignore")); !os.IsNotExist(err) {
+		t.Fatalf("test repository must not ignore runtime paths: %v", err)
+	}
+	key := testScanKey()
+	for _, dir := range []string{".reifu/go-cache", "docs"} {
+		if err := os.MkdirAll(filepath.Join(s.root, filepath.FromSlash(dir)), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The runner never stages these paths, so they must not block its commits.
+	for _, name := range []string{".reifu/go-cache/x.txt", ".reifu.run.json", ".reifu.state.json", ".reifu.tmp.1", "BLOCKED_REPORT.md"} {
+		s.write(name, key+"\n")
+	}
+	s.write("docs/BLOCKED_REPORT.md", key+"\n")
+	out, _ := s.run(model.ExitDrift, "scan", "--json")
+	var result scan.Result
+	parseCLIJSON(t, out, &result)
+	if result.Errors != 1 || result.Findings[0].Path != "docs/BLOCKED_REPORT.md" {
+		t.Fatalf("unexpected runtime path result: %+v", result)
+	}
+	// A runtime file that was committed anyway is still reported in history.
+	s.git("add", ".reifu.state.json")
+	s.git("commit", "-qm", "commit runtime state")
+	out, _ = s.run(model.ExitDrift, "scan", "--json", "--range", "HEAD^..HEAD")
+	result = scan.Result{}
+	parseCLIJSON(t, out, &result)
+	if result.Errors != 1 || result.Findings[0].Path != ".reifu.state.json" {
+		t.Fatalf("unexpected committed runtime path result: %+v", result)
+	}
+}
+
 func TestScanUnbornAndMissingGitCLI(t *testing.T) {
 	s := cliTest{t: t, root: t.TempDir()}
 	s.workDir = s.root

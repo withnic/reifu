@@ -18,6 +18,10 @@ const (
 	RuleScanConfigChanged = "scan-config-changed"
 )
 
+// RuntimePaths are top-level paths that `reifu run` never commits. Patterns
+// use path.Match syntax and are compared case-insensitively.
+var RuntimePaths = []string{".reifu", ".reifu.run.json", ".reifu.state.json", ".reifu.lock", ".reifu.tmp.*", "BLOCKED_REPORT.md"}
+
 type ScanConfig struct {
 	Allow []ScanAllowance `json:"allow,omitempty"`
 }

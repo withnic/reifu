@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -14,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/withnic/reifu/internal/fsx"
+	"github.com/withnic/reifu/internal/model"
 )
 
 const configPath = ".reifu.jsonc"
@@ -113,7 +115,7 @@ func (r Repository) worktree(ctx context.Context, s *scanState) error {
 		return err
 	}
 	for _, file := range strings.Split(strings.TrimSuffix(files, "\x00"), "\x00") {
-		if file == "" || ignored(file) {
+		if file == "" || s.ignored(file) {
 			continue
 		}
 		if err := r.untracked(s, file); err != nil {
@@ -169,8 +171,24 @@ func redactPathError(err error) error {
 	return err
 }
 
-func ignored(file string) bool {
-	return strings.HasPrefix(strings.ToLower(file), ".reifu/runs/")
+// ignored reports paths that never reach a commit. Run logs are always skipped;
+// a worktree scan also skips the runtime paths that `reifu run` never stages,
+// even when the project's .gitignore does not list them.
+func (s *scanState) ignored(file string) bool {
+	lower := strings.ToLower(file)
+	if strings.HasPrefix(lower, ".reifu/runs/") {
+		return true
+	}
+	if s.result.Target != "worktree" {
+		return false
+	}
+	first, _, _ := strings.Cut(lower, "/")
+	for _, pattern := range model.RuntimePaths {
+		if ok, _ := path.Match(strings.ToLower(pattern), first); ok {
+			return true
+		}
+	}
+	return false
 }
 
 func (r Repository) history(ctx context.Context, s *scanState, options Options) error {
@@ -284,7 +302,7 @@ func (r Repository) diff(ctx context.Context, s *scanState, commit string, revis
 				return errors.New("invalid Git rename entry")
 			}
 		}
-		if file := entries[i]; (status == 'A' || status == 'R' || status == 'C') && !ignored(file) {
+		if file := entries[i]; (status == 'A' || status == 'R' || status == 'C') && !s.ignored(file) {
 			s.file(file, commit)
 		}
 	}
@@ -325,7 +343,7 @@ func scanPatch(s *scanState, commit, patch string) error {
 			}
 			hunk = true
 		case hunk && strings.HasPrefix(text, "+"):
-			if file != "" && !ignored(file) {
+			if file != "" && !s.ignored(file) {
 				s.line(file, line, commit, strings.TrimSuffix(text[1:], "\r"))
 			}
 			line++
