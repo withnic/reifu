@@ -102,8 +102,8 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 			if len(cfg.Permissions.StrictAllowCommands) == 0 {
 				t.Fatalf("%s missing strict_allow_commands", name)
 			}
-			for _, denied := range []string{"git push *", "git reset --hard*", "git clean*", "git branch -D*", "rm -rf *", "Remove-Item*-Recurse*", "rd /s*", "rmdir /s*", "del /s*", "reifu update*"} {
-				if !slices.Contains(cfg.Permissions.DenyCommands, denied) {
+			for _, denied := range []string{"git push *", "git reset --hard*", "git clean*", "git branch -D*", "rm -rf *", "Remove-Item*-Recurse*", "rd /s*", "rmdir /s*", "del /s*", "reifu update*", "reifu preset apply*"} {
+				if !slices.Contains(cfg.Permissions.DenyCommands, denied) || !slices.Contains(parsed.Permissions.DenyCommands, denied) {
 					t.Errorf("%s missing default deny_commands entry %q", name, denied)
 				}
 			}
@@ -249,5 +249,41 @@ func TestRenderSourceSpecMode(t *testing.T) {
 	if !bytes.Contains(withSpec["prompts/phase0.md"], []byte("docs/specs/000_source_spec.md")) ||
 		!bytes.Contains(withSpec["prompts/phase0.md"], []byte("prompts/phases/")) {
 		t.Fatalf("phase0 missing source spec or prompts/phases:\n%s", withSpec["prompts/phase0.md"])
+	}
+}
+
+func TestPhase0PresetRecommendationTemplate(t *testing.T) {
+	presets := Presets{Dir: t.TempDir()}
+	for _, name := range []string{"minimal", "go-cli", "rust-cli", "ts-web", "ts-electron"} {
+		t.Run(name, func(t *testing.T) {
+			_, cfg, err := presets.Load(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			files, err := Render(cfg, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			prompt := string(files["prompts/phase0.md"])
+			_, steps, ok := strings.Cut(prompt, "### Step 1:")
+			step1, _, next := strings.Cut(steps, "### Step 2:")
+			if !ok || !next {
+				t.Fatal("missing Phase 0 step boundaries")
+			}
+			for _, text := range []string{
+				"`go-cli` — Go の CLI", "`rust-cli` — Rust の CLI",
+				"`ts-web` — TypeScript の Web アプリ", "`ts-electron` — TypeScript / Electron",
+				"ユーザーと決めてください", "合うものがなければ", "先頭の見出しの直後",
+				"<!-- reifu:preset=<name> -->", "のままの場合も記録", "切り替えはユーザーが行います",
+				"を書き換えたりしないでください", "reifu preset apply <name>", "shikiban では設計のコミットのとき",
+			} {
+				if strings.Contains(step1, text) != (name == "minimal") {
+					t.Errorf("Phase 0 Step 1 for %s has unexpected occurrence of %q", name, text)
+				}
+			}
+			if !slices.Contains(strings.Split(string(files[".gitignore"]), "\n"), ".reifu.jsonc.bak") {
+				t.Error("backup file should be ignored by generated projects")
+			}
+		})
 	}
 }

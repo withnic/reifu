@@ -37,7 +37,7 @@ Commands:
   sandbox        Show or change agent network access (network [on|off])
   codex          Register project trust in Codex (trust [dir])
   status [dir]   Show environment, link, and sync status (--json, --quiet)
-  preset         List or export presets (list, export)
+  preset         List, export, or apply presets (apply <name> [dir] [--dry-run] [--json])
   hook           Run cross-platform agent hooks (verify)
   scan [dir]     Check changes or unpushed commits for secrets and personal information
   run [dir]      Execute and review phases (--on-finish, REIFU_ON_FINISH)
@@ -47,7 +47,7 @@ Commands:
   update         Install the latest release (--dry-run, --json)
   help [cmd]     Show help for reifu or a specific command
 
-JSON output is also available for new, init, link, sync, sandbox network, codex trust, preset list, and phase.`
+JSON output is also available for new, init, link, sync, sandbox network, codex trust, preset list, preset apply, and phase.`
 
 func jsonEncoder(w io.Writer) *json.Encoder {
 	encoder := json.NewEncoder(w)

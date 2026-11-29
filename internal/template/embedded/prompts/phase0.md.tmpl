@@ -17,6 +17,18 @@
 3. **対象 OS・技術要件・永続化（ファイル / DB）・外部依存の方針**[[ if .Config.Workflow.Linter ]]（標準リンター / フォーマッター: `[[ .Config.Workflow.Linter ]]`）[[ end ]]
 4. **セキュリティ境界・制約**（パス境界・入力検証・権限最小化・機密保護）
 
+[[ if eq .Preset "minimal" -]]
+技術の方針が決まったら、以下の組み込みプリセットから用途に合うものを勧め、ユーザーと決めてください。合うものがなければ `minimal` のまま進めます。
+
+* `go-cli` — Go の CLI
+* `rust-cli` — Rust の CLI
+* `ts-web` — TypeScript の Web アプリ
+* `ts-electron` — TypeScript / Electron のデスクトップアプリ
+
+決めたプリセットは `docs/design/01_project_overview.md` の先頭の見出しの直後の行に `<!-- reifu:preset=<name> -->` と記録してください。`minimal` のままの場合も記録します。
+プリセットの切り替えはユーザーが行います。エージェントは `reifu preset apply` を実行したり `.reifu.jsonc` を書き換えたりしないでください。Phase 0 の最後に「`reifu preset apply <name>` で切り替えてください（shikiban では設計のコミットのときに切り替えられます）」と、決めた名前を入れて伝えてください。
+
+[[ end -]]
 ### Step 2: 全体設計ドキュメント（`docs/design/01〜03`）と初回仕様書の作成
 要件が固まったら、以下のファイルを具体的に書き起こしてください：
 * `docs/design/01_project_overview.md`: 目的・全体ワークフロー・スコープ・非機能要件・受け入れ基準

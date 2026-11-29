@@ -16,7 +16,7 @@ import (
 const linkSource = "AGENTS.md"
 
 var protectedLinkPaths = []string{
-	linkSource, syncer.MasterPath, syncer.StatePath, ".gitignore", ".reifu.lock",
+	linkSource, syncer.MasterPath, syncer.StatePath, presetBackup, ".gitignore", ".reifu.lock",
 	".claude/settings.json", ".codex/config.toml", ".gemini/settings.json",
 }
 

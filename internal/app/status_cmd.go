@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 
 	"github.com/withnic/reifu/internal/codextrust"
@@ -11,6 +12,9 @@ import (
 	"github.com/withnic/reifu/internal/syncer"
 	"github.com/withnic/reifu/internal/sysenv"
 )
+
+var phase0PresetMarker = regexp.MustCompile(`<!-- reifu:preset=([^\r\n]*?) -->`)
+var recommendedPresetName = regexp.MustCompile(`^[a-z0-9-]+$`)
 
 func (c CLI) status(args []string) error {
 	f := c.flags("status", "[dir]")
@@ -58,6 +62,11 @@ func (c CLI) status(args []string) error {
 	for _, target := range report.Targets {
 		report.HasIssues = report.HasIssues || (target.Status != model.StatusSkipped && target.Status != model.StatusInSync)
 	}
+	if overview, readErr := readRegular(root, "docs/design/01_project_overview.md"); readErr == nil {
+		if match := phase0PresetMarker.FindSubmatch(overview); match != nil && recommendedPresetName.Match(match[1]) {
+			report.RecommendedPreset = string(match[1])
+		}
+	}
 	if *asJSON {
 		runnerStatus := runner.InspectStatus(context.Background(), root, cfg)
 		report.Runner = &runnerStatus
@@ -67,6 +76,11 @@ func (c CLI) status(args []string) error {
 	} else if !*quiet {
 		if err := c.printStatus(report); err != nil {
 			return err
+		}
+		if name := report.RecommendedPreset; name != "" && name != cfg.Project.Preset {
+			if _, err := fmt.Fprintf(c.Stdout, "Phase 0 で勧めたプリセット: %s（`reifu preset apply %s` で切り替え）\n", name, name); err != nil {
+				return err
+			}
 		}
 	}
 	if *quiet && report.HasIssues {

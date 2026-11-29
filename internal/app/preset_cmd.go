@@ -10,7 +10,7 @@ import (
 
 func (c CLI) preset(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: reifu preset <list|export>")
+		return errors.New("usage: reifu preset <list|export|apply>")
 	}
 	switch args[0] {
 	case "list":
@@ -74,8 +74,10 @@ func (c CLI) preset(args []string) error {
 		}
 		_, err = fmt.Fprintln(c.Stdout, filepath.Join(dir, file))
 		return err
+	case "apply":
+		return c.presetApply(args[1:])
 	case "--help", "-h", "help":
-		_, err := fmt.Fprintln(c.Stdout, "Usage: reifu preset <list|export>")
+		_, err := fmt.Fprintln(c.Stdout, "Usage: reifu preset <list|export|apply>")
 		return err
 	default:
 		return fmt.Errorf("unknown preset command %q", args[0])

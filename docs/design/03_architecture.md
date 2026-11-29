@@ -382,3 +382,10 @@ Codex の信頼表示には `status --json` の `codex.trust` と、`run_started
 `--cancel-on-stdin-eof` を有効にする親プロセスは、実行開始時に stdin のパイプを開いたままにする。親が書き込み側を閉じると、ランのコンテキストがキャンセルされ、子プロセスツリーを停止してチェックポイントを保存する。開始前に stdin が閉じていれば即キャンセルされ `run_failed` が出る。このフラグは dry-run では無効。ラン完了後、stdin の読み取り goroutine は `Read` が戻るか CLI プロセスが終了するまで残る。キャンセルとタイムアウトはともに `failed` で、`error` はそれぞれ `context canceled` / `context deadline exceeded` を含む。
 
 Windows では、状態ファイル（`.reifu.run.json` / `run.json`）のアトミック置換中に読み取ると、一時的な共有違反（`ERROR_SHARING_VIOLATION`）やアクセス拒否が起こる（Phase 6 の race テストで `TestFollowLog` が一度失敗した原因の候補）。ランナーの読み取りは `fsx.OpenRegular` を通し、書き込み側と同じ指数バックオフ（最大 5 回）で再試行する。実行中のランを `status --json` や `logs -f` で読んでも、`runner.latest_run` が一時的に抜けにくい。再試行を使い切った場合だけ、ベストエフォートとして `latest_run` を省略する。
+
+### ADR-014 — プリセットは Phase 0 のあとで利用者が切り替える（2026-11-29）
+
+* 作る時点では何を作るかが決まっていないので、`minimal` で作って Phase 0 で決める流れを用意する。勧めは `docs/design/01_project_overview.md` の `<!-- reifu:preset=<name> -->` に残し、設計書と一緒にレビュー・コミットできるようにする。
+* プリセットは許可コマンドと検査のコマンドを決めるので、エージェントには切り替えさせない（`reifu preset apply*` を全プリセットの `deny_commands` に入れる）。切り替えは利用者が `reifu preset apply` で行う。
+* 切り替えで変えるのはプリセットで決まるキーだけにし、利用者が決めた `sandbox`・`scan`・`runner`・エージェント・リンクは残す。`deny_commands` は安全側に合わせる。整形し直すとコメントが消えるので、元の設定を `.reifu.jsonc.bak` に保存する。
+* `AGENTS.md` は Phase 0 以降に利用者やエージェントが書き足すので、`## Development commands` の節だけを置き換える。プロンプトは生成したときと同じ中身のときだけ描き直す。

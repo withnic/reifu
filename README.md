@@ -103,6 +103,7 @@ reifu sync
 | `reifu phase list / mark / unmark` | プロジェクト全体のフェーズ完了状態・実装とレビューのコミット一覧、および台帳 `prompts/phases/completed.json` の手動更新（`--no-commit`, `--dry-run`, `--json` 対応） |
 | `reifu link [dir]` | `AGENTS.md` リンクの検証（`--check`）および再構築（`--force`） |
 | `reifu preset list / export` | 内蔵・カスタムプリセットの一覧表示および書き出し |
+| `reifu preset apply <name> [dir]` | プリセットで決まる設定・Development commands・`.gitignore` だけを切り替え（`--dry-run`、`--json` 対応） |
 | `reifu hook verify [dir]` | `.reifu.jsonc` の `workflow.verify_steps` をシェル非経由で検証実行 |
 | `reifu scan [dir]` | 作業ツリーや未 push のコミットの秘密情報・個人情報を検査（`--unpushed` / `--range` / `--json` / `--strict`） |
 | `reifu version` | バージョン・コミットハッシュ・ビルド情報を表示（`--json`、`-v` / `--version` 対応） |
@@ -127,6 +128,8 @@ reifu sync
 全内蔵プリセットは、依存を取得できるように Codex の `workspace-write` でネットワークを既定で許可します。既存プロジェクトで切り替えるには `reifu sandbox network on` または `reifu sandbox network off` を実行します。引数なしの `reifu sandbox network` で現在値を確認できます。
 
 組み込みの Codex を `reifu run` で使うと、プロジェクトの信頼状態にかかわらず、正本のネットワークと承認の設定を起動引数で渡します。Codex が未信頼のプロジェクトの `.codex/` と rules を読み飛ばす場合は、ランの冒頭に注意を表示します。内容を確認してから、そのフォルダーで Codex を開いて信頼するか、`reifu codex trust` を実行してください。明示的な `untrusted` を解除するには、Codex の設定を利用者自身で変更します。
+
+何を作るかが決まっていないときは `minimal` で作ります。`minimal` の Phase 0 では、エージェントが技術の方針に合う組み込みプリセットを勧め、決めた名前を `docs/design/01_project_overview.md` に `<!-- reifu:preset=<name> -->` として記録します。`reifu status` に勧めのプリセットが表示されたら、内容を確認してから `reifu preset apply <name>` で切り替えます。名前・エージェント・リンク・`sandbox`・`scan`・`runner` は残り、元の設定は `.reifu.jsonc.bak` に保存されます。
 
 ## コミット・push 前の機密チェック
 

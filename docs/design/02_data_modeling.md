@@ -474,6 +474,7 @@ type ReifuConfig struct {
 | `reifu status [dir]` | `--quiet` / `--json` | 環境判定・リンク状態・設定同期状態の診断出力。`--json` 時は `stdout` に単一 JSON のみ出力。 |
 | `reifu preset list` | （なし） | 内蔵およびユーザー設定ディレクトリ（`os.UserConfigDir()/reifu/presets/`）のプリセット一覧を表示（オーバーライド元も明示）。 |
 | `reifu preset export <name>` | `--out <dir>` / `--force` | 指定プリセット `<name>` を出力先ディレクトリ（省略時は `os.UserConfigDir()/reifu/presets/`）へ `<name>.jsonc` として書き出す。既存ファイルがある場合は `--force` なしならエラー。 |
+| `reifu preset apply <name> [dir]` | `--dry-run`, `--json` | プリセットで決まる設定（`project.preset`・`allow_commands`・`strict_allow_commands`・`hooks`・`workflow`）を新しいプリセットにし、`deny_commands` を合わせる。ほかのキーは残す。元の設定を `.reifu.jsonc.bak` に保存し、`AGENTS.md` の Development commands の節・`.gitignore`・生成時のままの `prompts/add_feature.md`・`prompts/README.md` を更新して sync する。 |
 | `reifu scan [dir]` | `--range <rev>..<rev>` または `--unpushed` / `--strict` / `--json` | 作業ツリーまたはコミットごとの追加行と追加ファイル名を検査し、伏せた値を返す。 |
 | `reifu hook verify [dir]` | （なし） | `.reifu.jsonc` の `workflow.verify_steps` をシェル非経由で順次実行するクロスプラットフォーム検証フック。`stop_hook_active: true`、`BLOCKED_REPORT.md` 存在、`workflow.require_files` 未存在時は Exit `0` でスキップ。Git 作業ツリーではステップの前に機密チェックを行う。未定義 npm スクリプトは該当ステップをスキップする。失敗時は `stderr` へ出力し Exit `2`（`stdout` 非汚染）。 |
 | `reifu run [dir]` | `--implementer <agent>` / `--reviewer <agent>` / `--phase <name>` / `--from <name>` / `--no-review` / `--no-commit` / `--allow-dirty` / `--resume` / `--skip-completed` / `--timeout <dur>` / `--notify[=mode]` / `--dry-run` / `--json` | `prompts/phases/*.md` を辞書順に「実装 → コミット → `prompts/review.md` レビュー → コミット」で自動実行。`claude` / `codex` / `gemini` / `agy`（`antigravity`）対応。進捗を `.reifu.run.json`、ログ・レビュー結果を `.reifu/runs/<run-id>/` へ保存。`--notify` で完了／停止時の通知音・OS 通知に対応。 |
@@ -557,6 +558,10 @@ type ReifuConfig struct {
 ## コンパニオン API のレスポンス
 
 [`codex trust`](../specs/013_codex_trust.md) の `--json` は、既存ファイルに登録した場合に `{"trust":"trusted","changed":true,"config_path":"…","backup_path":"…"}` を返す。設定を新規作成した場合は `backup_path` を省略する。信頼済みでは `trust: "trusted"`、`changed: false` で Exit 0。登録予定の dry-run は `trust: "unknown"`、`changed: false` と `addition` を返し、Exit 0。明示的な拒否は `trust: "untrusted"`、`changed: false` と stderr の診断を返し、Exit 1。設定の解決・読み書きの失敗も Exit 1 で、設定先を解決できた場合は結果の JSON と stderr の診断を返す。
+
+[`preset apply`](../specs/014_preset_after_phase0.md) の `--json` は `{"preset":"ts-electron","previous":"minimal","changed":true,"files":[…],"skipped":[…],"synced":true,"backup_path":".reifu.jsonc.bak"}` を返す（`files` は名前順）。同じプリセットでは `changed: false` で何も書かずに Exit 0。知らないプリセット・読めない設定・検査に通らない設定は何も書かずに Exit 1。書き換えのあとの sync が止まった場合は、書き換えたファイルを残して `synced: false` と sync と同じ終了コードを返す。`--dry-run` は `changed: true`、`synced: false` と、変わるキーの `keys` を返し、何も書かない。
+
+`status --json` の `recommended_preset` は、`docs/design/01_project_overview.md` の最初の `<!-- reifu:preset=<name> -->`（`<name>` は英小文字・数字・`-`）の値。記録がない・名前が不正なときは省略する。今のプリセットは `.reifu.jsonc` の `project.preset` で判断する。
 
 `status --json` の `codex` は、正本の `agents.targets` に Codex が含まれる場合だけ出力する。`{"trust":"trusted"}` の値は `trusted`、`untrusted`、`unknown` のいずれか。
 

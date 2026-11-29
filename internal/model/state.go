@@ -56,16 +56,17 @@ type SandboxStatus struct {
 
 // StatusReport matches the JSON schema for `reifu status --json`.
 type StatusReport struct {
-	Root         string                     `json:"root"`
-	Env          string                     `json:"env"`
-	StateMissing bool                       `json:"state_missing"`
-	HasIssues    bool                       `json:"has_issues"`
-	Links        []LinkReport               `json:"links"`
-	Skills       []LinkReport               `json:"skills,omitempty"`
-	Targets      map[AgentName]TargetReport `json:"targets"`
-	Runner       *RunnerStatus              `json:"runner,omitempty"`
-	Sandbox      *SandboxStatus             `json:"sandbox,omitempty"`
-	Codex        *CodexStatus               `json:"codex,omitempty"`
+	RecommendedPreset string                     `json:"recommended_preset,omitempty"`
+	Root              string                     `json:"root"`
+	Env               string                     `json:"env"`
+	StateMissing      bool                       `json:"state_missing"`
+	HasIssues         bool                       `json:"has_issues"`
+	Links             []LinkReport               `json:"links"`
+	Skills            []LinkReport               `json:"skills,omitempty"`
+	Targets           map[AgentName]TargetReport `json:"targets"`
+	Runner            *RunnerStatus              `json:"runner,omitempty"`
+	Sandbox           *SandboxStatus             `json:"sandbox,omitempty"`
+	Codex             *CodexStatus               `json:"codex,omitempty"`
 }
 
 type CodexStatus struct {

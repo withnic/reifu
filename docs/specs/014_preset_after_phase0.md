@@ -66,14 +66,14 @@ reifu preset apply <name> [dir] [--dry-run] [--json]
 
 ## 4. 受け入れ基準
 
-- [ ] `minimal` → `ts-electron` で、§3.1 の「新しい値にするもの」が変わり、「残すもの」（`sandbox.network_access: false` に変えてあったもの、`scan.allow`、`runner`、エージェント）が残る。`deny_commands` が合わさる
-- [ ] `.reifu.jsonc.bak` ができる。知らないプリセット・読めない設定・同じプリセットでは何も書かない
-- [ ] `AGENTS.md` の Development commands の節だけが置き換わり、ほかの節は 1 バイトも変わらない。見出しがないときは書き換えずに注意が出る
-- [ ] `.gitignore` に足りない行だけが足される
-- [ ] `prompts/add_feature.md`・`prompts/README.md` は、元のままなら描き直され、直してあれば残って注意が出る
-- [ ] 書き換えのあとに sync の反映がされる。sync が止まったときは sync と同じ終了コードになる
-- [ ] `--dry-run` は何も書かない。`--json` の形が §3.1 のとおり
-- [ ] `minimal` の Phase 0 のプロンプトにだけ §3.2 の指示が入る（テンプレートのテスト）
-- [ ] `status --json` に `recommended_preset` が出る。おかしな名前は出ない
-- [ ] すべてのプリセットの `deny_commands` に `reifu preset apply*` がある
-- [ ] `README.md`・`HOWTO.md`・設計書に書かれている
+- [x] `minimal` → `ts-electron` で、§3.1 の「新しい値にするもの」が変わり、「残すもの」（`sandbox.network_access: false` に変えてあったもの、`scan.allow`、`runner`、エージェント）が残る。`deny_commands` が合わさる
+- [x] `.reifu.jsonc.bak` ができる。知らないプリセット・読めない設定・同じプリセットでは何も書かない
+- [x] `AGENTS.md` の Development commands の節だけが置き換わり、ほかの節は 1 バイトも変わらない。見出しがないときは書き換えずに注意が出る
+- [x] `.gitignore` に足りない行だけが足される
+- [x] `prompts/add_feature.md`・`prompts/README.md` は、元のままなら描き直され、直してあれば残って注意が出る
+- [x] 書き換えのあとに sync の反映がされる。sync が止まったときは sync と同じ終了コードになる
+- [x] `--dry-run` は何も書かない。`--json` の形が §3.1 のとおり
+- [x] `minimal` の Phase 0 のプロンプトにだけ §3.2 の指示が入る（テンプレートのテスト）
+- [x] `status --json` に `recommended_preset` が出る。おかしな名前は出ない
+- [x] すべてのプリセットの `deny_commands` に `reifu preset apply*` がある
+- [x] `README.md`・`HOWTO.md`・設計書に書かれている

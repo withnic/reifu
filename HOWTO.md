@@ -176,6 +176,17 @@ Claude Code 専用スキルは、共有スキルとは別の名前で `.claude/s
 
 内蔵プリセットで作成したプロジェクトでは、Codex の `workspace-write` でネットワークを既定で許可します。既存プロジェクトで依存のダウンロードが止まる場合は `reifu sandbox network on` を実行してください。`off` で制限を戻し、`reifu sandbox network` で現在値を確認できます。変更時は `.reifu.jsonc` のコメントを保持し、通常の `sync` と同じ処理で反映します。ドリフト・衝突で Exit 2 が返った場合は正本の変更が残るため、衝突を解消して `reifu sync` を実行してください。
 
+### Phase 0 のあとでプリセットを切り替える
+
+何を作るかが決まっていないときは、`reifu new <dir> --preset minimal` で作って Phase 0 を始めます。
+
+1. `minimal` の Phase 0 では、エージェントが技術の方針に合う組み込みプリセット（`go-cli`・`rust-cli`・`ts-web`・`ts-electron`）を勧め、決めた名前を `docs/design/01_project_overview.md` に `<!-- reifu:preset=<name> -->` として記録します。エージェントはプリセットを切り替えません。
+2. `reifu status` に「Phase 0 で勧めたプリセット」が出たら、`reifu preset apply <name> --dry-run` で変わるファイルとキーを確認します。
+3. `reifu preset apply <name>` で切り替えます。プリセットで決まる設定（`project.preset`、許可コマンド、`hooks`、`workflow`）が新しくなり、`deny_commands` は今の設定と新しいプリセットを合わせたものになります。`AGENTS.md` は `## Development commands` の節だけを置き換え、`.gitignore` には足りない行だけを足します。`prompts/add_feature.md`・`prompts/README.md` は生成したときのままなら描き直し、直してあれば残して注意を出します。元の `.reifu.jsonc` は `.reifu.jsonc.bak` に保存されます。
+4. 変更を確認して、設計と一緒にコミットします。
+
+合うプリセットがない場合（Python など）は `minimal` のまま進め、必要なら `.reifu.jsonc` の `workflow.verify_steps` を自分で設定してください。
+
 ### Codex でプロジェクトを信頼する
 
 組み込みの Codex は、`reifu run` から正本のネットワークと承認の設定を受け取ります。プロジェクトが未信頼の場合は `.codex/` の設定と `deny_commands` から生成した rules が効かないため、ランの冒頭に注意が出ます。信頼状態は `reifu status` で確認できます。

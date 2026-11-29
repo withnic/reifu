@@ -31,6 +31,7 @@
     ],
     "deny_commands": [
       "reifu codex trust*",
+      "reifu preset apply*",
       "reifu update*",
       "git push *",
       "git push*",
