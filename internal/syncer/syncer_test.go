@@ -437,3 +437,51 @@ func TestSyncCodexRulesLifecycleAndDrift(t *testing.T) {
 		t.Fatalf("custom rules lost during cleanup: %q", got)
 	}
 }
+
+// A project synced before spec 021 gets the agy guard on the next sync even
+// though .reifu.jsonc did not change.
+func TestSyncAddsTheAgyGuardWithoutAMasterChange(t *testing.T) {
+	root := t.TempDir()
+	writeFixture(t, root, MasterPath, `{"version":1,"project":{"preset":"minimal"},"agents":{"targets":["gemini"]},"permissions":{"allow_commands":["*"],"deny_commands":["git push *"]}}`+"\n")
+	opts := Options{TargetOS: "windows", Create: true}
+	if _, err := Sync(root, opts); err != nil {
+		t.Fatal(err)
+	}
+	gemini := targetPaths[model.AgentGemini]
+
+	// Rewind the settings and the state to what an older reifu wrote.
+	var settings map[string]any
+	if err := json.Unmarshal(readFixture(t, root, gemini), &settings); err != nil {
+		t.Fatal(err)
+	}
+	settings["tools"].(map[string]any)["exclude"] = []string{"run_shell_command(git push *)"}
+	old, err := json.MarshalIndent(settings, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFixture(t, root, gemini, string(old)+"\n")
+	var state model.ReifuState
+	if err := json.Unmarshal(readFixture(t, root, StatePath), &state); err != nil {
+		t.Fatal(err)
+	}
+	target := state.Targets[model.AgentGemini]
+	target.AppliedDenyCommands = []string{"git push *"}
+	target.FileSHA256 = SHA256(readFixture(t, root, gemini))
+	state.Targets[model.AgentGemini] = target
+	data, err := json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFixture(t, root, StatePath, string(data))
+
+	res, err := Sync(root, Options{TargetOS: "windows"})
+	if err != nil || !slices.Contains(res.ChangedPaths, gemini) {
+		t.Fatalf("sync did not update %s: %+v (%v)", gemini, res, err)
+	}
+	if got := string(readFixture(t, root, gemini)); !strings.Contains(got, "run_shell_command(agy)") || !strings.Contains(got, "run_shell_command(git push *)") {
+		t.Fatalf("agy guard missing:\n%s", got)
+	}
+	if res, err := Sync(root, Options{TargetOS: "windows"}); err != nil || len(res.ChangedPaths) != 0 {
+		t.Fatalf("third sync is not a no-op: %+v (%v)", res, err)
+	}
+}

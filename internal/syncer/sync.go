@@ -389,6 +389,9 @@ func (s projectSnapshot) plan(options Options, skills skillPlan, instructions in
 			(!hasCodexRules && previous.RulesPath == "" && s.codexRules == nil)
 		if report.Status == model.StatusInSync && next.MasterSHA256 == s.state.MasterSHA256 &&
 			command == previous.AppliedVerifyCommand &&
+			// Rules reifu adds itself (the agy guard, spec 021) change without
+			// .reifu.jsonc changing, so compare what was applied.
+			slices.Equal(previous.AppliedDenyCommands, agentCfg.Permissions.DenyCommands) &&
 			targetEnvUnchanged(agent, agentCfg, previous, options.TargetOS) &&
 			codexRulesUnchanged {
 			if err := captureAllowRules(agent, report.Path, s.files[agent], &previous); err != nil {
