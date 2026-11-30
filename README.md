@@ -137,6 +137,8 @@ Claude Code・Gemini CLI・Antigravity も、信頼していないフォルダ�
 
 組み込みのエージェントが利用の上限で止まると、reifu は復帰する時刻を残して、それまでそのエージェントでランを始めません。`reifu limits` で確認でき、課金でリセットしたときは `reifu limits clear <agent>` で解除します（[HOWTO](HOWTO.md#エージェントの利用の上限)）。
 
+Claude は `--permission-mode acceptEdits`（`read-only` のときは付けません）と `--output-format stream-json` で動かし、途中の様子をログに出して、確認の要るツールを拒否されたらそのステップを止めます。
+
 レビュー担当が返答の最後に `REIFU_REVIEW: pass` と書いたときだけ、そのフェーズを完了にして次へ進みます。`fail` や判定がないときは、コミットせずに止まります（[HOWTO](HOWTO.md#レビューの判定で止める)）。
 
 `.reifu.jsonc` の `workflow.gate_steps` に書いたコマンド（ゲート）は、実装・レビューのあと、コミットの前に reifu がサンドボックスの外で動かし、失敗したら出力を付けて同じエージェントに直させます。`ts-electron` では `npm run test:e2e` が入ります。ゲートを変えたら、中身を確かめて `reifu gate approve` で承認してください。エージェントの 1 回の呼び出しの制限時間は `workflow.step_timeout` で、プリセットごとに決まっています（[HOWTO](HOWTO.md#コミットの前に-reifu-が検査するゲート)）。

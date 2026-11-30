@@ -444,10 +444,14 @@ func (e *execution) agent(ctx context.Context, i int, p *model.PhaseRunRecord, s
 	cmd.Dir = e.Root
 	cmd.Env = agentEnvironment(cmd)
 	cmd.Stdin = stdin
-	var parser *agyOutputParser
+	var parser outputParser
 	tail := &tailBuffer{}
 	if agyMode := detectAgyOutputMode(a); agyMode != agyOutputText {
 		parser = newAgyOutputParser(agyMode, step, a.Name, stream)
+	} else if usesClaudeStream(a) {
+		parser = newClaudeOutputParser(step, a.Name, stream)
+	}
+	if parser != nil {
 		cmd.Stdout = io.MultiWriter(parser, tail)
 		cmd.Stderr = io.MultiWriter(stream, tail)
 	} else {

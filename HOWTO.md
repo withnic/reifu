@@ -428,17 +428,20 @@ reifu run --implementer agy --reviewer gemini
   "reviewer": "claude",
   "notify": "end",
   "agents": {
-    "claude": ["claude", "-p", "--model", "sonnet"],
+    "claude": ["claude", "-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits", "--model", "sonnet"],
     "agy": ["agy", "--mode", "accept-edits", "--output-format", "stream-json", "--print={prompt}"]
   }
 }
 ```
 
+* `runner.agents` で差し替えたコマンドは、書いた引数のまま動きます。Claude に編集させるには `--permission-mode acceptEdits` を、途中の様子と拒否を reifu に読ませるには `--output-format stream-json --verbose` を入れてください。
+* Claude が確認の要るツール（許可していないコマンドなど）を拒否されると、そのステップは失敗し、拒否されたものがランのエラーと `summary.md` に出ます。`.reifu.jsonc` の `permissions.allow_commands` に足して `reifu sync` し、`reifu run --resume` で続けます。deny に当たったもの（`git push` など）は記録だけで、失敗にはしません。
+
 #### エージェント別の既定コマンドとプロンプト引き渡し（`stdin` / `{prompt}`）
 
 | エージェント | 既定の起動引数 | プロンプト渡し方 |
 | --- | --- | --- |
-| `claude` | `["claude", "-p"]` | `stdin` |
+| `claude` | `["claude", "-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits"]`（`sandbox.mode` が `read-only` なら `--permission-mode acceptEdits` なし） | `stdin` |
 | `codex` | `codex exec -s <sandbox.mode> -c sandbox_workspace_write.network_access=<true/false> -c approval_policy="<sandbox.approval_policy>" -` | `stdin` |
 | `gemini` | `["gemini", "-p", ""]` | `stdin` |
 | `agy`（`antigravity`） | `["agy", "--mode", "accept-edits", "--output-format", "stream-json", "--print={prompt}"]` | 引数（`{prompt}` 展開、`stdin` なし） |

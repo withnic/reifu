@@ -102,6 +102,30 @@ func TestHelperAgentProcess(t *testing.T) {
 		}
 		os.Exit(0)
 	}
+	if os.Getenv("REIFU_HELPER_MODE") == "claude-stream" {
+		input, err := io.ReadAll(os.Stdin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		role, text := "implement", "Implemented."
+		if strings.Contains(string(input), "REIFU_REVIEW: pass") {
+			role, text = "review", `Reviewed.\nREIFU_REVIEW: pass`
+		}
+		fmt.Fprintln(os.Stdout, claudeInit)
+		switch os.Getenv("REIFU_CLAUDE_SCENARIO") {
+		case "success":
+			put(t, ".", "claude-"+role+".txt", "ok "+role+"\n")
+			fmt.Fprintln(os.Stdout, claudeBashUse)
+			fmt.Fprintln(os.Stdout, claudeBashResult)
+		case "denied":
+			fmt.Fprintln(os.Stdout, claudeWriteUse)
+			fmt.Fprintln(os.Stdout, claudeWriteDeny)
+			fmt.Fprintln(os.Stdout, claudeWriteError)
+		}
+		fmt.Fprintln(os.Stdout, `{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"`+text+`"}]}}`)
+		fmt.Fprintln(os.Stdout, `{"type":"result","subtype":"success","is_error":false,"result":"`+text+`","permission_denials":[]}`)
+		os.Exit(0)
+	}
 	if os.Getenv("REIFU_HELPER_MODE") == "prompt-arg" {
 		input, err := io.ReadAll(os.Stdin)
 		if err != nil {
@@ -337,7 +361,7 @@ func TestInspectStatusProject(t *testing.T) {
 func TestResolveAgent(t *testing.T) {
 	cfg := model.ReifuConfig{}
 	for name, want := range map[string][]string{
-		"claude": {"claude", "-p"}, "codex": {"codex", "exec", "-s", "workspace-write", "-c",
+		"claude": {"claude", "-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits"}, "codex": {"codex", "exec", "-s", "workspace-write", "-c",
 			"sandbox_workspace_write.network_access=false", "-c", `approval_policy="never"`, "-"},
 		"gemini": {"gemini", "-p", ""}, "agy": {"agy", "--mode", "accept-edits", "--output-format", "stream-json", "--print={prompt}"},
 		"antigravity": {"agy", "--mode", "accept-edits", "--output-format", "stream-json", "--print={prompt}"},
@@ -346,6 +370,14 @@ func TestResolveAgent(t *testing.T) {
 		if err != nil || a.IsCustom || !reflect.DeepEqual(a.Argv, want) || a.Name != want[0] {
 			t.Errorf("%s = %+v (%v)", name, a, err)
 		}
+	}
+	readOnly := model.ReifuConfig{Sandbox: model.SandboxModel{Mode: model.SandboxReadOnly}}
+	if a, err := ResolveAgent(readOnly, "claude"); err != nil || slices.Contains(a.Argv, "--permission-mode") {
+		t.Errorf("read-only claude must not accept edits: %+v (%v)", a, err)
+	}
+	full := model.ReifuConfig{Sandbox: model.SandboxModel{Mode: model.SandboxDangerFullAccess, ApprovalPolicy: model.ApprovalOnRequest}}
+	if a, err := ResolveAgent(full, "claude"); err != nil || !slices.Contains(a.Argv, "acceptEdits") || slices.Contains(a.Argv, "bypassPermissions") {
+		t.Errorf("danger-full-access claude accepts edits only: %+v (%v)", a, err)
 	}
 	cfg.Runner.Agents = map[string][]string{"antigravity": {"alias"}, "agy": {"override"}, "claude": {"custom", "-p"}}
 	cfg.Runner.Agents["codex"] = []string{"custom-codex", "--custom-flag"}

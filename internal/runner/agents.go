@@ -32,7 +32,12 @@ func ResolveAgent(cfg model.ReifuConfig, name string) (AgentCommand, error) {
 	var argv []string
 	switch normalized {
 	case "claude":
-		argv = []string{"claude", "-p"}
+		// stream-json shows progress and denials (spec 023); acceptEdits lets
+		// Claude edit files unless the sandbox is read-only (ADR-023).
+		argv = []string{"claude", "-p", "--output-format", "stream-json", "--verbose"}
+		if cfg.Sandbox.Mode != model.SandboxReadOnly {
+			argv = append(argv, "--permission-mode", "acceptEdits")
+		}
 	case "codex":
 		argv = []string{"codex", "exec", "-s", string(cfg.Sandbox.Mode),
 			"-c", fmt.Sprintf("sandbox_workspace_write.network_access=%t", cfg.Sandbox.NetworkAccess),

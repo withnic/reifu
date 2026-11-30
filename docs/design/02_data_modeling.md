@@ -312,7 +312,7 @@ type ReifuConfig struct {
 
 | エージェント名 | 既定 `argv` | プロンプト引き渡し | 備考 |
 | :---- | :---- | :---- | :---- |
-| `claude` | `["claude", "-p"]` | `stdin` | `.claude/settings.json` を参照 |
+| `claude` | `["claude", "-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits"]`（`sandbox.mode` が `read-only` なら `--permission-mode acceptEdits` なし） | `stdin` | `.claude/settings.json` を参照。`stream-json` の文・ツールの結果・`permission_denied`・`result` を読み、確認が要って拒否されたツールがあれば失敗にする（deny のルールに当たったもの（`has been denied`）は記録だけ）。差し替えたコマンドでも `--output-format stream-json` があれば読む |
 | `codex` | `codex exec -s <sandbox.mode> -c sandbox_workspace_write.network_access=<true/false> -c approval_policy="<sandbox.approval_policy>" -` | `stdin` | 値は `.reifu.jsonc` の `sandbox` から取得。カスタム定義は指定引数をそのまま使用 |
 | `gemini` | `["gemini", "-p", ""]` | `stdin` | `.gemini/settings.json` を参照 |
 | `agy`（別名: `antigravity`） | `["agy", "--mode", "accept-edits", "--output-format", "stream-json", "--print={prompt}"]` | 引数（`{prompt}` 展開、`stdin` なし） | `.reifu.jsonc` の `permissions` が非空の場合、ラン開始時に `--settings .reifu/runs/<run-id>/agy-settings.json` を自動付与。`stream-json` のツール呼び出しと `result` を解析し、失敗判定とコマンド履歴記録を行う |

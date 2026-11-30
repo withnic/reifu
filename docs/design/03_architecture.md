@@ -407,6 +407,13 @@ Windows では、状態ファイル（`.reifu.run.json` / `run.json`）のアト
 * 上限で止まったフェーズは普通の失敗と同じ扱い（Exit 1・同じ手順から再開）にし、ほかのエージェントへの自動の切り替えはしない。始めるときに断るのは、同じところで止まるのが分かっているため。
 * エージェントに解除させないため、全プリセットの `deny_commands` に `reifu limits clear*` を入れる。
 
+### ADR-023 — Claude は acceptEdits と stream-json で動かし、拒否で止める（2026-11-30）
+
+* `claude -p` だけでは、`.claude/settings.json` の許可が `Bash(*)` だけなので Edit・Write が拒否される。`workspace-write` は「作業ツリーを書いてよい」という意味なので、`--permission-mode acceptEdits` を付ける。`read-only` では付けない（編集は拒否され、ステップが失敗する）。
+* `danger-full-access` でも `acceptEdits` にとどめ、`bypassPermissions` は使わない。確認なしで許可リストの外のコマンドまで動くようになり、Bash の範囲は `permissions.allow_commands` で決める、という reifu の前提が崩れるため。Codex の `danger-full-access` が外すのはサンドボックスで、許可の確認とは別のもの。
+* `claude -p` は最後の返答しか出さないので、`--output-format stream-json --verbose`（`--verbose` がないと Claude Code が受け付けない）で途中の文とツールの結果をログに出す。2026-11-30 に Claude Code 2.1.332 で確かめた形: 拒否は `{"type":"system","subtype":"permission_denied","tool_name","tool_use_id","decision_reason_type","message"}` と、最後の `result` の `permission_denials`。deny のルールに当たると `message` が `... has been denied.`、確認が要ったものは `requires approval`・`requested permissions to ...`。Stop フックのあとにもう一度返答すると `result` が複数出るので、最後のものを使う。
+* 拒否の扱いは agy の読み手（`agy_output.go`）にそろえ、確認が要って拒否されたものは失敗にする。続けても、作業が欠けたまま次のステップに進むだけだから。deny のルールは意図した禁止なので記録だけにする。
+
 ### ADR-022 — レビューの判定は決まった行で読み、pass だけを完了にする（2026-11-30）
 
 * 実地テストで、レビュー担当が「未完了のまま次に進まないで」と書いたのに、ゲートと検査が通ったのでフェーズが completed になった。終了コードは「エージェントが動き終わった」ことしか表さないので、結論は出力から読む。
