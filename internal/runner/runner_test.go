@@ -55,6 +55,11 @@ func TestHelperAgentProcess(t *testing.T) {
 			}
 		}
 		scenario := os.Getenv("REIFU_AGY_SCENARIO")
+		verdict := ""
+		// One command serves both roles here; the review prompt carries the verdict instruction.
+		if slices.ContainsFunc(os.Args, func(arg string) bool { return strings.Contains(arg, "REIFU_REVIEW: pass") }) {
+			verdict = `\nREIFU_REVIEW: pass\n`
+		}
 		switch scenario {
 		case "success":
 			put(t, ".", "agy-"+role+".txt", "ok "+role+"\n")
@@ -62,8 +67,8 @@ func TestHelperAgentProcess(t *testing.T) {
 			fmt.Fprintln(os.Stdout, `{"event":"step_update","step_update":{"step_index":1,"state":"ACTIVE","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"go test ./..."}}}}`)
 			fmt.Fprintln(os.Stdout, `{"event":"step_update","step_update":{"step_index":1,"state":"DONE","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"go test ./..."},"output":"PASS\n"}}}`)
 			fmt.Fprintln(os.Stdout, `{"event":"step_update","step_update":{"step_index":2,"state":"ACTIVE","step_type":"agent_response","text_delta":"Completed "}}`)
-			fmt.Fprintln(os.Stdout, `{"event":"step_update","step_update":{"step_index":2,"state":"DONE","step_type":"agent_response","text_delta":"`+role+`.\n"}}`)
-			fmt.Fprintln(os.Stdout, `{"event":"result","result":{"conversation_id":"c1","status":"SUCCESS","response":"Completed `+role+`.\n","num_turns":1}}`)
+			fmt.Fprintln(os.Stdout, `{"event":"step_update","step_update":{"step_index":2,"state":"DONE","step_type":"agent_response","text_delta":"`+role+`.\n`+verdict+`"}}`)
+			fmt.Fprintln(os.Stdout, `{"event":"result","result":{"conversation_id":"c1","status":"SUCCESS","response":"Completed `+role+`.\n`+verdict+`","num_turns":1}}`)
 		case "denied":
 			fmt.Fprintln(os.Stdout, `{"event":"init","conversation_id":"c2","init":{"cwd":".","permission_mode":"request-review"}}`)
 			fmt.Fprintln(os.Stdout, `{"event":"step_update","step_update":{"step_index":1,"state":"ACTIVE","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"cargo test --all"}}}}`)
@@ -81,7 +86,7 @@ func TestHelperAgentProcess(t *testing.T) {
 			fmt.Fprintln(os.Stdout, `{"event":"init","conversation_id":"c5","init":{"cwd":"."}}`)
 			fmt.Fprintln(os.Stdout, `{"event":"step_update","step_update":{"step_index":1,"state":"DONE","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"go version"},"output":"go1.27\n"}}}`)
 			fmt.Fprintln(os.Stdout, `{"event":"step_update","step_update":{"step_index":2,"state":"ERROR","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"git push --help"},"error":{"type":"TOOL_ERROR","message":"permission check failed for unsandboxed \"git push --help\": Permission denied for unsandboxed(git push --help). Matches user-configured deny rule."}}}}`)
-			fmt.Fprintln(os.Stdout, `{"event":"result","result":{"conversation_id":"c5","status":"SUCCESS","response":"Done safely.\n","num_turns":1}}`)
+			fmt.Fprintln(os.Stdout, `{"event":"result","result":{"conversation_id":"c5","status":"SUCCESS","response":"Done safely.\n`+verdict+`","num_turns":1}}`)
 		case "json-denied":
 			fmt.Fprintln(os.Stdout, `{"conversation_id":"c6","status":"SUCCESS","response":"","num_turns":1,"denied_actions":[{"action":"command","display_name":"Bash"}]}`)
 		case "malformed":
@@ -93,7 +98,7 @@ func TestHelperAgentProcess(t *testing.T) {
 		case "unknown-event":
 			put(t, ".", "agy-"+role+".txt", "ok "+role+"\n")
 			fmt.Fprintln(os.Stdout, `{"event":"future_telemetry","future_telemetry":{"ok":true}}`)
-			fmt.Fprintln(os.Stdout, `{"event":"result","result":{"conversation_id":"c8","status":"SUCCESS","response":"Handled future event.\n","num_turns":1}}`)
+			fmt.Fprintln(os.Stdout, `{"event":"result","result":{"conversation_id":"c8","status":"SUCCESS","response":"Handled future event.\n`+verdict+`","num_turns":1}}`)
 		}
 		os.Exit(0)
 	}
@@ -121,6 +126,9 @@ func TestHelperAgentProcess(t *testing.T) {
 		}
 		put(t, ".", "captured-"+role+".txt", prompt)
 		fmt.Fprintf(os.Stdout, "arg-%s ok\n", role)
+		if role == "review" {
+			fmt.Fprintln(os.Stdout, "REIFU_REVIEW: pass")
+		}
 		os.Exit(0)
 	}
 	input, err := io.ReadAll(os.Stdin)
@@ -139,7 +147,8 @@ func TestHelperAgentProcess(t *testing.T) {
 		}
 		os.Exit(0)
 	}
-	phase := strings.TrimSpace(text)
+	// The phase prompt starts with the phase name; reifu appends its report instructions.
+	phase := strings.TrimSpace(strings.SplitN(strings.TrimSpace(text), "\n", 2)[0])
 	if role == "review" {
 		phase = strings.TrimPrefix(strings.SplitN(text, "\n", 2)[0], "# Phase ")
 		if !strings.Contains(text, "Implementation commit:") || !strings.Contains(text, "review instructions") {
@@ -154,6 +163,16 @@ func TestHelperAgentProcess(t *testing.T) {
 		os.Exit(0)
 	}
 	fmt.Fprintf(os.Stdout, "%s %s\r\n", role, phase)
+	if role == "review" {
+		verdict := os.Getenv("REIFU_HELPER_VERDICT")
+		if verdict == "" {
+			verdict = "REIFU_REVIEW: pass"
+		}
+		fmt.Fprintf(os.Stdout, "%s\r\n", verdict)
+	}
+	if role == "implement" && os.Getenv("REIFU_HELPER_IMPLEMENT_REPORT") != "" {
+		fmt.Fprintln(os.Stdout, os.Getenv("REIFU_HELPER_IMPLEMENT_REPORT"))
+	}
 	fmt.Fprint(os.Stderr, "stderr output\r\n")
 	if os.Getenv("REIFU_HELPER_MODE") == "heartbeat" {
 		time.Sleep(100 * time.Millisecond)
@@ -480,8 +499,12 @@ func TestRunEvents(t *testing.T) {
 			if event.Step != step || event.Commit == "" || heartbeats == 0 {
 				t.Fatalf("commit after %d heartbeats: %+v", heartbeats, event)
 			}
-			if actual := logs.String(); actual != step+" "+event.Phase+"\nstderr output\nafter heartbeat\n" &&
-				actual != "stderr output\n"+step+" "+event.Phase+"\nafter heartbeat\n" {
+			out := step + " " + event.Phase + "\n"
+			if step == reviewStep {
+				out += "REIFU_REVIEW: pass\n"
+			}
+			if actual := logs.String(); actual != out+"stderr output\nafter heartbeat\n" &&
+				actual != "stderr output\n"+out+"after heartbeat\n" {
 				t.Fatalf("unexpected step output %q", actual)
 			}
 		case model.EventStepCompleted:
@@ -967,7 +990,7 @@ func TestPromptArgAndSpecialChars(t *testing.T) {
 			opts.Config.Runner.Agents["builder"] = []string{exe, "-test.run=^TestHelperAgentProcess$", "--", "implement", tc.arg}
 			opts.Config.Runner.Agents["critic"] = []string{exe, "-test.run=^TestHelperAgentProcess$", "--", "review", tc.arg}
 			special := "\xef\xbb\xbf---\r\n# 日本語テスト\r\nline with \"quotes\" and 'single'; semi & \\back\\slash\\\r\nlast line\n"
-			wantImpl := "---\n# 日本語テスト\nline with \"quotes\" and 'single'; semi & \\back\\slash\\\nlast line\n"
+			wantImpl := "---\n# 日本語テスト\nline with \"quotes\" and 'single'; semi & \\back\\slash\\\nlast line" + implementReportInstruction
 			put(t, opts.Root, "prompts/phases/01_alpha.md", special)
 			put(t, opts.Root, reviewPrompt, "レビュー手順: \"チェック\"; 完了\n")
 
@@ -986,7 +1009,7 @@ func TestPromptArgAndSpecialChars(t *testing.T) {
 			if err != nil {
 				t.Fatalf("read captured review: %v", err)
 			}
-			requireContains(t, string(gotRev), "# Phase 01_alpha", `レビュー手順: "チェック"; 完了`)
+			requireContains(t, string(gotRev), "# Phase 01_alpha", `レビュー手順: "チェック"; 完了`, "`REIFU_REVIEW: pass`", "`REIFU_REVIEW: fail`")
 		})
 	}
 }
@@ -1026,7 +1049,7 @@ func TestPromptArgSpillLongPrompt(t *testing.T) {
 		t.Fatalf("expected short pointer prompt, got %d bytes", len(capturedImpl))
 	}
 	spilledImpl, err := readText(opts.Root, implSpill)
-	if err != nil || string(spilledImpl) != longImpl {
+	if err != nil || string(spilledImpl) != strings.TrimRight(longImpl, "\n")+implementReportInstruction {
 		t.Fatalf("spilled implement prompt mismatch (len=%d, want=%d, err=%v)", len(spilledImpl), len(longImpl), err)
 	}
 

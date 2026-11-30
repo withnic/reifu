@@ -283,6 +283,7 @@ func (e *execution) implement(ctx context.Context, i int, p *model.PhaseRunRecor
 	if err != nil {
 		return err
 	}
+	prompt = append(bytes.TrimRight(prompt, "\n"), implementReportInstruction...)
 	path, err := projectPath(e.Root, p.ImplementLog)
 	if err != nil {
 		return err
@@ -300,11 +301,15 @@ func (e *execution) implement(ctx context.Context, i int, p *model.PhaseRunRecor
 	}
 	_, err = fmt.Fprintf(log, "[%s] %s (%s)\n", time.Now().UTC().Format(time.RFC3339), p.File, e.implementer.Name)
 	var hasOutput bool
+	capture := &outputCapture{}
 	if err == nil {
-		hasOutput, err = e.agent(ctx, i, p, implementStep, e.implementer, e.implementPath, p.ImplementLog, prompt, log)
+		hasOutput, err = e.agent(ctx, i, p, implementStep, e.implementer, e.implementPath, p.ImplementLog, prompt, io.MultiWriter(log, capture))
 	}
 	if err := errors.Join(checkBlocked(e.Root), err, log.Close()); err != nil {
 		return err
+	}
+	if incomplete, reason := reportsIncomplete(capture.String()); incomplete {
+		return &ImplementIncompleteError{Reason: reason, Log: p.ImplementLog}
 	}
 	p.ImplementDiff, err = e.stat(ctx, p.BaseCommit)
 	if err != nil {
@@ -329,7 +334,8 @@ func (e *execution) review(ctx context.Context, i int, p *model.PhaseRunRecord) 
 	}
 	metadata := fmt.Sprintf("# Phase %s\n\nFile: %s\n\nImplementer: %s\n\nImplementation commit: %s\n\n## Implementation diff stat\n\n%s\n",
 		p.Name, p.File, firstSet(p.ImplementAgent, e.run.Implementer), firstSet(p.ImplementCommit, "(none)"), p.ImplementDiff)
-	input := append([]byte(metadata+"\n---\n\n"), prompt...)
+	input := append([]byte(metadata+"\n---\n\n"), bytes.TrimRight(prompt, "\n")...)
+	input = append(input, reviewVerdictInstruction...)
 	var output bytes.Buffer
 	_, agentErr := e.agent(ctx, i, p, reviewStep, e.reviewer, e.reviewPath, p.ReviewReport, input, &output)
 	blockedErr := checkBlocked(e.Root)
@@ -342,8 +348,17 @@ func (e *execution) review(ctx context.Context, i int, p *model.PhaseRunRecord) 
 	if err := errors.Join(blockedErr, agentErr, statErr); err != nil {
 		fmt.Fprintf(&report, "\n## Step error\n\n%s\n", err)
 	}
+	var verdictErr error
+	if errors.Join(blockedErr, agentErr, statErr) == nil {
+		verdict, reason := parseReviewVerdict(output.String())
+		p.ReviewVerdict = verdict
+		fmt.Fprintf(&report, "\n## Verdict\n\n%s\n", verdict)
+		if verdict != VerdictPass {
+			verdictErr = &ReviewFailedError{Verdict: verdict, Reason: reason, Report: p.ReviewReport}
+		}
+	}
 	saveErr := fsx.WriteFileAtomic(e.Root, p.ReviewReport, []byte(report.String()))
-	return errors.Join(blockedErr, agentErr, statErr, saveErr)
+	return errors.Join(blockedErr, agentErr, statErr, saveErr, verdictErr)
 }
 
 func (e *execution) banner(i int, p *model.PhaseRunRecord, step string, a AgentCommand, event, sha, path string, elapsed time.Duration) {

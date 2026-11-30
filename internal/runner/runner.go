@@ -749,6 +749,7 @@ func (e *execution) fail(i int, phase *model.PhaseRunRecord, err error) error {
 	event.Status, event.Error, event.ElapsedMS = phase.Status, phase.Error, phase.DurationMS
 	event.FailureKind, event.LimitAgent, event.LimitUntil, event.LimitMessage = phase.FailureKind, phase.LimitAgent, phase.LimitUntil, phase.LimitMessage
 	event.GateCommand, event.Timeout = phase.GateCommand, phase.Timeout
+	event.ReviewVerdict = phase.ReviewVerdict
 	event.DeniedCommands = slices.Clone(phase.DeniedCommands)
 	e.emit(event)
 	return &model.ExitError{Code: model.ExitDrift, Field: phase.Name, Err: errors.Join(err, saveErr)}

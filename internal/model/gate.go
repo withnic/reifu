@@ -13,6 +13,10 @@ const (
 	FailureGateFailed     = "gate_failed"
 	FailureGateUnapproved = "gate_unapproved"
 	FailureTimeout        = "timeout"
+	// FailureReviewFailed and FailureImplementIncomplete come from the
+	// agents' report lines (spec 022).
+	FailureReviewFailed        = "review_failed"
+	FailureImplementIncomplete = "implement_incomplete"
 )
 
 const (

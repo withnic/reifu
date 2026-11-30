@@ -152,6 +152,13 @@ func TestPhaseAgentProcess(t *testing.T) {
 		}
 	}
 	fmt.Printf("mock %s %s\n", role, phase)
+	if role == "review" {
+		verdict := os.Getenv("REIFU_CLI_TEST_VERDICT")
+		if verdict == "" {
+			verdict = "REIFU_REVIEW: pass"
+		}
+		fmt.Println(verdict)
+	}
 	if fail := os.Getenv("REIFU_CLI_TEST_FAIL_REVIEW"); role == "review" && (fail == "1" || fail == phase) {
 		os.Exit(7)
 	}

@@ -228,6 +228,15 @@ Claude Code 専用スキルは、共有スキルとは別の名前で `.claude/s
 * 課金して上限をリセットしたとき・復帰する時刻を読み違えたときは、`reifu limits clear <agent>` ですぐに使えるようにします。
 * 読めるのは Codex の `try again at 11:30 PM`、Claude Code の `resets 4:50am (Asia/Tokyo)`、Antigravity の `Resets in 2h1m10s` の形です。日付の付いた形（週の上限など）は「復帰する時刻は不明」になり、`reifu limits clear` するまで残ります。
 
+### レビューの判定で止める
+
+reifu はレビュー担当に、返答の最後の行へ `REIFU_REVIEW: pass` か `REIFU_REVIEW: fail` を書かせます。
+
+* `pass` のときだけ、そのフェーズを完了にしてレビューの変更をコミットし、次のフェーズへ進みます。
+* `fail` のとき・判定の行がないときは、コミットせずに止まります（`review_failed`）。理由は `reifu logs` のレビューレポートと、ランのエラーに出ます。直してから `reifu run --resume --allow-dirty` で、レビューからやり直します（判定を飛ばしてコミットすることはありません）。
+* 実装担当が「最後まで実装できなかった」として `REIFU_IMPLEMENT: incomplete` を書いたときも、実装のコミットの前で止まります（`implement_incomplete`）。
+* `runner.agents` で差し替えたコマンドでも、レビューには判定の行が要ります。
+
 ### コミットの前に reifu が検査する（ゲート）
 
 Codex のサンドボックスの中では動かない検査（Electron の E2E など）は、`.reifu.jsonc` の `workflow.gate_steps` に書くと、`reifu run` が実装・レビューのあと、コミットの前にサンドボックスの外で動かします。`ts-electron` では `[["npm", "run", "test:e2e"]]` が入ります。

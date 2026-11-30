@@ -137,6 +137,8 @@ Claude Code・Gemini CLI・Antigravity も、信頼していないフォルダ�
 
 組み込みのエージェントが利用の上限で止まると、reifu は復帰する時刻を残して、それまでそのエージェントでランを始めません。`reifu limits` で確認でき、課金でリセットしたときは `reifu limits clear <agent>` で解除します（[HOWTO](HOWTO.md#エージェントの利用の上限)）。
 
+レビュー担当が返答の最後に `REIFU_REVIEW: pass` と書いたときだけ、そのフェーズを完了にして次へ進みます。`fail` や判定がないときは、コミットせずに止まります（[HOWTO](HOWTO.md#レビューの判定で止める)）。
+
 `.reifu.jsonc` の `workflow.gate_steps` に書いたコマンド（ゲート）は、実装・レビューのあと、コミットの前に reifu がサンドボックスの外で動かし、失敗したら出力を付けて同じエージェントに直させます。`ts-electron` では `npm run test:e2e` が入ります。ゲートを変えたら、中身を確かめて `reifu gate approve` で承認してください。エージェントの 1 回の呼び出しの制限時間は `workflow.step_timeout` で、プリセットごとに決まっています（[HOWTO](HOWTO.md#コミットの前に-reifu-が検査するゲート)）。
 
 エージェントごとの違いに合わせたいときは、`docs/agents/<agent>.md` にそのエージェントだけへの命令を、`.reifu.jsonc` の `agents.overrides.<agent>` にそのエージェントだけの制限を書きます（[HOWTO](HOWTO.md#エージェントごとに命令と制限を足す)）。`ts-electron` では、Codex に Electron を起動させない設定が最初から入ります。`ts-electron` のコマンドは、開発者モードの `npm run dev`、起動の `npm start`、インストーラーを作る `npm run package`（electron-builder の NSIS で `release/` に作る）、アイコンは `build/icon.png` です。

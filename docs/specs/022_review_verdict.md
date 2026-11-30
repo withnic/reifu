@@ -35,8 +35,8 @@
 
 ## 4. 受け入れ基準
 
-- [ ] レビューの判定が `fail` または判定なしなら、完了にならず次のフェーズへ進まない。`--resume` でもレビューを飛ばさない
-- [ ] `pass` なら今までどおり完了する
-- [ ] 実装担当が `REIFU_IMPLEMENT: incomplete` と書いたら、実装のコミットの前で止まる
-- [ ] `review_verdict` と `failure_kind` が記録され、イベントにも出る
-- [ ] README・HOWTO・設計書に書かれている
+- [x] レビューの判定が `fail` または判定なしなら、完了にならず次のフェーズへ進まない。`--resume` でもレビューを飛ばさない
+- [x] `pass` なら今までどおり完了する
+- [x] 実装担当が `REIFU_IMPLEMENT: incomplete` と書いたら、実装のコミットの前で止まる
+- [x] `review_verdict` と `failure_kind` が記録され、イベントにも出る
+- [x] README・HOWTO・設計書に書かれている

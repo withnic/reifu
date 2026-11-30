@@ -71,7 +71,13 @@ func FailureOf(err error) (kind, gateCommand, timeout string) {
 	var unapproved *GateUnapprovedError
 	var failed *GateFailedError
 	var timedOut *StepTimeoutError
+	var review *ReviewFailedError
+	var incomplete *ImplementIncompleteError
 	switch {
+	case errors.As(err, &review):
+		return model.FailureReviewFailed, "", ""
+	case errors.As(err, &incomplete):
+		return model.FailureImplementIncomplete, "", ""
 	case errors.As(err, &unapproved):
 		return model.FailureGateUnapproved, "", ""
 	case errors.As(err, &failed):

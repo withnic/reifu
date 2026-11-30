@@ -180,6 +180,7 @@ type RunEvent struct {
 	Warning        string            `json:"warning,omitempty"`
 	DeniedCommands []string          `json:"denied_commands,omitempty"`
 	FailureKind    string            `json:"failure_kind,omitempty"`
+	ReviewVerdict  string            `json:"review_verdict,omitempty"`
 	LimitAgent     string            `json:"limit_agent,omitempty"`
 	LimitUntil     *time.Time        `json:"limit_until,omitempty"`
 	LimitMessage   string            `json:"limit_message,omitempty"`
@@ -208,16 +209,18 @@ type PhaseRunRecord struct {
 	ReviewCommit    string      `json:"review_commit,omitempty"`
 	ImplementLog    string      `json:"implement_log"`
 	ReviewReport    string      `json:"review_report"`
-	CommandsLog     string      `json:"commands_log,omitempty"`
-	DeniedCommands  []string    `json:"denied_commands,omitempty"`
-	DurationMS      int64       `json:"duration_ms"`
-	ImplementDiff   string      `json:"implement_diff,omitempty"`
-	ResumeStep      string      `json:"resume_step,omitempty"`
-	Error           string      `json:"error,omitempty"`
-	FailureKind     string      `json:"failure_kind,omitempty"`
-	LimitAgent      string      `json:"limit_agent,omitempty"`
-	LimitUntil      *time.Time  `json:"limit_until,omitempty"`
-	LimitMessage    string      `json:"limit_message,omitempty"`
+	// ReviewVerdict is pass, fail or none from the reviewer's REIFU_REVIEW line.
+	ReviewVerdict  string     `json:"review_verdict,omitempty"`
+	CommandsLog    string     `json:"commands_log,omitempty"`
+	DeniedCommands []string   `json:"denied_commands,omitempty"`
+	DurationMS     int64      `json:"duration_ms"`
+	ImplementDiff  string     `json:"implement_diff,omitempty"`
+	ResumeStep     string     `json:"resume_step,omitempty"`
+	Error          string     `json:"error,omitempty"`
+	FailureKind    string     `json:"failure_kind,omitempty"`
+	LimitAgent     string     `json:"limit_agent,omitempty"`
+	LimitUntil     *time.Time `json:"limit_until,omitempty"`
+	LimitMessage   string     `json:"limit_message,omitempty"`
 	// GateAttempts counts the fixes requested after gate failures in this phase.
 	GateAttempts int    `json:"gate_attempts,omitempty"`
 	GateCommand  string `json:"gate_command,omitempty"`
