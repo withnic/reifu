@@ -88,10 +88,12 @@ type execution struct {
 	promptAdditions map[string][]byte
 	gitRepo         bool
 	// gate is the gate configuration read at the start of the run.
-	gate       model.Gate
-	ledger     *model.PhaseLedger
-	eventMu    sync.Mutex
-	finishedAt time.Time
+	gate model.Gate
+	// gateWarning is set when verify_steps exist without a gate.
+	gateWarning string
+	ledger      *model.PhaseLedger
+	eventMu     sync.Mutex
+	finishedAt  time.Time
 }
 
 func (e *execution) emit(ev model.RunEvent) {
@@ -193,8 +195,8 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		if e.reviewer.Name != "" {
 			plan.Reviewer = &e.reviewer
 		}
-		if e.codexTrust != "" || len(e.trust) != 0 {
-			e.emit(model.RunEvent{Type: model.EventRunStarted, State: e.snapshot(), NetworkAccess: &e.Config.Sandbox.NetworkAccess, CodexTrust: e.codexTrust, Trust: e.trust, StepTimeout: e.stepTimeout(), Gate: e.gatePtr()})
+		if e.codexTrust != "" || len(e.trust) != 0 || e.gateWarning != "" {
+			e.emit(model.RunEvent{Type: model.EventRunStarted, State: e.snapshot(), NetworkAccess: &e.Config.Sandbox.NetworkAccess, CodexTrust: e.codexTrust, Trust: e.trust, StepTimeout: e.stepTimeout(), Gate: e.gatePtr(), Warning: e.gateWarning})
 		}
 		e.emit(model.RunEvent{Type: model.EventRunPlan, Plan: plan, NetworkAccess: &e.Config.Sandbox.NetworkAccess, CodexTrust: e.codexTrust, Trust: e.trust})
 		return Result{Plan: plan}, nil
@@ -616,7 +618,7 @@ func (e *execution) execute(ctx context.Context) (runErr error) {
 		return err
 	}
 	if e.EventSink != nil {
-		e.emit(model.RunEvent{Type: model.EventRunStarted, State: e.snapshot(), NetworkAccess: &e.Config.Sandbox.NetworkAccess, CodexTrust: e.codexTrust, Trust: e.trust, StepTimeout: e.stepTimeout(), Gate: e.gatePtr()})
+		e.emit(model.RunEvent{Type: model.EventRunStarted, State: e.snapshot(), NetworkAccess: &e.Config.Sandbox.NetworkAccess, CodexTrust: e.codexTrust, Trust: e.trust, StepTimeout: e.stepTimeout(), Gate: e.gatePtr(), Warning: e.gateWarning})
 	}
 	defer func() {
 		e.finishedAt = time.Now().UTC()

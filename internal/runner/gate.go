@@ -88,9 +88,17 @@ func FailureOf(err error) (kind, gateCommand, timeout string) {
 	return "", "", ""
 }
 
+// noGateWarning is shown when verify_steps exist but nothing checks them
+// before a commit (spec 024). verify_steps are instructions to the agents.
+const noGateWarning = "warning: workflow.verify_steps があり、workflow.gate_steps が空です。verify_steps はエージェントへの指示で、reifu はコミットの前に検査しません。エージェントが検証を飛ばしたり失敗のまま終えたりしても、フェーズは進みます。コミットの前に reifu に検査させるには、gate_steps に書いて reifu gate approve で承認してください。"
+
 func (e *execution) checkGate() error {
 	e.gate = e.Config.Gate()
 	if e.gate.Empty() {
+		if len(e.Config.Workflow.VerifySteps) > 0 {
+			e.gateWarning = noGateWarning
+			fmt.Fprintln(e.Diagnostics, noGateWarning)
+		}
 		return nil
 	}
 	if e.GateApproved == nil {

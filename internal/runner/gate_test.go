@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -178,5 +179,52 @@ func TestStepTimeoutFailure(t *testing.T) {
 	}
 	if p := res.State.Phases[0]; p.FailureKind != model.FailureTimeout || p.Timeout != "300ms" || p.ResumeStep != implementStep {
 		t.Fatalf("phase: %+v", p)
+	}
+}
+
+func TestWarnsWhenVerifyStepsHaveNoGate(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		verify   bool
+		gate     bool
+		dryRun   bool
+		wantWarn bool
+	}{
+		{"verify without gate", true, false, false, true},
+		{"verify without gate in a dry run", true, false, true, true},
+		{"verify with gate", true, true, false, false},
+		{"neither", false, false, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opts, _ := gateFixture(t, 1)
+			if !tc.gate {
+				opts.Config.Workflow.GateSteps = nil
+			}
+			if tc.verify {
+				opts.Config.Workflow.VerifySteps = [][]string{{"go", "test", "./..."}}
+			}
+			opts.DryRun = tc.dryRun
+			var diag bytes.Buffer
+			opts.Diagnostics = &diag
+			var started *model.RunEvent
+			opts.EventSink = func(ev model.RunEvent) {
+				if ev.Type == model.EventRunStarted {
+					started = &ev
+				}
+			}
+			if _, err := Run(context.Background(), opts); err != nil {
+				t.Fatalf("run: %v", err)
+			}
+			warned := strings.Contains(diag.String(), "workflow.gate_steps が空です")
+			if warned != tc.wantWarn {
+				t.Fatalf("warned = %v, diagnostics: %q", warned, diag.String())
+			}
+			if tc.wantWarn && (started == nil || started.Warning != noGateWarning) {
+				t.Fatalf("run_started: %+v", started)
+			}
+			if !tc.wantWarn && started != nil && started.Warning != "" {
+				t.Fatalf("unexpected warning: %q", started.Warning)
+			}
+		})
 	}
 }

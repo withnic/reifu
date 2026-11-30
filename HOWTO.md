@@ -245,6 +245,7 @@ Codex のサンドボックスの中では動かない検査（Electron の E2E 
 * 直しきれなければ、そのフェーズは `gate_failed` で止まり、変更はコミットせずに残ります。直してから `reifu run --resume` で、ゲートからやり直せます。
 * ゲートはサンドボックスの外で動くので、エージェントが書き換えたゲートは動かしません。`reifu gate` で中身と承認の状態を確かめ、`reifu gate approve` で承認します。プリセットで入ったゲートは最初から承認済みです。承認は `%LOCALAPPDATA%\reifu\gate-approvals.json`（macOS・Linux はユーザーのキャッシュのフォルダーの `reifu/`）に残ります。
 * `reifu run --dry-run` と `reifu status` にもゲートが出ます。
+* `workflow.verify_steps` はエージェントへの指示で、reifu は検査しません。`verify_steps` があってゲートが空のときは、`reifu run` の始まりに警告が出ます。検証をコミットの条件にしたいときは、同じコマンドを `gate_steps` にも書いて承認してください。
 
 エージェントの 1 回の呼び出し（実装・レビュー・ゲートの直し）の制限時間は `workflow.step_timeout` です。プリセットの既定は minimal・go-cli・rust-cli が 30 分、ts-web が 45 分、ts-electron が 60 分です。時間切れで止まったフェーズは `timeout` として記録されるので、`reifu run --resume --timeout 90m` のように時間を延ばして続けます。Phase 0・機能追加のプロンプトは、この時間に収まる大きさにフェーズを分けるよう指示します。
 
