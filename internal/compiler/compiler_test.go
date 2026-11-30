@@ -450,3 +450,26 @@ func TestCompileCodexRules(t *testing.T) {
 		}
 	}
 }
+
+// The per-user reifu cache holds the gate approvals; Claude must not edit it
+// (ADR-017).
+func TestOSDenyRulesProtectReifuCache(t *testing.T) {
+	for targetOS, want := range map[string]string{
+		"windows":   "Edit(~/AppData/Local/reifu/**)",
+		"darwin":    "Edit(~/Library/Caches/reifu/**)",
+		"linux":     "Edit(~/.cache/reifu/**)",
+		"wsl2-ext4": "Edit(~/.cache/reifu/**)",
+	} {
+		rules := OSDenyRules(targetOS)
+		found := false
+		for _, rule := range rules {
+			found = found || rule == want
+		}
+		if !found {
+			t.Errorf("%s: %q missing from %q", targetOS, want, rules)
+		}
+	}
+	if rules := OSDenyRules(""); rules != nil {
+		t.Errorf("no target OS: %q", rules)
+	}
+}

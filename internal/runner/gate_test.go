@@ -1,0 +1,182 @@
+package runner
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/withnic/reifu/internal/model"
+)
+
+// TestHelperGateProcess is the gate command in gate_test.go: it passes once
+// the agent wrote gate-ok.
+func TestHelperGateProcess(t *testing.T) {
+	if os.Getenv("REIFU_HELPER_GATE") != "1" {
+		return
+	}
+	if os.Getenv("REIFU_HELPER_GATE_SLEEP") == "1" {
+		time.Sleep(10 * time.Second)
+	}
+	if _, err := os.Stat("gate-ok"); err != nil {
+		fmt.Fprintln(os.Stdout, "e2e: window did not open")
+		os.Exit(1)
+	}
+	fmt.Fprintln(os.Stdout, "e2e: passed")
+	os.Exit(0)
+}
+
+func gateFixture(t *testing.T, retries int) (Options, model.Gate) {
+	t.Helper()
+	opts, _ := fixture(t, true)
+	t.Setenv("REIFU_HELPER_GATE", "1")
+	exe, err := filepath.Abs(os.Args[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts.Phase = "01_alpha"
+	opts.Config.Workflow.GateSteps = [][]string{{exe, "-test.run=^TestHelperGateProcess$"}}
+	opts.Config.Workflow.GateRetries = &retries
+	opts.Config.Workflow.GateTimeout = "30s"
+	g := opts.Config.Gate()
+	opts.GateApproved = func() (model.Gate, bool, error) { return g, true, nil }
+	return opts, g
+}
+
+func TestGateRefusesUnapproved(t *testing.T) {
+	opts, g := gateFixture(t, 1)
+	for name, approved := range map[string]func() (model.Gate, bool, error){
+		"none":    nil,
+		"missing": func() (model.Gate, bool, error) { return model.Gate{}, false, nil },
+		"changed": func() (model.Gate, bool, error) {
+			old := g
+			old.Steps = [][]string{{"npm", "test"}}
+			return old, true, nil
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			opts.GateApproved = approved
+			_, err := Run(context.Background(), opts)
+			var refused *GateUnapprovedError
+			if !errors.As(err, &refused) || model.ExitCodeOf(err) != model.ExitGeneral {
+				t.Fatalf("err = %v", err)
+			}
+			if kind, _, _ := FailureOf(err); kind != model.FailureGateUnapproved {
+				t.Fatalf("kind = %q", kind)
+			}
+			if name == "changed" && (refused.Approved == nil || !strings.Contains(err.Error(), "npm test")) {
+				t.Fatalf("approved gate not shown: %v", err)
+			}
+			if _, statErr := os.Stat(filepath.Join(opts.Root, "01_alpha-implement.txt")); statErr == nil {
+				t.Fatal("the implementer ran before the gate was approved")
+			}
+		})
+	}
+	opts.GateApproved, opts.DryRun = nil, true
+	res, err := Run(context.Background(), opts)
+	if err != nil || res.Plan == nil || res.Plan.Gate == nil || !res.Plan.Gate.Equal(g) || res.Plan.StepTimeout != "5s" {
+		t.Fatalf("dry run: %+v (%v)", res.Plan, err)
+	}
+}
+
+func TestGateFixedByTheAgent(t *testing.T) {
+	opts, _ := gateFixture(t, 9)
+	res, err := Run(context.Background(), opts)
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	phase := res.State.Phases[0]
+	if phase.Status != model.PhaseCompleted || phase.GateAttempts != 1 || phase.GateCommand != "" || phase.FailureKind != "" {
+		t.Fatalf("phase: %+v", phase)
+	}
+	prompts, err := os.ReadFile(filepath.Join(opts.Root, "gate-fix-prompts.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireContains(t, string(prompts), "implement\n01_alpha", "直し 1 / 9 回目・Level 1", "e2e: window did not open", "exit code 1")
+	if strings.Count(string(prompts), "reifu のゲートが失敗しました") != 1 {
+		t.Fatalf("the review gate should pass without a fix:\n%s", prompts)
+	}
+	files := gitOK(t, opts.Root, "show", "--name-only", "--format=", phase.ImplementCommit)
+	if !strings.Contains(files, "gate-ok") || !strings.Contains(files, "01_alpha-implement.txt") {
+		t.Fatalf("implement commit lacks the fix: %s", files)
+	}
+	log, err := ReadPhaseLog(opts.Root, *res.State, "01_alpha.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireContains(t, string(log), "gate (implement_gate)", "[gate failed: exit code 1]", "gate fix 1/9 (builder)", "gate (review_gate)", "e2e: passed")
+}
+
+func TestGateFailsAfterRetriesAndResumes(t *testing.T) {
+	opts, _ := gateFixture(t, 2)
+	t.Setenv("REIFU_HELPER_MODE", "gate-never")
+	first, err := Run(context.Background(), opts)
+	var failed *GateFailedError
+	if !errors.As(err, &failed) || failed.Attempts != 2 || model.ExitCodeOf(err) != model.ExitDrift {
+		t.Fatalf("err = %v", err)
+	}
+	phase := first.State.Phases[0]
+	if phase.Status != model.PhaseFailed || phase.FailureKind != model.FailureGateFailed || phase.GateAttempts != 2 ||
+		!strings.Contains(phase.GateCommand, "TestHelperGateProcess") || phase.ResumeStep != implementCommitStep {
+		t.Fatalf("phase: %+v", phase)
+	}
+	prompts, _ := os.ReadFile(filepath.Join(opts.Root, "gate-fix-prompts.txt"))
+	requireContains(t, string(prompts), "直し 1 / 2 回目", "直し 2 / 2 回目")
+	// The user fixes it and resumes: the gate runs again before the commit.
+	put(t, opts.Root, "gate-ok", "fixed by hand\n")
+	t.Setenv("REIFU_HELPER_MODE", "")
+	opts.Phase, opts.Resume, opts.AllowDirty = "", true, true
+	second, err := Run(context.Background(), opts)
+	if err != nil || second.State.Summary().Status != model.PhaseCompleted {
+		t.Fatalf("resume: %+v (%v)", second.State, err)
+	}
+	if p := second.State.Phases[0]; p.FailureKind != "" || p.GateCommand != "" || p.ImplementCommit == "" {
+		t.Fatalf("resumed phase: %+v", p)
+	}
+}
+
+func TestGateCommandTimeout(t *testing.T) {
+	opts, _ := gateFixture(t, 0)
+	opts.Config.Workflow.GateTimeout = "1s"
+	g := opts.Config.Gate()
+	opts.GateApproved = func() (model.Gate, bool, error) { return g, true, nil }
+	t.Setenv("REIFU_HELPER_GATE_SLEEP", "1")
+	start := time.Now()
+	_, err := Run(context.Background(), opts)
+	var failed *GateFailedError
+	if !errors.As(err, &failed) || !strings.Contains(failed.Detail, "timed out after 1s") || time.Since(start) > 8*time.Second {
+		t.Fatalf("err = %v after %s", err, time.Since(start))
+	}
+}
+
+func TestGatePromptLevels(t *testing.T) {
+	for attempt, level := range map[int]string{1: "Level 1", 3: "Level 1", 4: "Level 2", 6: "Level 2", 7: "Level 3", 9: "Level 3"} {
+		prompt := GatePrompt("npm run test:e2e", "exit code 1", []byte("boom ```x```"), attempt, 9)
+		requireContains(t, prompt, fmt.Sprintf("直し %d / 9 回目・%s", attempt, level), "`npm run test:e2e`", "boom `​``x`​``", "BLOCKED_REPORT.md")
+	}
+	if got := lastBytes([]byte("あいう"), 4); string(got) != "う" {
+		t.Fatalf("lastBytes = %q", got)
+	}
+}
+
+func TestStepTimeoutFailure(t *testing.T) {
+	opts, _ := fixture(t, false)
+	t.Setenv("REIFU_HELPER_MODE", "timeout")
+	opts.Timeout = 300 * time.Millisecond
+	res, err := Run(context.Background(), opts)
+	var timedOut *StepTimeoutError
+	if !errors.As(err, &timedOut) || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v", err)
+	}
+	if kind, _, timeout := FailureOf(err); kind != model.FailureTimeout || timeout != "300ms" {
+		t.Fatalf("FailureOf = %q %q", kind, timeout)
+	}
+	if p := res.State.Phases[0]; p.FailureKind != model.FailureTimeout || p.Timeout != "300ms" || p.ResumeStep != implementStep {
+		t.Fatalf("phase: %+v", p)
+	}
+}

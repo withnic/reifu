@@ -95,6 +95,9 @@ func (e *execution) runPhase(ctx context.Context, i int, p *model.PhaseRunRecord
 		}
 	}
 	if step == implementCommitStep {
+		if err := e.passGate(ctx, i, p, implementStep, e.implementer, e.implementPath); err != nil {
+			return err
+		}
 		if err := e.scanBeforeCommit(ctx, i, p, implementCommitStep); err != nil {
 			return err
 		}
@@ -146,6 +149,9 @@ func (e *execution) runPhase(ctx context.Context, i int, p *model.PhaseRunRecord
 		if err := e.beforeCommit(ctx, p, model.PhaseReviewing, reviewCommitStep); err != nil {
 			return err
 		}
+	}
+	if err := e.passGate(ctx, i, p, reviewStep, e.reviewer, e.reviewPath); err != nil {
+		return err
 	}
 	if err := e.scanBeforeCommit(ctx, i, p, reviewCommitStep); err != nil {
 		return err
@@ -363,6 +369,7 @@ func (e *execution) agent(ctx context.Context, i int, p *model.PhaseRunRecord, s
 		cmdArgs = a.Argv[1:]
 		stdin = bytes.NewReader(prompt)
 	}
+	parent := ctx
 	if e.Timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, e.Timeout)
@@ -450,6 +457,9 @@ func (e *execution) agent(ctx context.Context, i int, p *model.PhaseRunRecord, s
 	if err := errors.Join(runErr, ctx.Err(), parseErr, recordErr, flushErr); err != nil {
 		if limit := e.usageLimit(a, tail.Bytes()); limit != nil && ctx.Err() == nil {
 			return hasOutput, fmt.Errorf("%s with %q in %q: %w", step, a.Name, e.Root, limit)
+		}
+		if parent.Err() == nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return hasOutput, fmt.Errorf("%s with %q in %q: %w", step, a.Name, e.Root, &StepTimeoutError{Timeout: e.Timeout})
 		}
 		return hasOutput, fmt.Errorf("%s with %q in %q: %w", step, a.Name, e.Root, err)
 	}

@@ -51,17 +51,19 @@ func OSDenyRules(targetOS string) []string {
 			rules = append(rules, verb+"("+secretDir+")")
 		}
 	}
+	// reifu's per-user cache holds the gate approvals; an agent must not
+	// approve its own gate commands (ADR-017).
 	var sysPaths []string
 	switch targetOS {
 	case "windows":
-		sysPaths = []string{"C:/Windows/**", "C:/Program Files/**", "C:/Program Files (x86)/**"}
+		sysPaths = []string{"~/AppData/Local/reifu/**", "C:/Windows/**", "C:/Program Files/**", "C:/Program Files (x86)/**"}
 	case "darwin":
-		sysPaths = []string{"/System/**", "/Library/**", "/etc/**"}
+		sysPaths = []string{"~/Library/Caches/reifu/**", "/System/**", "/Library/**", "/etc/**"}
 	case "wsl2-ext4", "wsl2-ntfs":
-		sysPaths = []string{"/etc/**", "/usr/**", "/bin/**", "/sbin/**", "/mnt/c/Windows/**", "/mnt/c/Program Files/**"}
+		sysPaths = []string{"~/.cache/reifu/**", "/etc/**", "/usr/**", "/bin/**", "/sbin/**", "/mnt/c/Windows/**", "/mnt/c/Program Files/**"}
 	default:
 		if isUnixEnv(targetOS) {
-			sysPaths = []string{"/etc/**", "/usr/**", "/bin/**", "/sbin/**"}
+			sysPaths = []string{"~/.cache/reifu/**", "/etc/**", "/usr/**", "/bin/**", "/sbin/**"}
 		}
 	}
 	for _, p := range sysPaths {

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/withnic/reifu/internal/codextrust"
+	"github.com/withnic/reifu/internal/gate"
 	"github.com/withnic/reifu/internal/model"
 	"github.com/withnic/reifu/internal/runner"
 	"github.com/withnic/reifu/internal/syncer"
@@ -83,7 +84,7 @@ func (c CLI) runPhases(args []string) (runErr error) {
 	f.BoolVar(&opts.AllowDirty, "allow-dirty", false, "allow starting with uncommitted changes")
 	f.BoolVar(&opts.Resume, "resume", false, "resume the latest run from its checkpoint")
 	f.BoolVar(&opts.SkipCompleted, "skip-completed", false, "record and run only unfinished phases in the selected range; see phase list for project-wide status")
-	f.DurationVar(&opts.Timeout, "timeout", runner.DefaultTimeout, "timeout per agent step (0 for unlimited)")
+	f.DurationVar(&opts.Timeout, "timeout", runner.DefaultTimeout, "timeout per agent step (0 for unlimited; default: workflow.step_timeout, else 30m)")
 	f.BoolVar(&opts.DryRun, "dry-run", false, "show the plan without running agents or writing files")
 	f.Var((*notifyFlag)(&opts.Notify), "notify", "notify on completion or stop (off, end, phase; bare flag means end)")
 	onFinish := f.String("on-finish", "", "execute a command after the run (defaults to REIFU_ON_FINISH; empty disables it)")
@@ -146,6 +147,8 @@ func (c CLI) runPhases(args []string) (runErr error) {
 				}
 				if agent, until, ok := runner.LimitOf(runErr); ok {
 					event.FailureKind, event.LimitAgent, event.LimitUntil = model.FailureUsageLimit, agent, until
+				} else {
+					event.FailureKind, event.GateCommand, event.Timeout = runner.FailureOf(runErr)
 				}
 				opts.EventSink(event)
 			}
@@ -179,6 +182,18 @@ func (c CLI) runPhases(args []string) (runErr error) {
 		opts.Config, err = parseProjectConfig(data)
 		if err != nil {
 			return err
+		}
+	}
+	timeoutSet := false
+	f.Visit(func(opt *flag.Flag) { timeoutSet = timeoutSet || opt.Name == "timeout" })
+	if timeout, ok := opts.Config.StepTimeout(); ok && !timeoutSet {
+		opts.Timeout = timeout
+	}
+	if dir, err := c.limitsDir(); err == nil {
+		store := gate.Store{Dir: dir}
+		opts.GateApproved = func() (model.Gate, bool, error) {
+			approval, ok, err := store.Approved(root)
+			return approval.Gate, ok, err
 		}
 	}
 	if !opts.Config.Sandbox.NetworkAccess {
@@ -219,6 +234,20 @@ func (c CLI) runPhases(args []string) (runErr error) {
 		if plan.Reviewer != nil {
 			if _, err := fmt.Fprintf(c.Stdout, "Reviewer %s: %q\n", plan.Reviewer.Name, plan.Reviewer.Argv); err != nil {
 				return err
+			}
+		}
+		timeout := plan.StepTimeout
+		if timeout == "" {
+			timeout = "unlimited"
+		}
+		if _, err := fmt.Fprintf(c.Stdout, "Step timeout: %s\n", timeout); err != nil {
+			return err
+		}
+		if plan.Gate != nil {
+			for _, step := range plan.Gate.Steps {
+				if _, err := fmt.Fprintf(c.Stdout, "Gate: %s\n", model.CommandLine(step)); err != nil {
+					return err
+				}
 			}
 		}
 		return c.printRunState(plan.State)

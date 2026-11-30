@@ -36,7 +36,7 @@
       "reifu hook verify"
     ],
     "deny_commands": [
-      "reifu codex trust*", "reifu limits clear*",
+      "reifu codex trust*", "reifu limits clear*", "reifu gate approve*",
       "reifu preset apply*",
       "reifu update*",
       "git push *",
@@ -67,6 +67,7 @@
     "verify_command": "reifu hook verify"
   },
   "workflow": {
+    "step_timeout": "45m",
     "stack": "TypeScript / Node.js",
     "linter": "Biome または ESLint + Prettier（npm run lint / npm run format）",
     "setup_note": "Step 1 または Phase 1 で `npm init` 等により `package.json` を作成し、リンター・フォーマッター（Biome または ESLint + Prettier）とテストの `scripts`（`format` / `lint` / `test` / `build`）を定義します。",

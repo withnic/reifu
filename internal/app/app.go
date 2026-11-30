@@ -24,7 +24,8 @@ type CLI struct {
 	WorkDir string
 	// HomeDir overrides os.UserHomeDir when nonempty (used in tests).
 	HomeDir string
-	// CacheDir overrides the folder of agent-limits.json when nonempty (used in tests).
+	// CacheDir overrides the folder of agent-limits.json and
+	// gate-approvals.json when nonempty (used in tests).
 	CacheDir string
 	updates  *updateOptions
 }
@@ -39,6 +40,7 @@ Commands:
   sandbox        Show or change agent network access (network [on|off])
   codex          Register project trust in Codex (trust [dir])
   limits         Show agents at their usage limit or clear one (clear <agent>)
+  gate           Show the gate commands or approve them (approve)
   status [dir]   Show environment, link, and sync status (--json, --quiet)
   preset         List, export, or apply presets (apply <name> [dir] [--dry-run] [--json])
   hook           Run cross-platform agent hooks (verify)
@@ -50,7 +52,7 @@ Commands:
   update         Install the latest release (--dry-run, --json)
   help [cmd]     Show help for reifu or a specific command
 
-JSON output is also available for new, init, link, sync, sandbox network, codex trust, limits, preset list, preset apply, and phase.`
+JSON output is also available for new, init, link, sync, sandbox network, codex trust, limits, gate, preset list, preset apply, and phase.`
 
 func jsonEncoder(w io.Writer) *json.Encoder {
 	encoder := json.NewEncoder(w)
@@ -104,6 +106,8 @@ func (c CLI) run(args []string) error {
 		return c.codex(args[1:])
 	case "limits":
 		return c.limits(args[1:])
+	case "gate":
+		return c.gateCommand(args[1:])
 	case "status":
 		return c.status(args[1:])
 	case "preset":
@@ -129,7 +133,7 @@ func (c CLI) help(args []string) error {
 		return err
 	}
 	switch args[0] {
-	case "new", "init", "link", "sync", "status", "version", "update", "run", "logs", "scan", "limits":
+	case "new", "init", "link", "sync", "status", "version", "update", "run", "logs", "scan", "limits", "gate":
 		return c.run([]string{args[0], "--help"})
 	case "preset", "hook", "phase", "sandbox", "codex":
 		if len(args) >= 2 {

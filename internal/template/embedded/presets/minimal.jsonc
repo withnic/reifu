@@ -30,7 +30,7 @@
       "reifu hook verify"
     ],
     "deny_commands": [
-      "reifu codex trust*", "reifu limits clear*",
+      "reifu codex trust*", "reifu limits clear*", "reifu gate approve*",
       "reifu preset apply*",
       "reifu update*",
       "git push *",
@@ -61,6 +61,7 @@
     "verify_command": ""
   },
   "workflow": {
+    "step_timeout": "30m",
     "stack": "言語非依存（設定・ドキュメント管理）",
     "linter": "（必要に応じて .reifu.jsonc の workflow.verify_steps で設定）",
     "commands": [

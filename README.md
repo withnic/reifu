@@ -97,6 +97,7 @@ reifu sync
 | `reifu sandbox network [on\|off] [dir]` | ネットワーク設定を照会・変更し、変更時に同期（`--json` 対応） |
 | `reifu codex trust [dir]` | Codex の利用者設定にプロジェクトの信頼を登録（`--dry-run`、`--json` 対応） |
 | `reifu limits [clear <agent>]` | 利用の上限中のエージェントと復帰する時刻を表示・上限を解除（`--json` 対応） |
+| `reifu gate [approve]` | コミットの前に reifu が動かす検査（ゲート）と承認の状態を表示・承認（`--json` 対応） |
 | `reifu sync [dir]` | `.reifu.jsonc` を各エージェント設定へ非破壊コンパイル（`--import`, `--dry-run`, `--no-hooks` 対応） |
 | `reifu status [dir]` | 環境・リンク・同期状態を診断（`--json`, `--quiet` 対応） |
 | `reifu run [dir]` | フェーズを順番に実装・レビューし、ローカルにコミット（`--resume`, `--skip-completed` 対応） |
@@ -131,6 +132,8 @@ reifu sync
 組み込みの Codex を `reifu run` で使うと、プロジェクトの信頼状態にかかわらず、正本のネットワークと承認の設定を起動引数で渡します。Codex が未信頼のプロジェクトの `.codex/` と rules を読み飛ばす場合は、ランの冒頭に注意を表示します。内容を確認してから、そのフォルダーで Codex を開いて信頼するか、`reifu codex trust` を実行してください。明示的な `untrusted` を解除するには、Codex の設定を利用者自身で変更します。
 
 組み込みのエージェントが利用の上限で止まると、reifu は復帰する時刻を残して、それまでそのエージェントでランを始めません。`reifu limits` で確認でき、課金でリセットしたときは `reifu limits clear <agent>` で解除します（[HOWTO](HOWTO.md#エージェントの利用の上限)）。
+
+`.reifu.jsonc` の `workflow.gate_steps` に書いたコマンド（ゲート）は、実装・レビューのあと、コミットの前に reifu がサンドボックスの外で動かし、失敗したら出力を付けて同じエージェントに直させます。`ts-electron` では `npm run test:e2e` が入ります。ゲートを変えたら、中身を確かめて `reifu gate approve` で承認してください。エージェントの 1 回の呼び出しの制限時間は `workflow.step_timeout` で、プリセットごとに決まっています（[HOWTO](HOWTO.md#コミットの前に-reifu-が検査するゲート)）。
 
 エージェントごとの違いに合わせたいときは、`docs/agents/<agent>.md` にそのエージェントだけへの命令を、`.reifu.jsonc` の `agents.overrides.<agent>` にそのエージェントだけの制限を書きます（[HOWTO](HOWTO.md#エージェントごとに命令と制限を足す)）。`ts-electron` では、Codex に Electron を起動させない設定が最初から入ります。
 

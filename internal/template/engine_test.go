@@ -50,6 +50,24 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 			if _, ok := files["prompts/phases/.gitkeep"]; !ok {
 				t.Error("missing prompts/phases/.gitkeep")
 			}
+			// Phases are sized to the step timeout and, with a gate, its fixes (ADR-017).
+			timeout := map[string]string{"go-cli": "30m", "rust-cli": "30m", "minimal": "30m", "ts-web": "45m", "ts-electron": "60m"}[name]
+			if cfg.Workflow.StepTimeout != timeout {
+				t.Errorf("step_timeout = %q, want %q", cfg.Workflow.StepTimeout, timeout)
+			}
+			for _, prompt := range []string{"prompts/phase0.md", "prompts/add_feature.md"} {
+				text := string(files[prompt])
+				if !strings.Contains(text, "`workflow.step_timeout`（"+timeout+"）で打ち切ります") {
+					t.Errorf("%s lacks the phase sizing:\n%s", prompt, text)
+				}
+				hasGate := strings.Contains(text, "ゲート（`npm run test:e2e`）を")
+				if hasGate != (name == "ts-electron") {
+					t.Errorf("%s gate text = %v", prompt, hasGate)
+				}
+			}
+			if gate := cfg.Gate(); gate.Empty() != (name != "ts-electron") || !slices.Contains(cfg.Permissions.DenyCommands, "reifu gate approve*") {
+				t.Errorf("gate = %+v, deny = %q", gate, cfg.Permissions.DenyCommands)
+			}
 			if !bytes.Contains(files["prompts/phase0.md"], []byte("{{ .Name }}")) {
 				t.Fatal("{{ }} delimiter content was altered")
 			}

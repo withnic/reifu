@@ -56,6 +56,9 @@ type Options struct {
 	OnFinishTimeout                                time.Duration
 	// LimitsDir holds agent-limits.json; empty disables usage limit records.
 	LimitsDir string
+	// GateApproved returns the approved gate for Root. A nil func approves
+	// nothing, so a configured gate refuses the run (ADR-017).
+	GateApproved func() (model.Gate, bool, error)
 }
 
 type Plan = model.RunPlan
@@ -78,9 +81,11 @@ type execution struct {
 	// project file of their own for it (ADR-015).
 	promptAdditions map[string][]byte
 	gitRepo         bool
-	ledger          *model.PhaseLedger
-	eventMu         sync.Mutex
-	finishedAt      time.Time
+	// gate is the gate configuration read at the start of the run.
+	gate       model.Gate
+	ledger     *model.PhaseLedger
+	eventMu    sync.Mutex
+	finishedAt time.Time
 }
 
 func (e *execution) emit(ev model.RunEvent) {
@@ -172,13 +177,16 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		if err := e.checkLimits(); err != nil {
 			return Result{}, err
 		}
+		if err := e.checkGate(); err != nil {
+			fmt.Fprintf(e.Diagnostics, "warning: %v\n", err)
+		}
 		e.checkCodexTrust()
-		plan := &Plan{Implementer: e.implementer, State: e.run, CodexTrust: e.codexTrust}
+		plan := &Plan{Implementer: e.implementer, State: e.run, CodexTrust: e.codexTrust, StepTimeout: e.stepTimeout(), Gate: e.gatePtr()}
 		if e.reviewer.Name != "" {
 			plan.Reviewer = &e.reviewer
 		}
 		if e.codexTrust != "" {
-			e.emit(model.RunEvent{Type: model.EventRunStarted, State: e.snapshot(), NetworkAccess: &e.Config.Sandbox.NetworkAccess, CodexTrust: e.codexTrust})
+			e.emit(model.RunEvent{Type: model.EventRunStarted, State: e.snapshot(), NetworkAccess: &e.Config.Sandbox.NetworkAccess, CodexTrust: e.codexTrust, StepTimeout: e.stepTimeout(), Gate: e.gatePtr()})
 		}
 		e.emit(model.RunEvent{Type: model.EventRunPlan, Plan: plan, NetworkAccess: &e.Config.Sandbox.NetworkAccess, CodexTrust: e.codexTrust})
 		return Result{Plan: plan}, nil
@@ -200,6 +208,9 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		if err := e.checkLimits(); err != nil {
 			return err
 		}
+		if err := e.checkGate(); err != nil {
+			return err
+		}
 		e.checkCodexTrust()
 		if err := e.preflight(ctx); err != nil {
 			return err
@@ -215,6 +226,22 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		return runErr
 	})
 	return result, err
+}
+
+// stepTimeout shows the agent step timeout; empty means unlimited.
+func (e *execution) stepTimeout() string {
+	if e.Timeout <= 0 {
+		return ""
+	}
+	return e.Timeout.String()
+}
+
+func (e *execution) gatePtr() *model.Gate {
+	if e.gate.Empty() {
+		return nil
+	}
+	gate := e.gate
+	return &gate
 }
 
 func (e *execution) checkCodexTrust() {
@@ -555,7 +582,7 @@ func (e *execution) execute(ctx context.Context) (runErr error) {
 		return err
 	}
 	if e.EventSink != nil {
-		e.emit(model.RunEvent{Type: model.EventRunStarted, State: e.snapshot(), NetworkAccess: &e.Config.Sandbox.NetworkAccess, CodexTrust: e.codexTrust})
+		e.emit(model.RunEvent{Type: model.EventRunStarted, State: e.snapshot(), NetworkAccess: &e.Config.Sandbox.NetworkAccess, CodexTrust: e.codexTrust, StepTimeout: e.stepTimeout(), Gate: e.gatePtr()})
 	}
 	defer func() {
 		e.finishedAt = time.Now().UTC()
@@ -687,6 +714,7 @@ func (e *execution) fail(i int, phase *model.PhaseRunRecord, err error) error {
 	event := e.phaseEvent(model.EventPhaseFailed, i, phase)
 	event.Status, event.Error, event.ElapsedMS = phase.Status, phase.Error, phase.DurationMS
 	event.FailureKind, event.LimitAgent, event.LimitUntil, event.LimitMessage = phase.FailureKind, phase.LimitAgent, phase.LimitUntil, phase.LimitMessage
+	event.GateCommand, event.Timeout = phase.GateCommand, phase.Timeout
 	event.DeniedCommands = slices.Clone(phase.DeniedCommands)
 	e.emit(event)
 	return &model.ExitError{Code: model.ExitDrift, Field: phase.Name, Err: errors.Join(err, saveErr)}

@@ -301,7 +301,11 @@ func (c CLI) setupProject(command string, args []string, requireNew bool) error 
 	if err := fsx.EnsureRoot(root); err != nil {
 		return err
 	}
-	return fsx.WithFileLock(root, run)
+	if err := fsx.WithFileLock(root, run); err != nil {
+		return err
+	}
+	c.approvePresetGate(root, cfg.Gate())
+	return nil
 }
 
 func mergeIgnore(current, defaults []byte) []byte {

@@ -106,6 +106,8 @@ type AgentCommand struct {
 
 type RunPlan struct {
 	CodexTrust  string        `json:"codex_trust,omitempty"`
+	StepTimeout string        `json:"step_timeout,omitempty"`
+	Gate        *Gate         `json:"gate,omitempty"`
 	Implementer AgentCommand  `json:"implementer"`
 	Reviewer    *AgentCommand `json:"reviewer,omitempty"`
 	State       RunState      `json:"state"`
@@ -178,6 +180,11 @@ type RunEvent struct {
 	LimitAgent     string       `json:"limit_agent,omitempty"`
 	LimitUntil     *time.Time   `json:"limit_until,omitempty"`
 	LimitMessage   string       `json:"limit_message,omitempty"`
+	GateCommand    string       `json:"gate_command,omitempty"`
+	Attempt        int          `json:"attempt,omitempty"`
+	Timeout        string       `json:"timeout,omitempty"`
+	StepTimeout    string       `json:"step_timeout,omitempty"`
+	Gate           *Gate        `json:"gate,omitempty"`
 	Plan           *RunPlan     `json:"plan,omitempty"`
 	State          *RunState    `json:"state,omitempty"`
 
@@ -208,6 +215,11 @@ type PhaseRunRecord struct {
 	LimitAgent      string      `json:"limit_agent,omitempty"`
 	LimitUntil      *time.Time  `json:"limit_until,omitempty"`
 	LimitMessage    string      `json:"limit_message,omitempty"`
+	// GateAttempts counts the fixes requested after gate failures in this phase.
+	GateAttempts int    `json:"gate_attempts,omitempty"`
+	GateCommand  string `json:"gate_command,omitempty"`
+	// Timeout is the step timeout that stopped the phase (failure_kind timeout).
+	Timeout string `json:"timeout,omitempty"`
 }
 
 type RunSummary struct {

@@ -226,6 +226,17 @@ Claude Code 専用スキルは、共有スキルとは別の名前で `.claude/s
 * 課金して上限をリセットしたとき・復帰する時刻を読み違えたときは、`reifu limits clear <agent>` ですぐに使えるようにします。
 * 読めるのは Codex の `try again at 11:30 PM`、Claude Code の `resets 4:50am (Asia/Tokyo)`、Antigravity の `Resets in 2h1m10s` の形です。日付の付いた形（週の上限など）は「復帰する時刻は不明」になり、`reifu limits clear` するまで残ります。
 
+### コミットの前に reifu が検査する（ゲート）
+
+Codex のサンドボックスの中では動かない検査（Electron の E2E など）は、`.reifu.jsonc` の `workflow.gate_steps` に書くと、`reifu run` が実装・レビューのあと、コミットの前にサンドボックスの外で動かします。`ts-electron` では `[["npm", "run", "test:e2e"]]` が入ります。
+
+* 失敗したら、出力の最後の部分を付けて、そのステップの担当にもう一度直させます。既定で 9 回（`AGENTS.md` の修復ループと同じ 3 段階 × 3 回）まで直させ、`workflow.gate_retries`（0〜9）で変えられます。1 コマンドの制限時間は `workflow.gate_timeout`（既定 15 分）です。
+* 直しきれなければ、そのフェーズは `gate_failed` で止まり、変更はコミットせずに残ります。直してから `reifu run --resume` で、ゲートからやり直せます。
+* ゲートはサンドボックスの外で動くので、エージェントが書き換えたゲートは動かしません。`reifu gate` で中身と承認の状態を確かめ、`reifu gate approve` で承認します。プリセットで入ったゲートは最初から承認済みです。承認は `%LOCALAPPDATA%\reifu\gate-approvals.json`（macOS・Linux はユーザーのキャッシュのフォルダーの `reifu/`）に残ります。
+* `reifu run --dry-run` と `reifu status` にもゲートが出ます。
+
+エージェントの 1 回の呼び出し（実装・レビュー・ゲートの直し）の制限時間は `workflow.step_timeout` です。プリセットの既定は minimal・go-cli・rust-cli が 30 分、ts-web が 45 分、ts-electron が 60 分です。時間切れで止まったフェーズは `timeout` として記録されるので、`reifu run --resume --timeout 90m` のように時間を延ばして続けます。Phase 0・機能追加のプロンプトは、この時間に収まる大きさにフェーズを分けるよう指示します。
+
 ### Codex でプロジェクトを信頼する
 
 組み込みの Codex は、`reifu run` から正本のネットワークと承認の設定を受け取ります。プロジェクトが未信頼の場合は `.codex/` の設定と `deny_commands` から生成した rules が効かないため、ランの冒頭に注意が出ます。信頼状態は `reifu status` で確認できます。
@@ -409,7 +420,7 @@ reifu run --implementer agy --reviewer gemini
   2. 許可してよいコマンドのパターンだけを `.reifu.jsonc` の `permissions.allow_commands` に手動で追記する（必要なら `reifu sync` で他エージェント設定にも反映）。
   3. `reifu run --resume`（未コミット変更がある場合は確認のうえ `--allow-dirty` を併用）で失敗したステップから再開する。
 
-`--phase 01_foundation` で 1 件、`--from 01_foundation` でそのフェーズ以降を選べます。実装・レビュー各ステップの制限時間は既定で 30 分です。`--timeout 0` で無制限になります。`--no-review` でレビューを、`--no-commit` で自動コミットを省略できます。
+`--phase 01_foundation` で 1 件、`--from 01_foundation` でそのフェーズ以降を選べます。実装・レビュー各ステップの制限時間は `.reifu.jsonc` の `workflow.step_timeout`（なければ 30 分）で、`--timeout` で上書きできます。`--timeout 0` で無制限になります。`--no-review` でレビューを、`--no-commit` で自動コミットを省略できます。
 
 `reifu run --notify`（`--notify=end`）はランの完了・停止時に通知します。`reifu run --notify=phase` は途中のフェーズ完了時にも通知します。最終フェーズの完了はランの終了通知に含まれます。`--notify=off` で無効化できます。CLI で指定しなければ、再開時は保存値、新規ランまたは保存値のない再開では `.reifu.jsonc` の `runner.notify` を使います。未設定時や `--dry-run`、環境変数 `CI` または `REIFU_NO_NOTIFY` が非空の場合は通知しません。
 

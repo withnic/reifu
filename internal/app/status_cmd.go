@@ -61,6 +61,12 @@ func (c CLI) status(args []string) error {
 		if slices.Contains(cfg.Agents.Targets, model.AgentCodex) {
 			report.Codex = &model.CodexStatus{Trust: codextrust.DefaultStore(c.HomeDir).Check(root)}
 		}
+		gateStatus, err := c.gateReport(root, cfg)
+		if err != nil {
+			fmt.Fprintf(c.Stderr, "warning: read gate approvals: %v\n", err)
+		}
+		report.Gate = &gateStatus
+		report.HasIssues = report.HasIssues || !gateStatus.IsApproved
 	}
 	report.AgentLimits = c.activeLimits()
 	for _, link := range report.Links {
@@ -137,6 +143,11 @@ func (c CLI) printStatus(report model.StatusReport) error {
 	}
 	if err := c.printLimits(report.AgentLimits); err != nil {
 		return err
+	}
+	if report.Gate != nil && !report.Gate.Gate.Empty() {
+		if err := printGate(c.Stdout, *report.Gate); err != nil {
+			return err
+		}
 	}
 	for _, instruction := range report.Instructions {
 		if _, err := fmt.Fprintf(c.Stdout, "%s  %s  %s (from %s)\n", instruction.Agent, instruction.Status, instruction.Path, instruction.Source); err != nil {

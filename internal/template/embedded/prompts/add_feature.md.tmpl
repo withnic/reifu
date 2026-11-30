@@ -24,4 +24,5 @@
 
 ### Step 3: 実装計画（`prompts/phases/` への追加フェーズ生成）
 * 変更規模が小さければ単一フェーズ、複数レイヤーにまたがる場合は最適なフェーズ数（`1〜N`）をユーザーと合意し、**`prompts/phases/` 配下に連番ファイル（例: `prompts/phases/10_<feature>_part1.md`）** として作成する。
+* **1 フェーズの大きさ**: reifu は実装・レビューの 1 回のエージェント呼び出しを `workflow.step_timeout`（[[ or .Config.Workflow.StepTimeout "30m" ]]）で打ち切ります。各フェーズの実装がこの時間の半分ほどで終わる大きさに分けてください。[[ if .Config.Workflow.GateSteps ]]さらに reifu はコミットの前にゲート（[[ range $i, $s := .Config.Workflow.GateSteps ]][[ if $i ]]・[[ end ]]`[[ join $s " " ]]`[[ end ]]）をサンドボックスの外で実行し、失敗すると同じエージェントに直しを頼みます。その直しの時間も見込んでください。[[ end ]]
 * フェーズファイルの作成が終わったらセッションを終了し、人間が `prompts/README.md` の手順で実行 → `prompts/review.md` でレビュー → `docs/specs/NNN_<feature>.md` のチェック更新 → `git commit` を進める。

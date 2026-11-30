@@ -37,7 +37,7 @@
       "reifu hook verify"
     ],
     "deny_commands": [
-      "reifu codex trust*", "reifu limits clear*",
+      "reifu codex trust*", "reifu limits clear*", "reifu gate approve*",
       "reifu preset apply*",
       "reifu update*",
       "git push *",
@@ -68,6 +68,7 @@
     "verify_command": "reifu hook verify"
   },
   "workflow": {
+    "step_timeout": "30m",
     "stack": "Rust (Cargo / CLI)",
     "linter": "cargo fmt --check / cargo clippy --all-targets",
     "setup_note": "Step 1 または Phase 1 で `cargo init` を実行して `Cargo.toml` を作成します。",

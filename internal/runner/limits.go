@@ -145,10 +145,23 @@ func (t *tailBuffer) Bytes() []byte {
 	return append([]byte(nil), t.data...)
 }
 
+// applyLimit records why the phase failed: a usage limit (ADR-016), a gate
+// that kept failing or a step timeout (ADR-017). A nil err clears it.
 func applyLimit(phase *model.PhaseRunRecord, err error) {
 	phase.FailureKind, phase.LimitAgent, phase.LimitUntil, phase.LimitMessage = "", "", nil, ""
+	phase.Timeout = ""
+	if err == nil {
+		phase.GateCommand = ""
+	}
 	var used *UsageLimitError
 	if errors.As(err, &used) {
 		phase.FailureKind, phase.LimitAgent, phase.LimitUntil, phase.LimitMessage = model.FailureUsageLimit, used.Agent, used.Until, used.Message
+		return
+	}
+	if kind, command, timeout := FailureOf(err); kind != "" {
+		phase.FailureKind, phase.Timeout = kind, timeout
+		if command != "" {
+			phase.GateCommand = command
+		}
 	}
 }

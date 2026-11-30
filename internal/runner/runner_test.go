@@ -129,6 +129,16 @@ func TestHelperAgentProcess(t *testing.T) {
 	}
 	role := os.Args[len(os.Args)-1]
 	text := string(input)
+	if strings.Contains(text, "reifu のゲートが失敗しました") {
+		// A gate fix request (gate_test.go): keep the prompt and, unless the
+		// mode says the agent cannot fix it, make the gate pass.
+		prev, _ := os.ReadFile("gate-fix-prompts.txt")
+		put(t, ".", "gate-fix-prompts.txt", string(prev)+role+"\n"+text+"\n")
+		if os.Getenv("REIFU_HELPER_MODE") != "gate-never" {
+			put(t, ".", "gate-ok", "fixed by "+role+"\n")
+		}
+		os.Exit(0)
+	}
 	phase := strings.TrimSpace(text)
 	if role == "review" {
 		phase = strings.TrimPrefix(strings.SplitN(text, "\n", 2)[0], "# Phase ")

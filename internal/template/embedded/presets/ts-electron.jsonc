@@ -47,7 +47,7 @@
       "reifu hook verify"
     ],
     "deny_commands": [
-      "reifu codex trust*", "reifu limits clear*",
+      "reifu codex trust*", "reifu limits clear*", "reifu gate approve*",
       "reifu preset apply*",
       "reifu update*",
       "git push *",
@@ -78,9 +78,13 @@
     "verify_command": "reifu hook verify"
   },
   "workflow": {
+    "step_timeout": "60m",
+    "gate_steps": [
+      ["npm", "run", "test:e2e"]
+    ],
     "stack": "TypeScript / Electron",
     "linter": "Biome または ESLint + Prettier + tsc --noEmit（npm run lint / npm run typecheck）",
-    "setup_note": "Step 1 または Phase 1 で `package.json`（Electron・TypeScript・Main/Preload/Renderer 構成）を作成し、`scripts`（`format` / `lint` / `typecheck` / `test` / `build` / `package`）を定義します。Electron のセキュリティ前提として `contextIsolation: true`・`nodeIntegration: false`・`sandbox: true` を維持してください。Electron を起動するテストは `npm run test:e2e` に分け、`npm test` には入れないでください（Codex のサンドボックスの中では Electron を起動できないため。`docs/agents/codex.md`）。",
+    "setup_note": "Step 1 または Phase 1 で `package.json`（Electron・TypeScript・Main/Preload/Renderer 構成）を作成し、`scripts`（`format` / `lint` / `typecheck` / `test` / `build` / `package`）を定義します。Electron のセキュリティ前提として `contextIsolation: true`・`nodeIntegration: false`・`sandbox: true` を維持してください。Electron を起動するテストは `npm run test:e2e` に分け、`npm test` には入れないでください（Codex のサンドボックスの中では Electron を起動できないため。`docs/agents/codex.md`）。`npm run test:e2e` は reifu がコミットの前にサンドボックスの外で実行します（`workflow.gate_steps`）。",
     "require_files": [
       "package.json"
     ],

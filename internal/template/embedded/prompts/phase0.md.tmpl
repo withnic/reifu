@@ -38,6 +38,7 @@
 
 ### Step 3: フェーズ数の協議と実装プロンプト（`prompts/phases/01_*.md` 〜 `NN_*.md`）の作成
 1. **フェーズ数の検討・合意**: 固定の段階数にせず、プロジェクトの規模・依存関係・レビュー＆コミットのしやすさを踏まえて最適なフェーズ数（`01` 〜 `NN`）と各フェーズの責務を提案し、ユーザーと合意してください。
+   * **1 フェーズの大きさ**: reifu は実装・レビューの 1 回のエージェント呼び出しを `workflow.step_timeout`（[[ or .Config.Workflow.StepTimeout "30m" ]]）で打ち切ります。各フェーズの実装がこの時間の半分ほどで終わる大きさに分けてください。[[ if .Config.Workflow.GateSteps ]]さらに reifu はコミットの前にゲート（[[ range $i, $s := .Config.Workflow.GateSteps ]][[ if $i ]]・[[ end ]]`[[ join $s " " ]]`[[ end ]]）をサンドボックスの外で実行し、失敗すると同じエージェントに直しを頼みます。その直しの時間も見込んでください。[[ end ]]
 2. **プロンプト生成**: 合意した構成で **`prompts/phases/01_<name>.md` 〜 `prompts/phases/NN_<name>.md`**（ゼロ埋め連番で辞書順＝実行順になるファイル名）を作成してください。各フェーズプロンプトには以下を必ず含めること：
    * 参照ドキュメント（`AGENTS.md`, `docs/design/*`, `docs/specs/001_initial_mvp.md`）・前フェーズからの引き継ぎ・今回の実装タスク（Phase 1 にプロジェクト骨格・最小ビルド対象[[ if .Config.Workflow.SetupNote ]]・前提セットアップ[[ end ]]を含める）
    * 単体テスト・結合テスト・セキュリティテストの作成要件

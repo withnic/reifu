@@ -76,6 +76,8 @@ type StatusReport struct {
 	AgentInstructions map[AgentName]string `json:"agent_instructions,omitempty"`
 	// AgentLimits lists the agents still at their usage limit (per user).
 	AgentLimits map[string]AgentLimit `json:"agent_limits,omitempty"`
+	// Gate is the project's gate and its approval (ADR-017).
+	Gate *GateStatus `json:"gate,omitempty"`
 }
 
 type CodexStatus struct {

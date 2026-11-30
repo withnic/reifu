@@ -158,6 +158,12 @@ type WorkflowModel struct {
 	Commands     []CommandStep `json:"commands,omitempty"`
 	VerifySteps  [][]string    `json:"verify_steps,omitempty"`
 	Gitignore    []string      `json:"gitignore,omitempty"`
+	// GateSteps run outside the agent sandboxes before each step's commit
+	// and need approval (reifu gate approve; ADR-017).
+	GateSteps   [][]string `json:"gate_steps,omitempty"`
+	GateRetries *int       `json:"gate_retries,omitempty"`
+	GateTimeout string     `json:"gate_timeout,omitempty"`
+	StepTimeout string     `json:"step_timeout,omitempty"`
 }
 type CommandStep struct {
 	Step string `json:"step"`
@@ -295,6 +301,9 @@ func (c ReifuConfig) Validate() error {
 		if strings.TrimSpace(cmd.Run) == "" || strings.ContainsFunc(cmd.Run, unicode.IsControl) {
 			return invalid(fmt.Sprintf("workflow.commands[%d].run", i), fmt.Errorf("invalid command run"))
 		}
+	}
+	if err := c.Workflow.validateGate(); err != nil {
+		return err
 	}
 	for i, step := range c.Workflow.VerifySteps {
 		if len(step) == 0 || strings.TrimSpace(step[0]) == "" {
