@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"unicode"
@@ -70,6 +71,14 @@ func (c ReifuConfig) HasOverride(agent AgentName) bool {
 // ForAgent returns the shared configuration with agents.overrides.<agent>
 // applied. The receiver is not modified.
 func (c ReifuConfig) ForAgent(agent AgentName) ReifuConfig {
+	out := c.withOverride(agent)
+	if agent != AgentAgy {
+		out.Permissions.DenyCommands = appendMissing(out.Permissions.DenyCommands, c.agyGuardDenyCommands())
+	}
+	return out
+}
+
+func (c ReifuConfig) withOverride(agent AgentName) ReifuConfig {
 	out := c
 	out.Permissions = PermissionsModel{
 		AllowCommands:       slices.Clone(c.Permissions.AllowCommands),
@@ -98,6 +107,47 @@ func (c ReifuConfig) ForAgent(agent AgentName) ReifuConfig {
 		}
 	}
 	return out
+}
+
+// agyGuardCommands stops agents other than agy from running agy, directly or
+// as a reifu run agent: Antigravity's terms forbid driving it from other AI
+// tools on a personal sign-in (spec 021). Claude matches the inner "*", while
+// Codex and Gemini match from the start, so the common flag forms are listed.
+var agyGuardCommands = func() []string {
+	commands := []string{"agy", "agy *", "agy.exe*", "agy.cmd*", "reifu run*agy*", "reifu run*antigravity*"}
+	for _, name := range []string{"agy", "antigravity"} {
+		for _, flag := range []string{"--implementer", "--reviewer"} {
+			commands = append(commands, "reifu run "+flag+" "+name+"*", "reifu run "+flag+"="+name+"*")
+		}
+	}
+	return commands
+}()
+
+// agyGuardDenyCommands also stops every reifu run when the default runner
+// agents start agy.
+func (c ReifuConfig) agyGuardDenyCommands() []string {
+	commands := slices.Clone(agyGuardCommands)
+	if c.runnerDefaultsToAgy() {
+		commands = append(commands, "reifu run", "reifu run *")
+	}
+	return commands
+}
+
+func (c ReifuConfig) runnerDefaultsToAgy() bool {
+	isAgy := func(name string) bool { return name == "agy" || name == "antigravity" }
+	if isAgy(c.Runner.Implementer) || isAgy(c.Runner.Reviewer) {
+		return true
+	}
+	for _, argv := range c.Runner.Agents {
+		if len(argv) == 0 {
+			continue
+		}
+		base := strings.ToLower(filepath.Base(strings.ReplaceAll(argv[0], "\\", "/")))
+		if base == "agy" || base == "agy.exe" || base == "agy.cmd" {
+			return true
+		}
+	}
+	return false
 }
 
 func appendMissing(dst, items []string) []string {

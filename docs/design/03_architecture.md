@@ -407,6 +407,12 @@ Windows では、状態ファイル（`.reifu.run.json` / `run.json`）のアト
 * 上限で止まったフェーズは普通の失敗と同じ扱い（Exit 1・同じ手順から再開）にし、ほかのエージェントへの自動の切り替えはしない。始めるときに断るのは、同じところで止まるのが分かっているため。
 * エージェントに解除させないため、全プリセットの `deny_commands` に `reifu limits clear*` を入れる。
 
+### ADR-021 — ほかの AI から agy を動かさせない（2026-11-30）
+
+* Antigravity の規約は、個人の Google ログインのまま、ほかの AI やツールの中から agy を動かすことを禁じている（違反はアカウントの停止の理由になる）。人が端末や shikiban から `reifu run` で agy を指定するのは、人が操作しているので止めない。
+* agy 以外（Claude・Codex・Gemini）の設定には、`ForAgent` が `agy` を動かすコマンドと、`reifu run` で agy を担当に指定する形の deny を必ず足す（`.reifu.jsonc` には書かず、`agents.overrides` でも消せない）。agy 自身が agy を動かすのは許す。既定の担当が agy のときは、`reifu run` そのものを止める。
+* Codex と Gemini の決まりは先頭から照らし合わせるので、オプションの順番が違う形（`reifu run --phase x --implementer agy`）は漏れる。そこで `AGENTS.md` にも決まりを書き、`reifu run` は、agy を使うランがほかの AI の中から始まったら（`CLAUDECODE`・`CODEX_THREAD_ID`・`CODEX_SANDBOX`・`GEMINI_CLI`。agy の中（`ANTIGRAVITY_CONVERSATION_ID`・`ANTIGRAVITY_AGENT`）なら出さない）、`GEMINI_API_KEY` がなければ警告し、あれば API キーで動くことを出す。止めないのは、API キーで動かすことは規約で許されているため。
+
 ### ADR-019 — ts-electron の起動とインストーラーをプリセットで決める（2026-11-30）
 
 * 開発者モード（`npm run dev`）とは別に、配るときと同じ読み込み方で起動する `npm start`（`npm run build` のあと `electron .`）を `workflow.commands` の `Start` に置く。shikiban は `Run`・`Start`・`Package` を「開発者モードで起動」「起動」「インストーラーを作る」のボタンにする（shikiban 016）。

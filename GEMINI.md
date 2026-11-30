@@ -45,10 +45,16 @@
 
 実装中および完了前には以下のコマンドで動作を確認すること（Claude Code 利用時は `.claude/settings.json` の `Stop` フック、Gemini CLI 利用時は `.gemini/settings.json` の `AfterAgent` フックでも自動検証される）。
 
+* **Incremental Scope:** Run fast unit tests on the modified module/package first; reserve full-suite and race-detector runs (`-race` / sanitizers) for final verification on concurrent code.
+* **Synchronous Only:** Execute tests synchronously and wait for completion; never spawn background jobs or repeatedly poll logs.
+* **Zero-Output Success:** Never pass verbose flags (`-v`, `--verbose`, `--nocapture`) on initial runs; suppress all output on success (`0` chars) and emit only extracted failure/race lines with a non-zero exit code.
+* **Native Tooling Only:** Use the repository's native test runner or built-in wrapper without assuming external task runners (`make`, `just`).
+
 * **フォーマット / Lint**: `gofmt -s -w . && go vet ./...`  
-* **テスト実行**: `go test -v ./...`（CGO有効環境・CIでは `go test -v -race ./...` も実行）  
+
 * **ビルド検証**: `go build ./cmd/reifu`
 
 * **機密保護**: コミットの前に `reifu hook verify` が秘密情報と個人情報（ホームのパス・メールアドレス・API キー）を探す。例には `C:\Users\me`・`you@example.com` のような例示用の値を使う。
+* **agy（Antigravity）を動かさない**: agy 以外のエージェントは、`agy` をシェルから実行したり、`reifu run` で `agy`（`antigravity`）を実装・レビュー担当に指定したりしないこと。Antigravity の規約は、ほかの AI から個人のログインで agy を動かすことを禁じている（`reifu sync` が各エージェントの設定でも止める）。agy の担当が要るときは、人に頼むこと。
 
 ※権限ガードレール（`.env` 読み書き禁止、`git push` / `git reset --hard` / `rm -rf` 等の禁止）はグローバル設定およびプロジェクト設定で強制されている。

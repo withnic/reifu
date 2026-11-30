@@ -30,7 +30,7 @@ func TestForAgentAppliesOnlyThatAgentsOverride(t *testing.T) {
 	codex := cfg.ForAgent(AgentCodex)
 	if !slices.Equal(codex.Permissions.AllowCommands, []string{"npm test", "npm ci"}) ||
 		!slices.Equal(codex.Permissions.StrictAllowCommands, []string{"go test"}) ||
-		!slices.Equal(codex.Permissions.DenyCommands, []string{"git push *", "npm run dev"}) ||
+		!slices.Equal(codex.Permissions.DenyCommands, append([]string{"git push *", "npm run dev"}, agyGuardCommands...)) ||
 		!slices.Equal(codex.Permissions.DenyPaths, []string{".env", "secrets/"}) ||
 		codex.Sandbox.Mode != SandboxReadOnly || !codex.Sandbox.NetworkAccess {
 		t.Fatalf("codex = %+v %+v", codex.Permissions, codex.Sandbox)
@@ -71,5 +71,45 @@ func TestOverridesRejectUnknownKeysAndBadValues(t *testing.T) {
 	}
 	if _, err := overrideConfig(t, `{"agy":{"permissions":{"add_deny_commands":["npm run dev"]}}}`); err != nil {
 		t.Fatalf("agy overrides: %v", err)
+	}
+}
+
+func TestForAgentAddsTheAgyGuardToEveryAgentButAgy(t *testing.T) {
+	cfg, err := overrideConfig(t, `{"claude":{"permissions":{"add_allow_commands":["agy"]}}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, agent := range []AgentName{AgentClaude, AgentCodex, AgentGemini} {
+		deny := cfg.ForAgent(agent).Permissions.DenyCommands
+		for _, want := range []string{"agy", "agy *", "agy.exe*", "reifu run*agy*", "reifu run --implementer agy*",
+			"reifu run --reviewer=agy*", "reifu run --implementer antigravity*"} {
+			if !slices.Contains(deny, want) {
+				t.Errorf("%s deny lacks %q: %v", agent, want, deny)
+			}
+		}
+		if slices.Contains(deny, "reifu run") {
+			t.Errorf("%s denies every reifu run without an agy default: %v", agent, deny)
+		}
+	}
+	if deny := cfg.ForAgent(AgentAgy).Permissions.DenyCommands; !slices.Equal(deny, []string{"git push *"}) {
+		t.Fatalf("agy must be able to run agy: %v", deny)
+	}
+	if !slices.Equal(cfg.Permissions.DenyCommands, []string{"git push *"}) {
+		t.Fatalf("shared config changed: %v", cfg.Permissions.DenyCommands)
+	}
+
+	for name, runner := range map[string]RunnerConfig{
+		"implementer": {Implementer: "agy"},
+		"reviewer":    {Reviewer: "antigravity"},
+		"custom":      {Implementer: "fast", Agents: map[string][]string{"fast": {`C:\tools\AGY.cmd`, "--print={prompt}"}}},
+	} {
+		c := cfg
+		c.Runner = runner
+		if deny := c.ForAgent(AgentCodex).Permissions.DenyCommands; !slices.Contains(deny, "reifu run") || !slices.Contains(deny, "reifu run *") {
+			t.Errorf("%s: an agy default must deny every reifu run: %v", name, deny)
+		}
+		if deny := c.ForAgent(AgentAgy).Permissions.DenyCommands; slices.Contains(deny, "reifu run") {
+			t.Errorf("%s: agy got the guard: %v", name, deny)
+		}
 	}
 }

@@ -88,6 +88,9 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 			if !bytes.Contains(files["prompts/phase0.md"], []byte("{{ .Name }}")) {
 				t.Fatal("{{ }} delimiter content was altered")
 			}
+			if !bytes.Contains(files["AGENTS.md"], []byte("agy（Antigravity）を動かさない")) {
+				t.Fatalf("AGENTS.md missing the agy rule:\n%s", files["AGENTS.md"])
+			}
 			if !bytes.Contains(files["AGENTS.md"], []byte("## Development commands")) {
 				t.Fatalf("AGENTS.md missing development commands:\n%s", files["AGENTS.md"])
 			}

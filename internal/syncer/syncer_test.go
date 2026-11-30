@@ -420,15 +420,18 @@ func TestSyncCodexRulesLifecycleAndDrift(t *testing.T) {
 		t.Fatalf("force sync did not restore rules:\n%s", got)
 	}
 
-	// Emptying deny_commands cleans up reifu.rules while keeping custom.rules intact.
+	// Emptying deny_commands drops those rules from reifu.rules, but the agy
+	// guard (spec 021) stays, and custom.rules is kept intact.
 	const withoutDeny = `{"version":1,"project":{"preset":"minimal"},"agents":{"targets":["codex"]},"permissions":{"allow_commands":["*"],"deny_commands":[]}}`
 	writeFixture(t, root, MasterPath, withoutDeny+"\n")
 	res, err = Sync(root, Options{})
 	if err != nil || !slices.Contains(res.ChangedPaths, CodexRulesPath) {
 		t.Fatalf("cleanup sync: %+v (%v)", res, err)
 	}
-	if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(CodexRulesPath))); !os.IsNotExist(err) {
-		t.Fatalf("expected %s removed, stat err = %v", CodexRulesPath, err)
+	guardOnly := string(readFixture(t, root, CodexRulesPath))
+	if strings.Contains(guardOnly, `"push"`) || !strings.Contains(guardOnly, `pattern = ["agy"]`) ||
+		!strings.Contains(guardOnly, `pattern = ["reifu", "run", "--implementer", "agy"]`) {
+		t.Fatalf("expected only the agy guard in %s:\n%s", CodexRulesPath, guardOnly)
 	}
 	if got := string(readFixture(t, root, ".codex/rules/custom.rules")); got != "# keep custom\n" {
 		t.Fatalf("custom rules lost during cleanup: %q", got)

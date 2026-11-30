@@ -409,6 +409,8 @@ reifu run --implementer codex --reviewer claude       # 異種ツールでのク
 reifu run --implementer agy --reviewer gemini
 ```
 
+> **agy はほかの AI から動かさない**: Antigravity の規約は、ほかの AI から個人の Google ログインで agy を動かすことを禁じています。`reifu sync` は Claude・Codex・Gemini の設定に、`agy` の実行と `reifu run` で agy を担当にすることの禁止を書きます（agy の設定には書きません）。既定の担当（`runner.implementer`・`runner.reviewer`）が agy なら、ほかのエージェントからは `reifu run` 自体を止めます。ほかの AI の中から agy を使うランが始まると、`GEMINI_API_KEY` がないときは警告を出します（あるときは agy は API キーで動きます）。agy の担当は人が端末や shikiban から始めてください。
+
 担当を固定する場合は、既存の `.reifu.jsonc` のトップレベルに次の `runner` を追加します。CLI の担当指定で上書きできます。任意の `agents` は起動コマンドと引数の配列（シェル非経由で直接実行）で、実行前にコマンドが標準エラーに表示されます。信頼できるプロジェクトの設定とプロンプトで実行してください。
 
 ```jsonc
