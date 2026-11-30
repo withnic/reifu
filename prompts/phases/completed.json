@@ -128,6 +128,11 @@
       "status": "completed",
       "at": "2026-11-30T06:34:46Z",
       "source": "manual"
+    },
+    "24_agy_guard": {
+      "status": "completed",
+      "at": "2026-11-30T11:23:09Z",
+      "source": "manual"
     }
   }
 }
