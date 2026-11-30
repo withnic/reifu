@@ -113,6 +113,11 @@
       "status": "completed",
       "at": "2026-11-30T00:05:32Z",
       "source": "manual"
+    },
+    "21_agent_trust": {
+      "status": "completed",
+      "at": "2026-11-30T01:10:41Z",
+      "source": "manual"
     }
   }
 }
