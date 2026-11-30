@@ -24,6 +24,17 @@ func TestTSElectronAddsCodexInstructionsAndOverrides(t *testing.T) {
 	if strings.Contains(s.read(".claude/settings.json"), "test:e2e") {
 		t.Fatal("claude settings got the codex-only deny")
 	}
+	// Start runs Electron, so Codex is told not to and denied (019).
+	contains(t, rules, `pattern = ["npm", "start"]`)
+	contains(t, s.read("docs/agents/codex.md"), "`npm start`")
+	if strings.Contains(s.read(".claude/settings.json"), "npm start") {
+		t.Fatal("claude settings got the codex-only npm start deny")
+	}
+	contains(t, s.read("AGENTS.md"), "`npm start`")
+	phase0 := s.read("prompts/phase0.md")
+	for _, want := range []string{"`npm start` は `npm run build` のあと", "electron-builder の NSIS", "`release/`"} {
+		contains(t, phase0, want)
+	}
 
 	out, _ := s.run(0, "status", "--json")
 	var report model.StatusReport

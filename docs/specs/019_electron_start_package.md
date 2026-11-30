@@ -40,8 +40,8 @@ shikiban から「起動」「開発者モードで起動」「インストー�
 
 ## 4. 受け入れ基準
 
-- [ ] `ts-electron` の `workflow.commands` に `Start`（`npm start`）が `Run` の次にあり、`Package` は `npm run package` のまま
-- [ ] `npm start` が `strict_allow_commands` にあり、Codex の上書きで止められ、`docs/agents/codex.md` に書かれている
-- [ ] `setup_note` に `start` と electron-builder の NSIS・`release/` が書かれている（`AGENTS.md` などに出る）
-- [ ] ほかのプリセットは変わらない
-- [ ] `README.md`・`HOWTO.md`・設計書に書かれている
+- [x] `ts-electron` の `workflow.commands` に `Start`（`npm start`）が `Run` の次にあり、`Package` は `npm run package` のまま
+- [x] `npm start` が `strict_allow_commands` にあり、Codex の上書きで止められ、`docs/agents/codex.md` に書かれている
+- [x] `setup_note` に `start` と electron-builder の NSIS・`release/` が書かれている（`prompts/phase0.md` の Phase 1 の前提セットアップに出る）
+- [x] ほかのプリセットは変わらない
+- [x] `README.md`・`HOWTO.md`・設計書に書かれている

@@ -138,7 +138,7 @@ Claude Code・Gemini CLI・Antigravity も、信頼していないフォルダ�
 
 `.reifu.jsonc` の `workflow.gate_steps` に書いたコマンド（ゲート）は、実装・レビューのあと、コミットの前に reifu がサンドボックスの外で動かし、失敗したら出力を付けて同じエージェントに直させます。`ts-electron` では `npm run test:e2e` が入ります。ゲートを変えたら、中身を確かめて `reifu gate approve` で承認してください。エージェントの 1 回の呼び出しの制限時間は `workflow.step_timeout` で、プリセットごとに決まっています（[HOWTO](HOWTO.md#コミットの前に-reifu-が検査するゲート)）。
 
-エージェントごとの違いに合わせたいときは、`docs/agents/<agent>.md` にそのエージェントだけへの命令を、`.reifu.jsonc` の `agents.overrides.<agent>` にそのエージェントだけの制限を書きます（[HOWTO](HOWTO.md#エージェントごとに命令と制限を足す)）。`ts-electron` では、Codex に Electron を起動させない設定が最初から入ります。
+エージェントごとの違いに合わせたいときは、`docs/agents/<agent>.md` にそのエージェントだけへの命令を、`.reifu.jsonc` の `agents.overrides.<agent>` にそのエージェントだけの制限を書きます（[HOWTO](HOWTO.md#エージェントごとに命令と制限を足す)）。`ts-electron` では、Codex に Electron を起動させない設定が最初から入ります。`ts-electron` のコマンドは、開発者モードの `npm run dev`、起動の `npm start`、インストーラーを作る `npm run package`（electron-builder の NSIS で `release/` に作る）です。
 
 何を作るかが決まっていないときは `minimal` で作ります。`minimal` の Phase 0 では、エージェントが技術の方針に合う組み込みプリセットを勧め、決めた名前を `docs/design/01_project_overview.md` に `<!-- reifu:preset=<name> -->` として記録します。`reifu status` に勧めのプリセットが表示されたら、内容を確認してから `reifu preset apply <name>` で切り替えます。名前・エージェント・リンク・`sandbox`・`scan`・`runner` は残り、元の設定は `.reifu.jsonc.bak` に保存されます。
 

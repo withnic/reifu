@@ -215,7 +215,9 @@ Claude Code 専用スキルは、共有スキルとは別の名前で `.claude/s
 
 使えるキーは `permissions.add_allow_commands`・`add_deny_commands`・`remove_allow_commands`・`add_deny_paths` と `sandbox.mode`・`sandbox.network_access` だけです（知らないキーは設定エラー）。共通の `deny_commands`・`deny_paths` は外せません。`reifu sandbox network` は共通の値だけを変え、上書きのあるエージェントについては注意を出します。
 
-`ts-electron` で作ると、Codex には Electron を起動しない指示（`docs/agents/codex.md`）と、`npm run dev`・`npm run test:e2e`・`npm run package` を止める上書きが入ります。Codex の Windows サンドボックスの中では Electron の `sandbox: true` が起動できないためです。Claude Code など、サンドボックスのないエージェントは今までどおり起動して確かめられます。
+`ts-electron` で作ると、Codex には Electron を起動しない指示（`docs/agents/codex.md`）と、`npm run dev`・`npm start`・`npm run test:e2e`・`npm run package` を止める上書きが入ります。Codex の Windows サンドボックスの中では Electron の `sandbox: true` が起動できないためです。Claude Code など、サンドボックスのないエージェントは今までどおり起動して確かめられます。
+
+`ts-electron` のコマンドは、開発者モードの `npm run dev`、配るときと同じ読み込み方で起動する `npm start`（`npm run build` のあと `electron .`）、インストーラーを作る `npm run package`（electron-builder の NSIS で `release/` に `<productName> Setup <version>.exe`）です。Phase 1 でエージェントがこの形で `package.json` を作ります。
 
 ### エージェントの利用の上限
 

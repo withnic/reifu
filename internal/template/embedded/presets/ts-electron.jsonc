@@ -15,8 +15,8 @@
     "overrides": {
       "codex": {
         "permissions": {
-          "add_deny_commands": ["npm run dev", "npm run test:e2e", "npm run package"],
-          "remove_allow_commands": ["npm run dev", "npm run package"]
+          "add_deny_commands": ["npm run dev", "npm start", "npm run test:e2e", "npm run package"],
+          "remove_allow_commands": ["npm run dev", "npm start", "npm run package"]
         }
       }
     }
@@ -35,6 +35,7 @@
     "strict_allow_commands": [
       "npm install",
       "npm run dev",
+      "npm start",
       "npm run format",
       "npm run lint",
       "npm run typecheck",
@@ -84,13 +85,14 @@
     ],
     "stack": "TypeScript / Electron",
     "linter": "Biome または ESLint + Prettier + tsc --noEmit（npm run lint / npm run typecheck）",
-    "setup_note": "Step 1 または Phase 1 で `package.json`（Electron・TypeScript・Main/Preload/Renderer 構成）を作成し、`scripts`（`format` / `lint` / `typecheck` / `test` / `build` / `package`）を定義します。Electron のセキュリティ前提として `contextIsolation: true`・`nodeIntegration: false`・`sandbox: true` を維持してください。Electron を起動するテストは `npm run test:e2e` に分け、`npm test` には入れないでください（Codex のサンドボックスの中では Electron を起動できないため。`docs/agents/codex.md`）。`npm run test:e2e` は reifu がコミットの前にサンドボックスの外で実行します（`workflow.gate_steps`）。",
+    "setup_note": "Step 1 または Phase 1 で `package.json`（Electron・TypeScript・Main/Preload/Renderer 構成）を作成し、`scripts`（`dev` / `start` / `format` / `lint` / `typecheck` / `test` / `build` / `package`）を定義します。`npm run dev` は開発者モード、`npm start` は `npm run build` のあと開発用のサーバーを使わずに `electron .` で起動します（配るときと同じ読み込み方）。`npm run package` は electron-builder の NSIS で `release/` に Windows のインストーラー（`<productName> Setup <version>.exe`）を作ります（`package.json` の `build` に `appId`・`productName`・`directories.output: \"release\"`・`win.target: \"nsis\"`。コード署名は設定しない）。Electron のセキュリティ前提として `contextIsolation: true`・`nodeIntegration: false`・`sandbox: true` を維持してください。Electron を起動するテストは `npm run test:e2e` に分け、`npm test` には入れないでください（Codex のサンドボックスの中では Electron を起動できないため。`docs/agents/codex.md`）。`npm run test:e2e` は reifu がコミットの前にサンドボックスの外で実行します（`workflow.gate_steps`）。",
     "require_files": [
       "package.json"
     ],
     "commands": [
       { "step": "Setup",     "run": "npm install" },
       { "step": "Run",       "run": "npm run dev" },
+      { "step": "Start",     "run": "npm start" },
       { "step": "Format",    "run": "npm run format" },
       { "step": "Lint",      "run": "npm run lint" },
       { "step": "Typecheck", "run": "npm run typecheck" },

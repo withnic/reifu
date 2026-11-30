@@ -55,6 +55,20 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 			if cfg.Workflow.StepTimeout != timeout {
 				t.Errorf("step_timeout = %q, want %q", cfg.Workflow.StepTimeout, timeout)
 			}
+			// Only ts-electron has Start and Package; Start follows Run (019).
+			var steps []string
+			for _, command := range cfg.Workflow.Commands {
+				steps = append(steps, command.Step+"="+command.Run)
+			}
+			startAt := slices.Index(steps, "Start=npm start")
+			hasPackage := slices.Contains(steps, "Package=npm run package")
+			if name == "ts-electron" {
+				if startAt < 1 || steps[startAt-1] != "Run=npm run dev" || !hasPackage || !slices.Contains(cfg.Permissions.StrictAllowCommands, "npm start") {
+					t.Errorf("ts-electron commands = %q", steps)
+				}
+			} else if startAt >= 0 || hasPackage {
+				t.Errorf("%s commands = %q", name, steps)
+			}
 			for _, prompt := range []string{"prompts/phase0.md", "prompts/add_feature.md"} {
 				text := string(files[prompt])
 				if !strings.Contains(text, "`workflow.step_timeout`（"+timeout+"）で打ち切ります") {

@@ -407,6 +407,12 @@ Windows では、状態ファイル（`.reifu.run.json` / `run.json`）のアト
 * 上限で止まったフェーズは普通の失敗と同じ扱い（Exit 1・同じ手順から再開）にし、ほかのエージェントへの自動の切り替えはしない。始めるときに断るのは、同じところで止まるのが分かっているため。
 * エージェントに解除させないため、全プリセットの `deny_commands` に `reifu limits clear*` を入れる。
 
+### ADR-019 — ts-electron の起動とインストーラーをプリセットで決める（2026-11-30）
+
+* 開発者モード（`npm run dev`）とは別に、配るときと同じ読み込み方で起動する `npm start`（`npm run build` のあと `electron .`）を `workflow.commands` の `Start` に置く。shikiban は `Run`・`Start`・`Package` を「開発者モードで起動」「起動」「インストーラーを作る」のボタンにする（shikiban 016）。
+* `npm run package` の中身は electron-builder の NSIS にそろえ、`release/` に `<productName> Setup <version>.exe` を作らせる（Windows でよく使われ、`release/` はもともと `.gitignore` にある）。コード署名は利用者ごとに違うので決めない。
+* `npm start` も Electron を起動するので、`npm run dev` と同じく Codex には止める（ADR-015）。作ってあるプロジェクトの `.reifu.jsonc` は書き換えない。
+
 ### ADR-018 — どのエージェントの信頼も、人の操作でだけ書く（2026-11-30）
 
 * Claude Code は信頼していないフォルダーで `permissions.allow` を無視し、Gemini CLI（`folderTrust` が有効なとき）は `.gemini/settings.json` を読まない。Codex（ADR の 013）と同じく、reifu は信頼を確かめて注意を出し、書くのは `reifu trust` を人が実行したときだけにする。全プリセットの deny に `reifu trust*` を入れる。
