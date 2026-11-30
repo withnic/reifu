@@ -471,6 +471,7 @@ type ReifuConfig struct {
 | `reifu sandbox network [on\|off] [dir]` | `--json` | 正本のネットワーク設定を照会・変更する。変更時はコメントと他のキーを保持し、アトミック書き込み後に通常の同期を行う。 |
 | `reifu gate [approve] [dir]` | `--json` | ゲート（`workflow.gate_steps`）と承認の状態を出す。`approve` で今の設定を承認する（仕様 017）。 |
 | `reifu codex trust [dir]` | `--json`, `--dry-run` | 利用者の Codex 設定に信頼を登録する。既存設定はバックアップし、明示的な `untrusted` は保持する。 |
+| `reifu trust [dir]` | `--agent`, `--json`, `--dry-run` | Claude Code・Codex・Gemini CLI・Antigravity の利用者設定に信頼を登録する（仕様 018）。既存設定はバックアップし、明示的な拒否は保持する。 |
 | `reifu sync [dir]` | `--import` / `--force` / `--create` / `--no-hooks` / `--dry-run` | `.reifu.jsonc` から各エージェント設定への非破壊同期・逆取り込み。 |
 | `reifu status [dir]` | `--quiet` / `--json` | 環境判定・リンク状態・設定同期状態の診断出力。`--json` 時は `stdout` に単一 JSON のみ出力。 |
 | `reifu preset list` | （なし） | 内蔵およびユーザー設定ディレクトリ（`os.UserConfigDir()/reifu/presets/`）のプリセット一覧を表示（オーバーライド元も明示）。 |
@@ -559,6 +560,8 @@ type ReifuConfig struct {
 ## コンパニオン API のレスポンス
 
 [`codex trust`](../specs/013_codex_trust.md) の `--json` は、既存ファイルに登録した場合に `{"trust":"trusted","changed":true,"config_path":"…","backup_path":"…"}` を返す。設定を新規作成した場合は `backup_path` を省略する。信頼済みでは `trust: "trusted"`、`changed: false` で Exit 0。登録予定の dry-run は `trust: "unknown"`、`changed: false` と `addition` を返し、Exit 0。明示的な拒否は `trust: "untrusted"`、`changed: false` と stderr の診断を返し、Exit 1。設定の解決・読み書きの失敗も Exit 1 で、設定先を解決できた場合は結果の JSON と stderr の診断を返す。
+
+[`trust`](../specs/018_agent_trust.md) の `--json` は `{"agents":[{"agent":"claude","trust":"trusted","changed":true,"config_path":"…","backup_path":"…"}, …]}` を返す。対象は `--agent` か、`agents.targets` と（`~/.gemini/antigravity-cli/` があれば）`agy`。`trust` は `trusted`・`untrusted`・`unknown`・`not_required`（Gemini CLI の `folderTrust` が無効）。dry-run は `addition` を返して何も書かない。明示的な拒否・読み書きの失敗はそのエージェントに `error` を入れ、ほかを続けて Exit 1。`status --json` の `trust` と `run_started`・`run_plan` の `trust` も同じ値で、ランのものは担当の組み込みのエージェントだけ。
 
 [`preset apply`](../specs/014_preset_after_phase0.md) の `--json` は `{"preset":"ts-electron","previous":"minimal","changed":true,"files":[…],"skipped":[…],"synced":true,"backup_path":".reifu.jsonc.bak"}` を返す（`files` は名前順）。同じプリセットでは `changed: false` で何も書かずに Exit 0。知らないプリセット・読めない設定・検査に通らない設定は何も書かずに Exit 1。書き換えのあとの sync が止まった場合は、書き換えたファイルを残して `synced: false` と sync と同じ終了コードを返す。`--dry-run` は `changed: true`、`synced: false` と、変わるキーの `keys` を返し、何も書かない。
 

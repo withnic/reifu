@@ -105,12 +105,14 @@ type AgentCommand struct {
 }
 
 type RunPlan struct {
-	CodexTrust  string        `json:"codex_trust,omitempty"`
-	StepTimeout string        `json:"step_timeout,omitempty"`
-	Gate        *Gate         `json:"gate,omitempty"`
-	Implementer AgentCommand  `json:"implementer"`
-	Reviewer    *AgentCommand `json:"reviewer,omitempty"`
-	State       RunState      `json:"state"`
+	CodexTrust string `json:"codex_trust,omitempty"`
+	// Trust is each built-in agent's project trust for this run (spec 018).
+	Trust       map[string]string `json:"trust,omitempty"`
+	StepTimeout string            `json:"step_timeout,omitempty"`
+	Gate        *Gate             `json:"gate,omitempty"`
+	Implementer AgentCommand      `json:"implementer"`
+	Reviewer    *AgentCommand     `json:"reviewer,omitempty"`
+	State       RunState          `json:"state"`
 }
 
 type RunEventType string
@@ -157,36 +159,37 @@ type PhaseCommandsLog struct {
 }
 
 type RunEvent struct {
-	SchemaVersion  int          `json:"schema_version"`
-	Type           RunEventType `json:"type"`
-	Timestamp      time.Time    `json:"timestamp"`
-	RunID          string       `json:"run_id,omitempty"`
-	Phase          string       `json:"phase,omitempty"`
-	PhaseIndex     int          `json:"phase_index,omitempty"`
-	PhaseTotal     int          `json:"phase_total,omitempty"`
-	Step           string       `json:"step,omitempty"`
-	Agent          string       `json:"agent,omitempty"`
-	Commit         string       `json:"commit,omitempty"`
-	Path           string       `json:"path,omitempty"`
-	Text           string       `json:"text,omitempty"`
-	ElapsedMS      int64        `json:"elapsed_ms"`
-	Status         PhaseStatus  `json:"status,omitempty"`
-	Error          string       `json:"error,omitempty"`
-	NetworkAccess  *bool        `json:"network_access,omitempty"`
-	CodexTrust     string       `json:"codex_trust,omitempty"`
-	Warning        string       `json:"warning,omitempty"`
-	DeniedCommands []string     `json:"denied_commands,omitempty"`
-	FailureKind    string       `json:"failure_kind,omitempty"`
-	LimitAgent     string       `json:"limit_agent,omitempty"`
-	LimitUntil     *time.Time   `json:"limit_until,omitempty"`
-	LimitMessage   string       `json:"limit_message,omitempty"`
-	GateCommand    string       `json:"gate_command,omitempty"`
-	Attempt        int          `json:"attempt,omitempty"`
-	Timeout        string       `json:"timeout,omitempty"`
-	StepTimeout    string       `json:"step_timeout,omitempty"`
-	Gate           *Gate        `json:"gate,omitempty"`
-	Plan           *RunPlan     `json:"plan,omitempty"`
-	State          *RunState    `json:"state,omitempty"`
+	SchemaVersion  int               `json:"schema_version"`
+	Type           RunEventType      `json:"type"`
+	Timestamp      time.Time         `json:"timestamp"`
+	RunID          string            `json:"run_id,omitempty"`
+	Phase          string            `json:"phase,omitempty"`
+	PhaseIndex     int               `json:"phase_index,omitempty"`
+	PhaseTotal     int               `json:"phase_total,omitempty"`
+	Step           string            `json:"step,omitempty"`
+	Agent          string            `json:"agent,omitempty"`
+	Commit         string            `json:"commit,omitempty"`
+	Path           string            `json:"path,omitempty"`
+	Text           string            `json:"text,omitempty"`
+	ElapsedMS      int64             `json:"elapsed_ms"`
+	Status         PhaseStatus       `json:"status,omitempty"`
+	Error          string            `json:"error,omitempty"`
+	NetworkAccess  *bool             `json:"network_access,omitempty"`
+	CodexTrust     string            `json:"codex_trust,omitempty"`
+	Trust          map[string]string `json:"trust,omitempty"`
+	Warning        string            `json:"warning,omitempty"`
+	DeniedCommands []string          `json:"denied_commands,omitempty"`
+	FailureKind    string            `json:"failure_kind,omitempty"`
+	LimitAgent     string            `json:"limit_agent,omitempty"`
+	LimitUntil     *time.Time        `json:"limit_until,omitempty"`
+	LimitMessage   string            `json:"limit_message,omitempty"`
+	GateCommand    string            `json:"gate_command,omitempty"`
+	Attempt        int               `json:"attempt,omitempty"`
+	Timeout        string            `json:"timeout,omitempty"`
+	StepTimeout    string            `json:"step_timeout,omitempty"`
+	Gate           *Gate             `json:"gate,omitempty"`
+	Plan           *RunPlan          `json:"plan,omitempty"`
+	State          *RunState         `json:"state,omitempty"`
 
 	Errors     int            `json:"errors,omitempty"`
 	Warnings   *int           `json:"warnings,omitempty"`

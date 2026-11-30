@@ -247,6 +247,23 @@ Codex のサンドボックスの中では動かない検査（Electron の E2E 
 2. `reifu codex trust [dir]` で登録します。既存ファイルは `config.toml.reifu-backup` に保存されます。
 3. 明示的に `untrusted` に設定されている場合は、利用者自身で Codex の設定を確認してください。信頼済みならコマンドは書き込まずに終了します。
 
+### エージェントでプロジェクトを信頼する
+
+Codex 以外のエージェントも、信頼していないフォルダーではプロジェクトの設定の一部を読みません。
+
+| エージェント | 信頼していないと | 記録の場所 |
+|---|---|---|
+| Claude Code | `.claude/settings.json` の `permissions.allow` を無視する（deny は守る）。許したコマンドも承認待ちになる | `~/.claude.json` の `projects`（`CLAUDE_CONFIG_DIR` があればその中） |
+| Gemini CLI | `security.folderTrust.enabled` が有効なときだけ、`.gemini/settings.json` を読まない | `~/.gemini/trustedFolders.json` |
+| Antigravity | 初めて開いたフォルダーで信頼するかを聞く | `~/.gemini/antigravity-cli/settings.json` の `trustedWorkspaces` |
+
+`reifu status` と、ランの冒頭の注意で確かめられます。プロジェクトの内容を確認してから登録します。
+
+1. `reifu trust [dir] --dry-run` で、エージェントごとの書き込み先と追加内容を確認します。対象は `agents.targets` のエージェントと、Antigravity を入れていれば Antigravity です。`--agent claude,gemini` のように絞れます。
+2. `reifu trust [dir]` で登録します。既存ファイルは `<file>.reifu-backup` に保存され、ほかのキーと並びはそのまま残ります。
+3. Claude Code が動いている間は `~/.claude.json` を書き換えることがあります。書いた信頼が消えたときは、Claude Code を閉じてからやり直してください。
+4. Gemini CLI の `DO_NOT_TRUST` と Codex の `untrusted` は書き換えません（そのエージェントだけ失敗し、ほかは登録します）。
+
 ## 3. クロスプラットフォーム検証フック（`reifu hook verify`）
 
 `go-cli` / `ts-web` / `ts-electron` / `rust-cli` プリセットでは、Claude Code の `Stop` フックおよび Gemini CLI の `AfterAgent` フックに `"reifu hook verify"` が設定されます。
@@ -524,6 +541,8 @@ reifu logs -f                         # 実装ログを追従。Ctrl+C で終了
 ネットワークスイッチには `status --json` の `sandbox.mode` と `sandbox.network_access` を使います。変更は `reifu sandbox network on <dir> --json`（無効化は `off`）で行い、`network_access`、`changed`、`synced` と終了コードを読み取ります。`run_started` と dry-run の `run_plan` の `network_access` はラン開始時の値です。
 
 Codex の信頼状態には `status --json` の `codex.trust` とランイベントの `codex_trust` を使います。利用者が登録を選んだら `reifu codex trust <dir> --json` を呼び、終了コードと `trust`、`changed`、`config_path`、任意の `backup_path` を読みます。dry-run は追加箇所の内容を `addition` に返します。
+
+ほかのエージェントの信頼には `status --json` の `trust`（`{"claude":"trusted","gemini":"not_required",…}`）と、`run_started`・`run_plan` の `trust` を使います。値は `trusted`・`untrusted`・`unknown`・`not_required`。登録は `reifu trust <dir> --json`（`--agent` で絞れる）で、`agents` の各要素の `agent`・`trust`・`changed`・`config_path`・任意の `backup_path`・`error` を読みます。どれかが失敗すると Exit 1 で、ほかのエージェントの結果も返します。
 
 1. `reifu preset list --json` でプリセットを選ぶ。`reifu new <dir> --dry-run --json` または `reifu init <dir> --dry-run --json` で予定を表示し、適用時に `--dry-run` を外す。
 2. `reifu status <dir> --json` で設定とランナーの状態を読む。`reifu sync <dir> --dry-run --json` は変更予定と警告を返し、`reifu sync <dir> --json` で適用する。

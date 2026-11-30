@@ -36,7 +36,7 @@
       "reifu hook verify"
     ],
     "deny_commands": [
-      "reifu codex trust*", "reifu limits clear*", "reifu gate approve*",
+      "reifu codex trust*", "reifu trust*", "reifu limits clear*", "reifu gate approve*",
       "reifu preset apply*",
       "reifu update*",
       "git push *",

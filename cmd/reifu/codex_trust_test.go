@@ -41,12 +41,23 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	testCacheDir = cache
+	testHomeDir, err = os.MkdirTemp("", "reifu-test-home-")
+	if err != nil {
+		panic(err)
+	}
+	for _, name := range []string{"CLAUDE_CONFIG_DIR", "GEMINI_CLI_TRUSTED_FOLDERS_PATH"} {
+		if err := os.Unsetenv(name); err != nil {
+			panic(err)
+		}
+	}
 	if err := os.Setenv("REIFU_TEST_CACHE_DIR", cache); err != nil {
 		panic(err)
 	}
 	code := m.Run()
-	if err := os.RemoveAll(cache); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+	for _, dir := range []string{cache, testHomeDir} {
+		if err := os.RemoveAll(dir); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+		}
 	}
 	if err := os.Remove(home); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -208,6 +219,9 @@ func TestBuiltinPresetsDenyCodexTrust(t *testing.T) {
 		}
 		if !slices.Contains(cfg.Permissions.DenyCommands, "reifu codex trust*") {
 			t.Errorf("%s does not deny Codex trust", preset.Name)
+		}
+		if !slices.Contains(cfg.Permissions.DenyCommands, "reifu trust*") {
+			t.Errorf("%s does not deny agent trust", preset.Name)
 		}
 	}
 }

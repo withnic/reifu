@@ -16,6 +16,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/withnic/reifu/internal/agenttrust"
 	"github.com/withnic/reifu/internal/codextrust"
 	"github.com/withnic/reifu/internal/compiler"
 	"github.com/withnic/reifu/internal/fsx"
@@ -48,12 +49,14 @@ type Options struct {
 	Progress                                       io.Writer
 	Diagnostics                                    io.Writer
 	CodexTrust                                     func(string) string
-	ScanIdentity                                   scan.Identity
-	Notify                                         model.NotifyMode
-	Notifier                                       func(sysenv.Notification)
-	EventSink                                      func(model.RunEvent)
-	OnFinish                                       sysenv.CommandFactory
-	OnFinishTimeout                                time.Duration
+	// AgentTrust checks a built-in agent's project trust (spec 018). Nil skips the check.
+	AgentTrust      func(agent, root string) string
+	ScanIdentity    scan.Identity
+	Notify          model.NotifyMode
+	Notifier        func(sysenv.Notification)
+	EventSink       func(model.RunEvent)
+	OnFinish        sysenv.CommandFactory
+	OnFinishTimeout time.Duration
 	// LimitsDir holds agent-limits.json; empty disables usage limit records.
 	LimitsDir string
 	// GateApproved returns the approved gate for Root. A nil func approves
@@ -74,6 +77,7 @@ type execution struct {
 	run                       model.RunState
 	implementer, reviewer     AgentCommand
 	codexTrust                string
+	trust                     map[string]string
 	implementPath, reviewPath string
 	agySettingsRel            string
 	agySettingsData           []byte
@@ -181,14 +185,15 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 			fmt.Fprintf(e.Diagnostics, "warning: %v\n", err)
 		}
 		e.checkCodexTrust()
-		plan := &Plan{Implementer: e.implementer, State: e.run, CodexTrust: e.codexTrust, StepTimeout: e.stepTimeout(), Gate: e.gatePtr()}
+		e.checkAgentTrust()
+		plan := &Plan{Implementer: e.implementer, State: e.run, CodexTrust: e.codexTrust, Trust: e.trust, StepTimeout: e.stepTimeout(), Gate: e.gatePtr()}
 		if e.reviewer.Name != "" {
 			plan.Reviewer = &e.reviewer
 		}
-		if e.codexTrust != "" {
-			e.emit(model.RunEvent{Type: model.EventRunStarted, State: e.snapshot(), NetworkAccess: &e.Config.Sandbox.NetworkAccess, CodexTrust: e.codexTrust, StepTimeout: e.stepTimeout(), Gate: e.gatePtr()})
+		if e.codexTrust != "" || len(e.trust) != 0 {
+			e.emit(model.RunEvent{Type: model.EventRunStarted, State: e.snapshot(), NetworkAccess: &e.Config.Sandbox.NetworkAccess, CodexTrust: e.codexTrust, Trust: e.trust, StepTimeout: e.stepTimeout(), Gate: e.gatePtr()})
 		}
-		e.emit(model.RunEvent{Type: model.EventRunPlan, Plan: plan, NetworkAccess: &e.Config.Sandbox.NetworkAccess, CodexTrust: e.codexTrust})
+		e.emit(model.RunEvent{Type: model.EventRunPlan, Plan: plan, NetworkAccess: &e.Config.Sandbox.NetworkAccess, CodexTrust: e.codexTrust, Trust: e.trust})
 		return Result{Plan: plan}, nil
 	}
 	if err := fsx.EnsureDirWithinRoot(root, ".reifu"); err != nil {
@@ -212,6 +217,7 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 			return err
 		}
 		e.checkCodexTrust()
+		e.checkAgentTrust()
 		if err := e.preflight(ctx); err != nil {
 			return err
 		}
@@ -264,6 +270,30 @@ func (e *execution) checkCodexTrust() {
 		warning += "明示的な untrusted は `reifu codex trust` では変えません。Codex の設定で直してください。"
 	}
 	fmt.Fprintln(e.Diagnostics, warning)
+}
+
+// checkAgentTrust records the trust of the built-in agents this run uses and
+// warns about the ones that do not trust the project. Codex keeps its own warning.
+func (e *execution) checkAgentTrust() {
+	if e.Options.AgentTrust == nil {
+		return
+	}
+	for _, agent := range []AgentCommand{e.implementer, e.reviewer} {
+		if agent.Name == "" || agent.IsCustom || !slices.Contains(agenttrust.Agents, agent.Name) {
+			continue
+		}
+		if _, done := e.trust[agent.Name]; done {
+			continue
+		}
+		if e.trust == nil {
+			e.trust = map[string]string{}
+		}
+		trust := e.Options.AgentTrust(agent.Name, e.Root)
+		e.trust[agent.Name] = trust
+		if agent.Name != agenttrust.Codex && trust != agenttrust.Trusted && trust != agenttrust.NotRequired {
+			fmt.Fprintf(e.Diagnostics, "%s がこのプロジェクトを信頼していません。`reifu trust` で登録できます\n", agent.Name)
+		}
+	}
 }
 
 func checkBlocked(root string) error {
@@ -582,7 +612,7 @@ func (e *execution) execute(ctx context.Context) (runErr error) {
 		return err
 	}
 	if e.EventSink != nil {
-		e.emit(model.RunEvent{Type: model.EventRunStarted, State: e.snapshot(), NetworkAccess: &e.Config.Sandbox.NetworkAccess, CodexTrust: e.codexTrust, StepTimeout: e.stepTimeout(), Gate: e.gatePtr()})
+		e.emit(model.RunEvent{Type: model.EventRunStarted, State: e.snapshot(), NetworkAccess: &e.Config.Sandbox.NetworkAccess, CodexTrust: e.codexTrust, Trust: e.trust, StepTimeout: e.stepTimeout(), Gate: e.gatePtr()})
 	}
 	defer func() {
 		e.finishedAt = time.Now().UTC()

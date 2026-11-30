@@ -4,7 +4,7 @@
 
 * `AGENTS.md`（行動規範・ゼロ外部依存・UTF-8/LF・3段階エスカレーション修復ループ）
 * `docs/specs/018_agent_trust.md`（本機能の正式仕様書・受け入れ基準チェックリスト。すべて本フェーズの担当）
-* `docs/specs/013_*`（Codex の信頼）と `docs/design/01_project_overview.md` 〜 `03_architecture.md`
+* `docs/specs/013_codex_trust.md`（Codex の信頼）と `docs/design/01_project_overview.md` 〜 `03_architecture.md`
 * 既存コード: `internal/codextrust/trust.go`（書き込み・バックアップ・ロック）、`internal/app/codex_cmd.go`・`status_cmd.go`・`run_cmd.go`・`app.go`、`internal/runner/runner.go`（`checkCodexTrust`）、`internal/model/state.go`・`run_state.go`、`internal/template/embedded/presets/*.jsonc`、`cmd/reifu/codex_trust_test.go`
 
 ## 2. 今回の実装タスク

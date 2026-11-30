@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 
+	"github.com/withnic/reifu/internal/agenttrust"
 	"github.com/withnic/reifu/internal/codextrust"
 	"github.com/withnic/reifu/internal/model"
 	"github.com/withnic/reifu/internal/runner"
@@ -61,6 +63,13 @@ func (c CLI) status(args []string) error {
 		if slices.Contains(cfg.Agents.Targets, model.AgentCodex) {
 			report.Codex = &model.CodexStatus{Trust: codextrust.DefaultStore(c.HomeDir).Check(root)}
 		}
+		trust := agenttrust.DefaultStore(c.HomeDir)
+		for _, agent := range trust.Targets(agentNames(cfg.Agents.Targets)) {
+			if report.Trust == nil {
+				report.Trust = map[string]string{}
+			}
+			report.Trust[agent] = trust.Check(agent, root)
+		}
 		gateStatus, err := c.gateReport(root, cfg)
 		if err != nil {
 			fmt.Fprintf(c.Stderr, "warning: read gate approvals: %v\n", err)
@@ -108,6 +117,17 @@ func (c CLI) printStatus(report model.StatusReport) error {
 	}
 	if report.Codex != nil {
 		if _, err := fmt.Fprintf(c.Stdout, "Codex trust: %s\n", report.Codex.Trust); err != nil {
+			return err
+		}
+	}
+	if len(report.Trust) != 0 {
+		var parts []string
+		for _, agent := range agenttrust.Agents {
+			if trust, ok := report.Trust[agent]; ok {
+				parts = append(parts, agent+"="+trust)
+			}
+		}
+		if _, err := fmt.Fprintf(c.Stdout, "Agent trust: %s\n", strings.Join(parts, ", ")); err != nil {
 			return err
 		}
 	}

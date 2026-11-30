@@ -70,6 +70,8 @@ type StatusReport struct {
 	Runner            *RunnerStatus              `json:"runner,omitempty"`
 	Sandbox           *SandboxStatus             `json:"sandbox,omitempty"`
 	Codex             *CodexStatus               `json:"codex,omitempty"`
+	// Trust maps each agent the project uses to its project trust (spec 018).
+	Trust map[string]string `json:"trust,omitempty"`
 	// Instructions are the files generated from docs/agents/<agent>.md.
 	Instructions []InstructionReport `json:"instructions,omitempty"`
 	// AgentInstructions maps each agent to its docs/agents/<agent>.md source.

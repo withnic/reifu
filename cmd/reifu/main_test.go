@@ -32,6 +32,9 @@ type cliTest struct {
 // testCacheDir keeps CLI tests away from the user's agent-limits.json.
 var testCacheDir string
 
+// testHomeDir keeps CLI tests away from the user's agent trust records (spec 018).
+var testHomeDir string
+
 func (s cliTest) run(want model.ExitCode, args ...string) (string, string) {
 	s.t.Helper()
 	var stdout, stderr bytes.Buffer
@@ -39,7 +42,11 @@ func (s cliTest) run(want model.ExitCode, args ...string) (string, string) {
 	if cacheDir == "" {
 		cacheDir = testCacheDir
 	}
-	cli := app.CLI{Stdout: &stdout, Stderr: &stderr, Presets: template.Presets{Dir: s.presets}, WorkDir: s.workDir, HomeDir: s.homeDir, CacheDir: cacheDir}
+	homeDir := s.homeDir
+	if homeDir == "" {
+		homeDir = testHomeDir
+	}
+	cli := app.CLI{Stdout: &stdout, Stderr: &stderr, Presets: template.Presets{Dir: s.presets}, WorkDir: s.workDir, HomeDir: homeDir, CacheDir: cacheDir}
 	if got := cli.Run(args); got != want {
 		s.t.Fatalf("reifu %q exited %d, want %d\nstdout: %s\nstderr: %s", args, got, want, &stdout, &stderr)
 	}

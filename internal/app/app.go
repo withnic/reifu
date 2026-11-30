@@ -39,6 +39,7 @@ Commands:
   sync [dir]     Compile .reifu.jsonc to agent configs and detect drift
   sandbox        Show or change agent network access (network [on|off])
   codex          Register project trust in Codex (trust [dir])
+  trust [dir]    Check and register project trust in every agent (--agent, --dry-run)
   limits         Show agents at their usage limit or clear one (clear <agent>)
   gate           Show the gate commands or approve them (approve)
   status [dir]   Show environment, link, and sync status (--json, --quiet)
@@ -52,7 +53,7 @@ Commands:
   update         Install the latest release (--dry-run, --json)
   help [cmd]     Show help for reifu or a specific command
 
-JSON output is also available for new, init, link, sync, sandbox network, codex trust, limits, gate, preset list, preset apply, and phase.`
+JSON output is also available for new, init, link, sync, sandbox network, codex trust, trust, limits, gate, preset list, preset apply, and phase.`
 
 func jsonEncoder(w io.Writer) *json.Encoder {
 	encoder := json.NewEncoder(w)
@@ -104,6 +105,8 @@ func (c CLI) run(args []string) error {
 		return c.sandbox(args[1:])
 	case "codex":
 		return c.codex(args[1:])
+	case "trust":
+		return c.trust(args[1:])
 	case "limits":
 		return c.limits(args[1:])
 	case "gate":
@@ -133,7 +136,7 @@ func (c CLI) help(args []string) error {
 		return err
 	}
 	switch args[0] {
-	case "new", "init", "link", "sync", "status", "version", "update", "run", "logs", "scan", "limits", "gate":
+	case "new", "init", "link", "sync", "status", "version", "update", "run", "logs", "scan", "limits", "gate", "trust":
 		return c.run([]string{args[0], "--help"})
 	case "preset", "hook", "phase", "sandbox", "codex":
 		if len(args) >= 2 {

@@ -32,11 +32,11 @@ reifu 013 で Codex の信頼（`~/.codex/config.toml` の `trust_level`）を�
 |---|---|---|---|
 | `codex` | `agents.targets` に `codex` | `$CODEX_HOME/config.toml`（013 のまま） | 013 のまま |
 | `claude` | `agents.targets` に `claude` | `~/.claude.json` の `projects`（`CLAUDE_CONFIG_DIR` があれば `<dir>/.claude.json`） | 自分か親のキーで `hasTrustDialogAccepted: true` |
-| `gemini` | `agents.targets` に `gemini` | `~/.gemini/trustedFolders.json`（`GEMINI_CLI_TRUSTED_FOLDERS_PATH` があればそちら） | `~/.gemini/settings.json` の `security.folderTrust.enabled` が真でなければ `not_required`。真なら、自分のキーが `TRUST_FOLDER`、または親のキーが `TRUST_FOLDER` か `TRUST_PARENT`。自分か親が `DO_NOT_TRUST` なら `untrusted`（近いほうを優先） |
+| `gemini` | `agents.targets` に `gemini` | `~/.gemini/trustedFolders.json`（`GEMINI_CLI_TRUSTED_FOLDERS_PATH` があればそちら） | `~/.gemini/settings.json` の `security.folderTrust.enabled` が真でなければ `not_required`。真なら、規則ごとに効く範囲（`TRUST_FOLDER`・`DO_NOT_TRUST` はキー、`TRUST_PARENT` はキーの親フォルダー）を求め、プロジェクトを含むもののうち一番近い規則で決める（`DO_NOT_TRUST` なら `untrusted`） |
 | `agy` | `--agent agy`、ランの担当が `agy`、または `~/.gemini/antigravity-cli/` がある | `~/.gemini/antigravity-cli/settings.json` の `trustedWorkspaces` | 自分か親が配列にある |
 
 * 値は `trusted`・`untrusted`・`unknown`・`not_required`。ファイルがない・読めない・解析できないときは `unknown`。
-* パスは 013 と同じく `ResolvePath` で実体にしてから比べる。比べるときは区切りを `/` にそろえ、大文字小文字を区別しない。
+* パスは 013 と同じく `ResolvePath` で実体にしてから比べる。比べるときは区切りを `/` にそろえ、Windows と macOS では大文字小文字を区別しない。
 * 書くキー: Claude は `/` 区切り、Gemini は `/` 区切り、Antigravity は OS の区切り（Windows では `\`）。
 
 ### 3.2 `reifu trust`
@@ -60,16 +60,16 @@ reifu 013 で Codex の信頼（`~/.codex/config.toml` の `trust_level`）を�
 
 ## 4. 受け入れ基準
 
-- [ ] Claude・Gemini・Antigravity で、§3.1 の判定が、信頼済み・親が信頼済み・未登録・明示的な拒否・ファイルなし・壊れたファイルで正しい
-- [ ] Gemini は `folderTrust` が無効なら `not_required` で、書き込まない
-- [ ] `reifu trust` は対象の未信頼のものだけを書き、ほかのキーと並びを保つ。`.reifu-backup` ができる。2 回目は `changed: false`
-- [ ] 明示的な拒否は書き換えず Exit 1、ほかのエージェントは登録される
-- [ ] `~/.claude.json` を書く間に別のプロセスが書き換えても、項目が残るか失敗になる（テストで再現）
-- [ ] `--dry-run` は書かない。`--json` の形が §3.2 のとおり
-- [ ] `reifu codex trust` が今までどおり動く
-- [ ] `status --json` の `trust` と、`run_started` / `run_plan` の `trust` が出る
-- [ ] すべてのプリセットの `deny_commands` に `reifu trust*` がある
-- [ ] `README.md`・`HOWTO.md`・設計書に書かれている
+- [x] Claude・Gemini・Antigravity で、§3.1 の判定が、信頼済み・親が信頼済み・未登録・明示的な拒否・ファイルなし・壊れたファイルで正しい
+- [x] Gemini は `folderTrust` が無効なら `not_required` で、書き込まない
+- [x] `reifu trust` は対象の未信頼のものだけを書き、ほかのキーと並びを保つ。`.reifu-backup` ができる。2 回目は `changed: false`
+- [x] 明示的な拒否は書き換えず Exit 1、ほかのエージェントは登録される
+- [x] `~/.claude.json` を書く間に別のプロセスが書き換えても、項目が残るか失敗になる（テストで再現）
+- [x] `--dry-run` は書かない。`--json` の形が §3.2 のとおり
+- [x] `reifu codex trust` が今までどおり動く
+- [x] `status --json` の `trust` と、`run_started` / `run_plan` の `trust` が出る
+- [x] すべてのプリセットの `deny_commands` に `reifu trust*` がある
+- [x] `README.md`・`HOWTO.md`・設計書に書かれている
 
 ## 5. 未確認のこと（手動で確かめる）
 

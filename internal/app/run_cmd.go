@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/withnic/reifu/internal/agenttrust"
 	"github.com/withnic/reifu/internal/codextrust"
 	"github.com/withnic/reifu/internal/gate"
 	"github.com/withnic/reifu/internal/model"
@@ -174,6 +175,7 @@ func (c CLI) runPhases(args []string) (runErr error) {
 	}
 	opts.Root = root
 	opts.CodexTrust = codextrust.DefaultStore(c.HomeDir).Check
+	opts.AgentTrust = agenttrust.DefaultStore(c.HomeDir).Check
 	data, err := readRegular(root, syncer.MasterPath)
 	if err != nil {
 		return err
