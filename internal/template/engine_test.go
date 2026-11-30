@@ -88,6 +88,11 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 			if !bytes.Contains(files["prompts/phase0.md"], []byte("{{ .Name }}")) {
 				t.Fatal("{{ }} delimiter content was altered")
 			}
+			for _, rule := range []string{"## 4. テストの回し方", "詳細出力を付けない", "`-race`"} {
+				if !bytes.Contains(files["AGENTS.md"], []byte(rule)) {
+					t.Fatalf("AGENTS.md missing the test rule %q:\n%s", rule, files["AGENTS.md"])
+				}
+			}
 			if !bytes.Contains(files["AGENTS.md"], []byte("agy（Antigravity）を動かさない")) {
 				t.Fatalf("AGENTS.md missing the agy rule:\n%s", files["AGENTS.md"])
 			}

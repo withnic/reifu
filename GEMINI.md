@@ -45,10 +45,11 @@
 
 実装中および完了前には以下のコマンドで動作を確認すること（Claude Code 利用時は `.claude/settings.json` の `Stop` フック、Gemini CLI 利用時は `.gemini/settings.json` の `AfterAgent` フックでも自動検証される）。
 
-* **Incremental Scope:** Run fast unit tests on the modified module/package first; reserve full-suite and race-detector runs (`-race` / sanitizers) for final verification on concurrent code.
-* **Synchronous Only:** Execute tests synchronously and wait for completion; never spawn background jobs or repeatedly poll logs.
-* **Zero-Output Success:** Never pass verbose flags (`-v`, `--verbose`, `--nocapture`) on initial runs; suppress all output on success (`0` chars) and emit only extracted failure/race lines with a non-zero exit code.
-* **Native Tooling Only:** Use the repository's native test runner or built-in wrapper without assuming external task runners (`make`, `just`).
+* **変更した範囲から**: まず変更したパッケージの速いテストだけを回し（`go test ./internal/<pkg>/`）、全体のテスト（`go test ./...`）は仕上げの確認で回す。
+* **詳細出力を付けない**: `-v` は付けない（成功したテストの出力でトークンを大きく使う）。成功したときは何も出さず、失敗したときは `--- FAIL` などの失敗した行だけを抜き出して読む。
+* **`-race` は必要なときだけ**: レース検出は遅く重いので毎回は使わず、並行処理（goroutine・ロック・チャネル）を変えたときの仕上げの確認でだけ使う。
+* **終わるまで待つ**: テストはフォアグラウンドで終わるまで待つ。バックグラウンドで動かしてログを何度も見に行かない。
+* **Go の標準のコマンドを使う**: `go test` などで回し、`make`・`just` などがある前提にしない。
 
 * **フォーマット / Lint**: `gofmt -s -w . && go vet ./...`  
 
