@@ -217,7 +217,7 @@ Claude Code 専用スキルは、共有スキルとは別の名前で `.claude/s
 
 `ts-electron` で作ると、Codex には Electron を起動しない指示（`docs/agents/codex.md`）と、`npm run dev`・`npm start`・`npm run test:e2e`・`npm run package` を止める上書きが入ります。Codex の Windows サンドボックスの中では Electron の `sandbox: true` が起動できないためです。Claude Code など、サンドボックスのないエージェントは今までどおり起動して確かめられます。
 
-`ts-electron` のコマンドは、開発者モードの `npm run dev`、配るときと同じ読み込み方で起動する `npm start`（`npm run build` のあと `electron .`）、インストーラーを作る `npm run package`（electron-builder の NSIS で `release/` に `<productName> Setup <version>.exe`）です。Phase 1 でエージェントがこの形で `package.json` を作ります。
+`ts-electron` のコマンドは、開発者モードの `npm run dev`、配るときと同じ読み込み方で起動する `npm start`（`npm run build` のあと `electron .`）、インストーラーを作る `npm run package`（electron-builder の NSIS で `release/` に `<productName> Setup <version>.exe`）です。Phase 1 でエージェントがこの形で `package.json` を作ります。アイコンは `build/icon.png`（256×256 以上の正方形の PNG）で、exe・インストーラー・開発中のウィンドウに使われます（ないときは Electron の既定のアイコン）。shikiban からも差し替えられます。
 
 ### エージェントの利用の上限
 

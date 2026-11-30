@@ -22,6 +22,6 @@
 
 ## 4. 受け入れ基準
 
-- [ ] `setup_note` に `build/icon.png`・256×256 以上の正方形の PNG・`BrowserWindow` の `icon`・ないときは渡さないことが書かれている（`prompts/phase0.md` に出る）
-- [ ] ほかのプリセットは変わらない
-- [ ] `README.md`・`HOWTO.md`・設計書に書かれている
+- [x] `setup_note` に `build/icon.png`・256×256 以上の正方形の PNG・`BrowserWindow` の `icon`・ないときは渡さないことが書かれている（`prompts/phase0.md` に出る）
+- [x] ほかのプリセットは変わらない
+- [x] `README.md`・`HOWTO.md`・設計書に書かれている

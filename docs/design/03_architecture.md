@@ -411,6 +411,7 @@ Windows では、状態ファイル（`.reifu.run.json` / `run.json`）のアト
 
 * 開発者モード（`npm run dev`）とは別に、配るときと同じ読み込み方で起動する `npm start`（`npm run build` のあと `electron .`）を `workflow.commands` の `Start` に置く。shikiban は `Run`・`Start`・`Package` を「開発者モードで起動」「起動」「インストーラーを作る」のボタンにする（shikiban 016）。
 * `npm run package` の中身は electron-builder の NSIS にそろえ、`release/` に `<productName> Setup <version>.exe` を作らせる（Windows でよく使われ、`release/` はもともと `.gitignore` にある）。コード署名は利用者ごとに違うので決めない。
+* アイコンは `build/icon.png`（256×256 以上の正方形の PNG）に決める（reifu 020）。electron-builder が `build/` から exe とインストーラーのアイコンを作り、開発者モードと `npm start` のウィンドウには、あるときだけ `BrowserWindow` の `icon` に渡す。shikiban が差し替えるので、コードに埋め込まない。
 * `npm start` も Electron を起動するので、`npm run dev` と同じく Codex には止める（ADR-015）。作ってあるプロジェクトの `.reifu.jsonc` は書き換えない。
 
 ### ADR-018 — どのエージェントの信頼も、人の操作でだけ書く（2026-11-30）

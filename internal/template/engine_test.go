@@ -66,7 +66,10 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 				if startAt < 1 || steps[startAt-1] != "Run=npm run dev" || !hasPackage || !slices.Contains(cfg.Permissions.StrictAllowCommands, "npm start") {
 					t.Errorf("ts-electron commands = %q", steps)
 				}
-			} else if startAt >= 0 || hasPackage {
+				if !strings.Contains(cfg.Workflow.SetupNote, "`build/icon.png`") {
+					t.Errorf("ts-electron setup_note lacks the icon: %s", cfg.Workflow.SetupNote)
+				}
+			} else if startAt >= 0 || hasPackage || strings.Contains(cfg.Workflow.SetupNote, "icon.png") {
 				t.Errorf("%s commands = %q", name, steps)
 			}
 			for _, prompt := range []string{"prompts/phase0.md", "prompts/add_feature.md"} {
