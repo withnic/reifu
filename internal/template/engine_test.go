@@ -77,6 +77,9 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 				if !strings.Contains(text, "`workflow.step_timeout`（"+timeout+"）で打ち切ります") {
 					t.Errorf("%s lacks the phase sizing:\n%s", prompt, text)
 				}
+				if !strings.Contains(text, "偽の時計") {
+					t.Errorf("%s lacks the no-real-time test rule:\n%s", prompt, text)
+				}
 				hasGate := strings.Contains(text, "ゲート（`npm run test:e2e`）を")
 				if hasGate != (name == "ts-electron") {
 					t.Errorf("%s gate text = %v", prompt, hasGate)
@@ -85,10 +88,13 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 			if gate := cfg.Gate(); gate.Empty() != (name != "ts-electron") || !slices.Contains(cfg.Permissions.DenyCommands, "reifu gate approve*") {
 				t.Errorf("gate = %+v, deny = %q", gate, cfg.Permissions.DenyCommands)
 			}
+			if !bytes.Contains(files["prompts/review.md"], []byte("偽の時計")) {
+				t.Errorf("review.md lacks the no-real-time test rule:\n%s", files["prompts/review.md"])
+			}
 			if !bytes.Contains(files["prompts/phase0.md"], []byte("{{ .Name }}")) {
 				t.Fatal("{{ }} delimiter content was altered")
 			}
-			for _, rule := range []string{"## 4. テストの回し方", "詳細出力を付けない", "`-race`"} {
+			for _, rule := range []string{"## 4. テストの回し方", "詳細出力を付けない", "`-race`", "実時間を待たない"} {
 				if !bytes.Contains(files["AGENTS.md"], []byte(rule)) {
 					t.Fatalf("AGENTS.md missing the test rule %q:\n%s", rule, files["AGENTS.md"])
 				}
