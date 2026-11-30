@@ -9,7 +9,7 @@
 ### In-Scope
 * 新しく作るプロジェクトに `docs/design/04_architecture_rules.md`（共通アーキテクチャ規約）を全プリセットで出す。本文は利用者の規約に、次の 2 つを足したもの
   * §4-5「`shared/` を物置にしない」（2 つ以上の機能が使う基盤だけを置く）
-  * §5「依存の向きを機械で検査する」（Go・Rust は標準ライブラリだけのアーキテクチャのテスト、TypeScript は dependency-cruiser とリンターの console 禁止）
+  * §5「依存の向きを機械で検査する」（Go は標準ライブラリだけのアーキテクチャのテスト、Rust は Core を別クレートに分けて `clippy.toml` の `disallowed-*` で禁止、TypeScript は dependency-cruiser とリンターの console 禁止）
 * `AGENTS.md` のテンプレートに規約の要約を足し、参照ドキュメントに 04 を加える（04 は書き換えない）
 * `docs/design/03_architecture.md` のテンプレートの §2 に、プリセットに合う規約の節（`go-cli` は A、`rust-cli` は B、`ts-electron`・`ts-web` は C、`minimal` は Phase 0 で決めた言語の節）を書く
 * `prompts/phase0.md`（Phase 1 に §5 の検査を入れる）と `prompts/review.md`（3 層・`shared/`・§5 の検査を確かめる）のテンプレート

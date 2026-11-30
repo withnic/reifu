@@ -129,9 +129,11 @@ project-root/
 * `internal/cli/`（または `transport/http/`）の import に `database/sql`・`os/exec` があれば失敗させる。
 * Go はパッケージ単位で import するため、同じ機能パッケージ内のファイルの区別はファイルごとの import で検査する。
 
-### B. Rust — `tests/architecture.rs`（標準ライブラリだけ。`cargo test` で回る）
-* Core のファイルを読み、`std::fs`・`std::process`・`std::net`・`std::io::stdout`・`println!`・`eprintln!`・`print!`・`clap`・`rusqlite`・`sqlx`・`reqwest`・`tokio::fs` などがあれば失敗させる。`#[cfg(test)]` 以降（ファイル末尾のテストモジュール）は対象外にする。
-* `src/cli/`（または `routes/`）と `src/main.rs` に DB・SQL のクライアントや `std::process::Command` があれば失敗させる。
+### B. Rust — Core を別クレートに分け、`clippy.toml` で禁止する（追加のインストール不要。`cargo clippy` で回る）
+* Core（`features/*/service.rs`・`model.rs` にあたるもの）を Cargo workspace の別クレート（例: `crates/<app>-core`）に分ける。Core のクレートの `Cargo.toml` には UI・CLI（`clap`）・DB（`rusqlite`・`sqlx`）・HTTP（`reqwest`）などのクレートを書かない（書かなければ import できない）。
+* Core のクレートの直下に `clippy.toml` を置き、`disallowed-methods`・`disallowed-types`・`disallowed-macros` で `std::fs::*`・`std::process::Command`・`std::net::*`・`std::io::stdout`・`println!`・`eprintln!`・`print!` などを禁止する。clippy は型を解決して検査するので、`use ... as` の別名でも取りこぼさない。
+* Presentation（`src/cli/`・`routes/`・`main.rs`）は本体のクレートに置き、DB・SQL のクライアントや外部コマンドの実行は Infra（別クレートまたは本体の `infra` モジュール）を通す。
+* 小規模で 1 クレートのままにする場合は、`tests/architecture.rs` で Core のファイルの文字列を検査してよい（別名やマクロ内は取りこぼすため、近似の検査であることを 03 に書く）。
 
 ### C. TypeScript — dependency-cruiser（Biome / ESLint のどちらでも使える。`npm run lint` で `depcruise src` も回す）
 * `.dependency-cruiser.cjs` の `forbidden` に、Core（`src/features/*/service.ts`・`schema.ts`）から `node:*`・`fs`・`child_process`・`http`・`electron`・UI フレームワーク・DB クライアントへの依存を禁止するルールを書く。

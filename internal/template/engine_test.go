@@ -97,7 +97,7 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 				t.Errorf("%s lacks the layered architecture rule", name)
 			}
 			rules := files["docs/design/04_architecture_rules.md"]
-			for _, part := range []string{"# 共通アーキテクチャ規約", "### A. Go", "### B. Rust", "### C. TypeScript", "## 4. AIエージェント実装時の行動規範", "`shared/` を物置にしない", "## 5. 依存の向きを機械で検査する", "dependency-cruiser"} {
+			for _, part := range []string{"# 共通アーキテクチャ規約", "### A. Go", "### B. Rust", "### C. TypeScript", "## 4. AIエージェント実装時の行動規範", "`shared/` を物置にしない", "## 5. 依存の向きを機械で検査する", "dependency-cruiser", "disallowed-methods"} {
 				if !bytes.Contains(rules, []byte(part)) {
 					t.Errorf("%s 04_architecture_rules.md lacks %q", name, part)
 				}
