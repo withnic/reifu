@@ -1,35 +1,32 @@
-# 026_layered_architecture — デスクトップアプリと CLI を 3 層レイヤードにする
+# 026_layered_architecture — 共通アーキテクチャ規約（言語標準レイアウト × 3 層）を入れる
 
 ## 1. 背景・目的
 
-作るプロジェクトの構成が、エージェントによってばらばらになる。ロジックがファイル・プロセス・UI と混ざると、テストで偽の実装に差し替えられず（025 の「実時間を待たない」も守りにくい）、直すときの影響も読みにくい。UI があるデスクトップアプリと CLI は、3 層レイヤードアーキテクチャ（UI 分離）に決める。
-
-```text
-Presentation（ui/）  →  Application/Domain（core/）  ←  Infrastructure（infra/）
-```
+作るプロジェクトの構成が、エージェントによってばらばらになる。ロジックがファイル・プロセス・UI と混ざると、テストで偽の実装に差し替えられず（025 の「実時間を待たない」も守りにくい）、直すときの影響も読みにくい。AI エージェントのコンテキスト効率と保守性のため、全プロジェクトを「言語標準のエントリーポイント」×「機能ごとの縦割り（`features/`）× 3 層（Presentation → Core ← Infra）」で作る。規約の本文は利用者が用意したもの（2026-12-01）を正本とする。
 
 ## 2. スコープ
 
 ### In-Scope
-* `AGENTS.md` のテンプレートの「3. 自律実行における行動規範」に 3 層の決まりを足す（全プリセット。UI があるデスクトップアプリと CLI に当てはめる）
-* `docs/design/03_architecture.md` のテンプレートの「2. コンポーネント分割と依存方向」に、`go-cli`・`rust-cli`・`ts-electron` では 3 層の図・各層の役割・ディレクトリを書く。`minimal`・`ts-web` は今までの書き込み欄のままにし、コメントで決まりを示す
-* `prompts/phase0.md`（03 の説明）と `prompts/review.md`（依存の向きを破っていないか）のテンプレート
+* 新しく作るプロジェクトに `docs/design/04_architecture_rules.md`（共通アーキテクチャ規約）を全プリセットで出す。本文は利用者の規約に、次の 2 つを足したもの
+  * §4-5「`shared/` を物置にしない」（2 つ以上の機能が使う基盤だけを置く）
+  * §5「依存の向きを機械で検査する」（Go・Rust は標準ライブラリだけのアーキテクチャのテスト、TypeScript は dependency-cruiser とリンターの console 禁止）
+* `AGENTS.md` のテンプレートに規約の要約を足し、参照ドキュメントに 04 を加える（04 は書き換えない）
+* `docs/design/03_architecture.md` のテンプレートの §2 に、プリセットに合う規約の節（`go-cli` は A、`rust-cli` は B、`ts-electron`・`ts-web` は C、`minimal` は Phase 0 で決めた言語の節）を書く
+* `prompts/phase0.md`（Phase 1 に §5 の検査を入れる）と `prompts/review.md`（3 層・`shared/`・§5 の検査を確かめる）のテンプレート
 
 ### Out-of-Scope
 * reifu 自身の構成（reifu は `internal/sysenv`・`internal/fsx` に環境依存を隔離する別の決まりで作られている）
-* 既存のプロジェクトの書き換え（reifu はこれらのファイルを上書きしない）
-* 依存の向きを機械で検査すること（リンターの設定など。必要になったら別に決める）
-* `ts-web`（Web アプリは今回の対象外）
+* 既存のプロジェクトの書き換え（reifu はこれらのファイルを上書きしない。必要なら利用者が 04 を足す）
+* 検査のコードを reifu が生成すること（Phase 1 でエージェントが作る）
 
 ## 3. 詳細仕様
 
-* **core/**: ユースケースとドメインのロジック。ファイル・プロセス・ネットワーク・時計・UI フレームワークに依存しない。外とのやり取りはインターフェースとして `core/` に定義し、テストは偽の実装で回す。
-* **infra/**: `core/` のインターフェースの実装。`core/` に依存してよいが、Presentation には依存しない。
-* **ui/（Presentation）**: CLI では引数の解釈・出力の整形・終了コード。Electron では Renderer と Preload のブリッジ。`infra/` を直接呼ばない。
-* **エントリーポイント**（`cmd/<name>/main.go`・`src/main.rs`・Electron の Main プロセス `src/main/`）で `infra/` の実装を `core/` に渡して組み立てる。Electron の IPC ハンドラーは Main プロセスに置く。
-* ディレクトリ: `go-cli` は `internal/ui`・`internal/core`・`internal/infra`、`rust-cli` は `src/ui`・`src/core`・`src/infra`、`ts-electron` は `src/ui`・`src/preload`・`src/core`・`src/infra`・`src/main`。
+* 規約の本文（§1〜§4）は利用者の規約のまま変えない。足すのは §4-5 と §5 だけ。
+* `AGENTS.md` の要約: 依存の向き、Core が扱ってはいけないもの、Presentation は薄く、Infra に業務判断を書かない、4 層以上に分けない、`shared/` の決まり、§5 の検査を緩めない、詳細は 04。
 
 ## 4. 受け入れ基準
 
-- [x] 新しく作る `AGENTS.md` に 3 層の決まりが入り、`review.md` が依存の向きを確かめる（テスト）
-- [x] `go-cli`・`rust-cli`・`ts-electron` の `03_architecture.md` に 3 層の図が入り、ほかのプリセットには入らない（テスト）
+- [x] 新しく作るプロジェクトに `docs/design/04_architecture_rules.md` が出る（全プリセット、テスト）
+- [x] `AGENTS.md` に要約と 04 への参照が入り、`review.md` が 3 層・`shared/`・§5 の検査を確かめる（テスト）
+- [x] `03_architecture.md` にプリセットに合う規約の節が書かれる（テスト）
+- [x] `phase0.md` が Phase 1 に §5 の検査を入れるよう求める（テスト）

@@ -35,7 +35,7 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 			for _, required := range []string{
 				"AGENTS.md", ".gitattributes", ".gitignore", ".reifu.jsonc",
 				"docs/design/01_project_overview.md", "docs/design/02_data_modeling.md",
-				"docs/design/03_architecture.md", "docs/specs/README.md",
+				"docs/design/03_architecture.md", "docs/design/04_architecture_rules.md", "docs/specs/README.md",
 				"prompts/README.md", "prompts/phase0.md", "prompts/add_feature.md", "prompts/review.md",
 			} {
 				if len(files[required]) == 0 {
@@ -80,6 +80,9 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 				if !strings.Contains(text, "偽の時計") {
 					t.Errorf("%s lacks the no-real-time test rule:\n%s", prompt, text)
 				}
+				if prompt == "prompts/phase0.md" && !strings.Contains(text, "§5 の依存の向きの検査を含める") {
+					t.Errorf("phase0 does not ask Phase 1 to add the dependency check:\n%s", text)
+				}
 				hasGate := strings.Contains(text, "ゲート（`npm run test:e2e`）を")
 				if hasGate != (name == "ts-electron") {
 					t.Errorf("%s gate text = %v", prompt, hasGate)
@@ -88,13 +91,20 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 			if gate := cfg.Gate(); gate.Empty() != (name != "ts-electron") || !slices.Contains(cfg.Permissions.DenyCommands, "reifu gate approve*") {
 				t.Errorf("gate = %+v, deny = %q", gate, cfg.Permissions.DenyCommands)
 			}
-			if !bytes.Contains(files["AGENTS.md"], []byte("3 層レイヤードアーキテクチャ（UI 分離）")) ||
-				!bytes.Contains(files["prompts/review.md"], []byte("依存の向き")) {
+			if !bytes.Contains(files["AGENTS.md"], []byte("3 層アーキテクチャ（厳守）")) ||
+				!bytes.Contains(files["AGENTS.md"], []byte("docs/design/04_architecture_rules.md")) ||
+				!bytes.Contains(files["prompts/review.md"], []byte("04_architecture_rules.md` の 3 層を破っていないか")) {
 				t.Errorf("%s lacks the layered architecture rule", name)
 			}
-			layered := bytes.Contains(files["docs/design/03_architecture.md"], []byte("Presentation（ui/）  →  Application/Domain（core/）  ←  Infrastructure（infra/）"))
-			if layered != (name == "go-cli" || name == "rust-cli" || name == "ts-electron") {
-				t.Errorf("%s 03_architecture layered = %v:\n%s", name, layered, files["docs/design/03_architecture.md"])
+			rules := files["docs/design/04_architecture_rules.md"]
+			for _, part := range []string{"# 共通アーキテクチャ規約", "### A. Go", "### B. Rust", "### C. TypeScript", "## 4. AIエージェント実装時の行動規範", "`shared/` を物置にしない", "## 5. 依存の向きを機械で検査する", "dependency-cruiser"} {
+				if !bytes.Contains(rules, []byte(part)) {
+					t.Errorf("%s 04_architecture_rules.md lacks %q", name, part)
+				}
+			}
+			section := map[string]string{"go-cli": "「A. Go」", "rust-cli": "「B. Rust」", "ts-electron": "「C. TypeScript」", "ts-web": "「C. TypeScript」", "minimal": "Phase 0 で決めた言語の節"}[name]
+			if arch := files["docs/design/03_architecture.md"]; section == "" || !bytes.Contains(arch, []byte(section)) {
+				t.Errorf("%s 03_architecture lacks %q:\n%s", name, section, arch)
 			}
 			if !bytes.Contains(files["prompts/review.md"], []byte("偽の時計")) {
 				t.Errorf("review.md lacks the no-real-time test rule:\n%s", files["prompts/review.md"])

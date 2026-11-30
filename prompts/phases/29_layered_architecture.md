@@ -1,4 +1,4 @@
-# Phase 29: デスクトップアプリと CLI を 3 層レイヤードにする（`docs/specs/026_layered_architecture.md`）
+# Phase 29: 共通アーキテクチャ規約（言語標準レイアウト × 3 層）を入れる（`docs/specs/026_layered_architecture.md`）
 
 ## 1. 参照ドキュメント（実装前に必読）
 
@@ -9,7 +9,7 @@
 
 ## 2. 今回の実装タスク
 
-1. テンプレートに 3 層の決まりと図を足す（仕様 §2・§3）。
+1. `04_architecture_rules.md` のテンプレートを足し、`AGENTS.md`・`03_architecture.md`・`phase0.md`・`review.md` のテンプレートから参照する（仕様 §2・§3）。
 2. テストを足す。
 3. `docs/specs/026_layered_architecture.md` の済んだ項目を `- [x]` にする。
 
