@@ -133,6 +133,11 @@
       "status": "completed",
       "at": "2026-11-30T11:23:09Z",
       "source": "manual"
+    },
+    "25_review_verdict": {
+      "status": "completed",
+      "at": "2026-11-30T13:24:26Z",
+      "source": "manual"
     }
   }
 }
