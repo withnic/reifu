@@ -12,7 +12,39 @@
 
 ## 2. コンポーネント分割と依存方向
 
-<!-- 上位レイヤーから下位レイヤーへの単方向依存を明記する -->
+[[ if or (eq .Preset "go-cli") (eq .Preset "rust-cli") (eq .Preset "ts-electron") -]]
+3 層レイヤードアーキテクチャ（UI 分離）とする。依存の向きは次のとおりで、逆向きの依存を作らない。
+
+```text
+Presentation（ui/）  →  Application/Domain（core/）  ←  Infrastructure（infra/）
+```
+
+* **core/**: ユースケースとドメインのロジック。ファイル・プロセス・ネットワーク・時計・UI フレームワークに依存しない。外とのやり取り（保存・外部コマンド・時刻など）はインターフェースとしてここに定義する。テストは偽の実装で回す。
+* **infra/**: `core/` のインターフェースの実装（ファイル・OS・ネットワーク・外部プロセス）。`core/` に依存してよいが、Presentation には依存しない。
+* **ui/（Presentation）**: [[ if eq .Preset "ts-electron" ]]画面（Renderer）と Preload のブリッジ。`core/` の結果を表示し、操作を `core/` のユースケースに渡す。Node の API や `infra/` を直接呼ばない[[ else ]]引数の解釈・出力の整形・終了コード。`core/` のユースケースを呼ぶだけで、`infra/` を直接呼ばない[[ end ]]。
+* **エントリーポイント**: [[ if eq .Preset "go-cli" ]]`cmd/<name>/main.go` [[ else if eq .Preset "rust-cli" ]]`src/main.rs` [[ else ]]Main プロセス（`src/main/`）[[ end ]]で `infra/` の実装を `core/` に渡して組み立てる[[ if eq .Preset "ts-electron" ]]。IPC のハンドラーもここに置き、`core/` のユースケースを呼ぶ[[ end ]]。
+
+```text
+[[ if eq .Preset "go-cli" -]]
+cmd/<name>/main.go   # 組み立て
+internal/ui/         # Presentation（引数・出力）
+internal/core/       # Application/Domain
+internal/infra/      # Infrastructure
+[[- else if eq .Preset "rust-cli" -]]
+src/main.rs          # 組み立て
+src/ui/              # Presentation（引数・出力）
+src/core/            # Application/Domain
+src/infra/           # Infrastructure
+[[- else -]]
+src/main/            # Main プロセス（組み立て・IPC）
+src/preload/         # Preload（Presentation へのブリッジ）
+src/ui/              # Presentation（Renderer）
+src/core/            # Application/Domain
+src/infra/           # Infrastructure
+[[- end ]]
+```
+[[- else -]]
+<!-- 上位レイヤーから下位レイヤーへの単方向依存を明記する。UI があるデスクトップアプリと CLI は 3 層レイヤード（UI 分離）: Presentation（ui/）→ Application/Domain（core/）← Infrastructure（infra/） -->
 
 ```text
 entry/
@@ -20,6 +52,7 @@ entry/
         ├── domain/
         └── infra/
 ```
+[[- end ]]
 
 ## 3. ディレクトリ構成
 

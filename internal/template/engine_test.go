@@ -88,6 +88,14 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 			if gate := cfg.Gate(); gate.Empty() != (name != "ts-electron") || !slices.Contains(cfg.Permissions.DenyCommands, "reifu gate approve*") {
 				t.Errorf("gate = %+v, deny = %q", gate, cfg.Permissions.DenyCommands)
 			}
+			if !bytes.Contains(files["AGENTS.md"], []byte("3 層レイヤードアーキテクチャ（UI 分離）")) ||
+				!bytes.Contains(files["prompts/review.md"], []byte("依存の向き")) {
+				t.Errorf("%s lacks the layered architecture rule", name)
+			}
+			layered := bytes.Contains(files["docs/design/03_architecture.md"], []byte("Presentation（ui/）  →  Application/Domain（core/）  ←  Infrastructure（infra/）"))
+			if layered != (name == "go-cli" || name == "rust-cli" || name == "ts-electron") {
+				t.Errorf("%s 03_architecture layered = %v:\n%s", name, layered, files["docs/design/03_architecture.md"])
+			}
 			if !bytes.Contains(files["prompts/review.md"], []byte("偽の時計")) {
 				t.Errorf("review.md lacks the no-real-time test rule:\n%s", files["prompts/review.md"])
 			}
