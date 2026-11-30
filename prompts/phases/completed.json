@@ -108,6 +108,11 @@
       "status": "completed",
       "at": "2026-11-29T15:22:10Z",
       "source": "manual"
+    },
+    "20_verify_gate": {
+      "status": "completed",
+      "at": "2026-11-30T00:05:32Z",
+      "source": "manual"
     }
   }
 }
