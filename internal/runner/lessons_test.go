@@ -2,14 +2,17 @@ package runner
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
+	"github.com/withnic/reifu/internal/limits"
 	"github.com/withnic/reifu/internal/model"
 )
 
@@ -75,6 +78,7 @@ func TestCollectAndInspectReviewHistory(t *testing.T) {
 		put(t, root, kind.dir+"/2026/"+second, "second")
 		put(t, root, kind.dir+"/2026/"+first, large)
 		put(t, root, kind.dir+"/2025/"+first, "old")
+		put(t, root, kind.dir+"/2026/review_01_review_prompt.md", "spilled prompt")
 		reports, err := CollectReviewHistory(root, kind.name, 2)
 		if err != nil || len(reports) != 2 || reports[0].Path != kind.dir+"/2026/"+first ||
 			reports[1].Content != "second" || len(reports[0].Content) > maxReviewBytes ||
@@ -136,6 +140,10 @@ func TestHelperLessonsAgent(t *testing.T) {
 		case "bad-marker":
 			fmt.Println("REIFU_LESSONS: done")
 			os.Exit(0)
+		case "stray":
+			put(t, ".", "stray.md", "unrelated edit")
+		case "agent-fail":
+			os.Exit(3)
 		}
 		put(t, ".", rel, body)
 		fmt.Println("REIFU_LESSONS: done")
@@ -249,7 +257,7 @@ func TestLessonsWorkflowPrompts(t *testing.T) {
 }
 
 func TestExtractLessons(t *testing.T) {
-	for _, mode := range []string{"commit", "empty", "secret", "dry", "no-commit", "no-git", "dirty", "allow-dirty", "unchanged", "oversize", "bad-marker"} {
+	for _, mode := range []string{"commit", "empty", "secret", "dry", "no-commit", "no-git", "dirty", "allow-dirty", "unchanged", "oversize", "bad-marker", "stray", "agent-fail", "blocked"} {
 		t.Run(mode, func(t *testing.T) {
 			withGit := mode != "no-git" && mode != "empty" && mode != "dry"
 			base, progress := fixture(t, withGit)
@@ -265,6 +273,9 @@ func TestExtractLessons(t *testing.T) {
 			if mode == "dirty" || mode == "allow-dirty" {
 				put(t, base.Root, "dirty.md", "existing change\n")
 			}
+			if mode == "blocked" {
+				put(t, base.Root, blockedReport, "blocked")
+			}
 			start := ""
 			if withGit {
 				start = gitOK(t, base.Root, "rev-parse", "HEAD")
@@ -278,8 +289,12 @@ func TestExtractLessons(t *testing.T) {
 				wantUpdates, wantCode = 0, 0
 			case "dry":
 				wantUpdates, wantSpec = 0, 1
-			case "secret":
+			case "secret", "stray":
 				wantExit = model.ExitDrift
+			case "agent-fail":
+				wantExit, wantUpdates = model.ExitDrift, 0
+			case "blocked":
+				wantExit, wantUpdates, wantCode = model.ExitDrift, 0, 0
 			case "dirty", "oversize", "bad-marker":
 				wantExit, wantUpdates = model.ExitGeneral, 0
 			case "unchanged":
@@ -310,5 +325,77 @@ func TestExtractLessons(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestExtractLessonsRejectsInvalidOptions(t *testing.T) {
+	base, progress := fixture(t, false)
+	put(t, base.Root, ".reifu/runs/2026/01_review.md", "Historical finding")
+	valid := LessonsExtractOptions{Root: base.Root, Config: base.Config, Progress: progress, DryRun: true}
+	if _, err := ExtractLessons(context.Background(), valid); err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	for name, change := range map[string]func(*LessonsExtractOptions){
+		"kind":     func(o *LessonsExtractOptions) { o.Kind = "other" },
+		"negative": func(o *LessonsExtractOptions) { o.Limit = -1 },
+		"limit":    func(o *LessonsExtractOptions) { o.Limit = 101 },
+		"timeout":  func(o *LessonsExtractOptions) { o.Timeout = -1 },
+		"agent":    func(o *LessonsExtractOptions) { o.Agent = "missing-agent" },
+		"home":     func(o *LessonsExtractOptions) { o.Root = home },
+	} {
+		t.Run(name, func(t *testing.T) {
+			opts := valid
+			change(&opts)
+			if _, err := ExtractLessons(context.Background(), opts); model.ExitCodeOf(err) != model.ExitGeneral {
+				t.Fatalf("want exit 1, got %v", err)
+			}
+		})
+	}
+}
+
+func TestExtractLessonsRefusesActiveLimit(t *testing.T) {
+	base, progress := fixture(t, true)
+	put(t, base.Root, ".reifu/runs/2026/01_review.md", "Historical finding")
+	dir := t.TempDir()
+	if err := (limits.Store{Dir: dir}).Record("codex", model.AgentLimit{DetectedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := ExtractLessons(context.Background(), LessonsExtractOptions{Root: base.Root, Config: base.Config,
+		Agent: "codex", LimitsDir: dir, Progress: progress,
+		CodexTrust: func(string) string { return "" }, AgentTrust: func(string, string) string { return "" }})
+	var active *ActiveLimitError
+	if !errors.As(err, &active) {
+		t.Fatalf("active limit was not refused: %v", err)
+	}
+}
+
+func TestExtractLessonsNoCommitInSubdirectory(t *testing.T) {
+	base, progress := fixture(t, true)
+	useLessonsAgent(t, base.Config, "no-commit")
+	root := filepath.Join(base.Root, "sub")
+	put(t, root, ".reifu/runs/2026/01_review.md", "Historical finding")
+	opts := LessonsExtractOptions{Root: root, Config: base.Config, Progress: progress}
+	if _, err := ExtractLessons(context.Background(), opts); err == nil {
+		t.Fatal("automatic commit accepted a worktree subdirectory")
+	}
+	opts.NoCommit = true
+	result, err := ExtractLessons(context.Background(), opts)
+	if err != nil || len(result.UpdatedFiles) != 1 || result.Commit != "" {
+		t.Fatalf("result %+v, err %v", result, err)
+	}
+}
+
+// A validation error raised inside a step other than loading lessons must
+// remain a safe stop.
+func TestInvalidScanConfigRemainsSafeStop(t *testing.T) {
+	opts, progress := fixture(t, true)
+	put(t, opts.Root, ".reifu.jsonc", `{"scan":{"allow":[{"rule":"unknown"}]}}`)
+	gitOK(t, opts.Root, "add", ".")
+	gitOK(t, opts.Root, "commit", "-m", "invalid scan config")
+	if _, err := Run(context.Background(), opts); model.ExitCodeOf(err) != model.ExitDrift {
+		t.Fatalf("want exit 2, got %v\n%s", err, progress)
 	}
 }

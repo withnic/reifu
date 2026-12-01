@@ -32,6 +32,17 @@ var codeLessons = lessonKind{"code", CodeLessonsPath, ".reifu/runs", "*_review.m
 var specLessons = lessonKind{"spec", SpecLessonsPath, featureDir, "review_*.md",
 	"過去の仕様・設計レビューからの学び", "仕様・設計・フェーズ分割"}
 
+// errLessons marks a step stopped by an invalid lessons file. Other validation
+// errors inside a step remain safe stops.
+var errLessons = errors.New("load review lessons")
+
+func stepExitCode(err error) model.ExitCode {
+	if errors.Is(err, errLessons) && model.ExitCodeOf(err) == model.ExitGeneral {
+		return model.ExitGeneral
+	}
+	return model.ExitDrift
+}
+
 type lessonFile struct {
 	raw     []byte
 	content string
@@ -77,7 +88,7 @@ func LoadLessons(root, rel string) (string, error) {
 func withLessons(root string, kind lessonKind, prompt []byte, accumulate bool) ([]byte, error) {
 	content, err := LoadLessons(root, kind.file)
 	if err != nil {
-		return nil, &model.ExitError{Code: model.ExitGeneral, Err: err}
+		return nil, fmt.Errorf("%w: %w", errLessons, err)
 	}
 	if content != "" {
 		prompt = fmt.Appendf(prompt, "\n\n## %s（%s）\n\n%s\n", kind.heading, kind.file, content)
@@ -134,7 +145,9 @@ func visitReviewHistory(root string, kind lessonKind, visit func(string) (bool, 
 		}
 		for _, entry := range entries {
 			matched, _ := path.Match(kind.pattern, entry.Name())
-			if matched && entry.Type().IsRegular() {
+			// Long prompts are spilled beside feature reports as
+			// review_01_review_prompt.md; they are not reviews.
+			if matched && !strings.HasSuffix(entry.Name(), "_prompt.md") && entry.Type().IsRegular() {
 				stop, err := visit(path.Join(relDir, entry.Name()))
 				if stop || err != nil {
 					return err

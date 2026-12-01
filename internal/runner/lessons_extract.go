@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -96,10 +97,18 @@ func ExtractLessons(ctx context.Context, opts LessonsExtractOptions) (model.Less
 				jobs = append(jobs, lessonsJob{kind, history})
 			}
 		}
-		if opts.DryRun || len(jobs) == 0 {
+		if len(jobs) == 0 {
 			return nil
 		}
-		return runLessonsJobs(ctx, opts, &result, jobs)
+		agent, err := ResolveAgent(opts.Config, result.Agent)
+		if err != nil {
+			return err
+		}
+		result.Agent = agent.Name
+		if opts.DryRun {
+			return nil
+		}
+		return runLessonsJobs(ctx, opts, &result, agent, jobs)
 	}
 	if opts.DryRun {
 		err = run()
@@ -115,19 +124,16 @@ func ExtractLessons(ctx context.Context, opts LessonsExtractOptions) (model.Less
 	return result, err
 }
 
-func runLessonsJobs(ctx context.Context, opts LessonsExtractOptions, result *model.LessonsExtractReport, jobs []lessonsJob) (runErr error) {
+func runLessonsJobs(ctx context.Context, opts LessonsExtractOptions, result *model.LessonsExtractReport, agent AgentCommand, jobs []lessonsJob) (runErr error) {
 	root := result.Root
-	agent, err := ResolveAgent(opts.Config, result.Agent)
-	if err != nil {
-		return err
-	}
-	result.Agent = agent.Name
 	var warnings bytes.Buffer
 	e := execution{Options: Options{Root: root, Config: opts.Config, Timeout: opts.Timeout,
 		HeartbeatInterval: 30 * time.Second, Progress: opts.Progress, Diagnostics: io.MultiWriter(opts.Diagnostics, &warnings),
 		CodexTrust: opts.CodexTrust, AgentTrust: opts.AgentTrust, LimitsDir: opts.LimitsDir},
 		implementer: agent}
 	e.run.NoReview = true
+	// One placeholder phase per job makes the shared progress lines read [1/2].
+	e.run.Phases = make([]model.PhaseRunRecord, len(jobs))
 	e.checkCodexTrust()
 	e.checkAgentTrust()
 	if text := strings.TrimSpace(warnings.String()); text != "" {
@@ -147,9 +153,17 @@ func runLessonsJobs(ctx context.Context, opts LessonsExtractOptions, result *mod
 		return err
 	}
 	var head string
+	var initial []string
+	var err error
 	if inWorktree {
-		if err := requireWorktreeRoot(ctx, root); err != nil {
-			return err
+		if !opts.NoCommit {
+			if err := requireWorktreeRoot(ctx, root); err != nil {
+				return err
+			}
+			initial, err = changedEntries(ctx, root)
+			if err != nil {
+				return err
+			}
 		}
 		if !opts.AllowDirty {
 			status, err := StatusPorcelain(ctx, root)
@@ -196,8 +210,8 @@ func runLessonsJobs(ctx context.Context, opts LessonsExtractOptions, result *mod
 			return err
 		}
 	}
-	for _, job := range jobs {
-		updated, err := e.extractLessonJob(ctx, job, executable)
+	for i, job := range jobs {
+		updated, err := e.extractLessonJob(ctx, i, job, executable)
 		if err != nil {
 			return err
 		}
@@ -217,6 +231,20 @@ func runLessonsJobs(ctx context.Context, opts LessonsExtractOptions, result *mod
 	if opts.NoCommit || len(result.UpdatedFiles) == 0 {
 		return nil
 	}
+	// Review history is untrusted: never auto-commit other files the agent touched.
+	entries, err := changedEntries(ctx, root)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if len(entry) < 4 || slices.Contains(initial, entry) {
+			continue
+		}
+		if file := entry[3:]; !slices.Contains(result.UpdatedFiles, file) {
+			return &model.ExitError{Code: model.ExitDrift,
+				Err: fmt.Errorf("lessons commit blocked: %q changed outside the lessons files", file)}
+		}
+	}
 	// Scan defaults to the worktree when no history range is requested.
 	findings, err := scan.Scan(ctx, root, scan.Options{GuardConfig: true, Identity: opts.ScanIdentity})
 	if err != nil {
@@ -234,7 +262,7 @@ func runLessonsJobs(ctx context.Context, opts LessonsExtractOptions, result *mod
 	return err
 }
 
-func (e *execution) extractLessonJob(ctx context.Context, job lessonsJob, executable string) (bool, error) {
+func (e *execution) extractLessonJob(ctx context.Context, i int, job lessonsJob, executable string) (bool, error) {
 	before, err := readLessons(e.Root, job.kind.file)
 	if err != nil {
 		return false, err
@@ -250,10 +278,11 @@ func (e *execution) extractLessonJob(ctx context.Context, job lessonsJob, execut
 	const instruction = "\n最後の行に、更新した場合は REIFU_LESSONS: done、変更がない場合は REIFU_LESSONS: unchanged と書いてください。\n"
 	phase := model.PhaseRunRecord{Name: job.kind.name}
 	answer := &agentAnswer{}
-	_, err = e.agentWithInstruction(ctx, 0, &phase, "extract", e.implementer, executable, job.kind.file,
+	_, err = e.agentWithInstruction(ctx, i, &phase, "extract", e.implementer, executable, job.kind.file,
 		[]byte(prompt.String()), io.Discard, instruction, 0, answer)
 	if err := errors.Join(err, checkBlocked(e.Root)); err != nil {
-		return false, err
+		// As in reifu run, a failed, timed out or interrupted agent is a safe stop.
+		return false, &model.ExitError{Code: model.ExitDrift, Err: err}
 	}
 	output := strings.TrimSpace(firstSet(strings.TrimSpace(answer.response), answer.text.String()))
 	last := output[strings.LastIndexByte(output, '\n')+1:]

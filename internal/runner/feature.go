@@ -540,13 +540,7 @@ func (f *featureExecution) runFeature(ctx context.Context) error {
 		}
 		s.Timeout = failure.Timeout
 		s.LimitAgent, s.LimitUntil, s.LimitMessage = failure.LimitAgent, failure.LimitUntil, failure.LimitMessage
-		var exit *model.ExitError
-		saveErr := f.saveFeature()
-		if errors.As(runErr, &exit) && exit.Code == model.ExitGeneral {
-			runErr = errors.Join(runErr, saveErr)
-		} else {
-			runErr = featureExit(errors.Join(runErr, saveErr))
-		}
+		runErr = &model.ExitError{Code: stepExitCode(runErr), Err: errors.Join(runErr, f.saveFeature())}
 	case s.Status == model.FeatureWaitingInput:
 		kind = model.EventFeatureWaitingInput
 	}

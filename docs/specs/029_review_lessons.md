@@ -54,7 +54,7 @@
 ### 3.2 `reifu run` / `reifu feature` への自動注入
 
 * **`reifu run`**:
-  * `docs/lessons/code_review.md` が存在して中身があるとき、ラン開始時に一度読み込み、**実装担当（`implement` / `review_fix` / `*_gate_fix`）** と **レビューワー（`review`）** のプロンプト末尾（制御マーカー指示の前、または `docs/agents/<agent>.md` の前）へ以下の見出しで自動添付する：
+  * `docs/lessons/code_review.md` が存在して中身があるとき、各ステップの実行前に読み込み、**実装担当（`implement` / `review_fix` / `*_gate_fix`）** と **レビューワー（`review`）** のプロンプト末尾（制御マーカー指示の前、または `docs/agents/<agent>.md` の前）へ以下の見出しで自動添付する：
     * `## 過去のコードレビューからの学び（docs/lessons/code_review.md）`
   * 組み込みエージェント・カスタムエージェントの双方に添付する（プロジェクトの設計指針として全エージェントへ共有する）。
 * **`reifu feature`**:
@@ -129,7 +129,7 @@ reifu lessons extract [dir] [options]
    * `BLOCKED_REPORT.md` 確認、利用上限チェック、プロジェクト信頼チェック（警告）、Git リポジトリ＆ワークツリールート・dirty チェック（`--allow-dirty` で許可、`--no-commit` 時は Git 必須としない）。
 2. **レビュー履歴の収集**:
    * `code`: `.reifu/runs/<run-id>/*_review.md` を新しいラン順（`run_id` 降順、同一ラン内はファイル名昇順）で走査し、最大 `--limit` 件を安全読み取り（`fsx.ValidateWithinRoot` + `fsx.OpenRegular`）。
-   * `spec`: `.reifu/features/<session-id>/review_*.md` を新しいセッション順（`session_id` 降順、同一セッション内はファイル名昇順）で走査し、最大 `--limit` 件を安全読み取り。
+   * `spec`: `.reifu/features/<session-id>/review_*.md` を新しいセッション順（`session_id` 降順、同一セッション内はファイル名昇順）で走査し、最大 `--limit` 件を安全読み取り。長いプロンプトの退避ファイル（`*_prompt.md`）は除く。
    * 対象レビュー履歴が 0 件の場合: エージェントを起動せず「抽出対象のレビュー履歴がありません」と出力して **Exit 0** で終了する。
    * プロンプト膨張防止のため、各レビューファイルは最大 **8 KiB**（末尾優先・UTF-8 境界切り詰め）、種別ごとの履歴合計は最大 **128 KiB** に収める。
 3. **エージェントによる抽出・整理**:
@@ -141,7 +141,8 @@ reifu lessons extract [dir] [options]
    * `agy` / `claude` の stream-json 解析、ステップタイムアウト、利用上限検知/クリア、シグナルによるプロセスツリー終了（`KillTreeOnCancel`）を既存ランナーと共通適用する。
    * エージェント終了後、対象の `docs/lessons/<kind>_review.md` のサイズ上限（64 KiB）と UTF-8 を検証する。
 4. **機密スキャン＆自動コミット**:
-   * `!noCommit` かつ変更がある場合、`scan.ScanWorktree` を実行する（`error` 検出時はコミットせず Exit 2 で停止）。
+   * `!noCommit` かつ知見ファイルに変更がある場合、開始時になかった変更が更新した知見ファイル以外にあれば、コミットせず Exit 2 で停止する（`--allow-dirty` では、開始時と Git の状態が同じパスは対象外）。
+   * そのうえで `scan.ScanWorktree` を実行する（`error` 検出時はコミットせず Exit 2 で停止）。
    * 問題なければ `CommitAll` でコミットする（メッセージ: `docs(lessons): update review lessons`）。
 5. **`--json` 出力（`LessonsExtractReport`）**:
    * `root`, `kind`, `agent`, `dry_run`, `code_reports`（対象件数）, `spec_reports`（対象件数）, `updated_files`（必須配列 `[]string`）, `commit`（短縮 SHA、任意）, `warnings`（任意）。

@@ -55,6 +55,12 @@ func TestPathBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertFile(t, dir, "new.txt", "inside")
+	for name, valid := range map[string]bool{"local": false, "local/new.txt": false, "external/outside.md": false,
+		"../escape": false, "nested/new.txt": true, "missing/new.txt": true} {
+		if _, err := PathWithoutLinks(root, name); (err == nil) != valid {
+			t.Errorf("PathWithoutLinks(%q): %v", name, err)
+		}
+	}
 	if err := EnsureDirWithinRoot(root, ".claude/hooks"); err != nil {
 		t.Fatal(err)
 	}

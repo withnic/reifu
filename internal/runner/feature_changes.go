@@ -6,15 +6,21 @@ import (
 	"strings"
 )
 
-func (f *featureExecution) refreshChanges(ctx context.Context) error {
+// changedEntries lists raw "XY path" status entries outside runtime files.
+func changedEntries(ctx context.Context, root string) ([]string, error) {
 	args := []string{"status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"}
-	output, err := gitOutput(ctx, f.Root, nil, append(args, sourcePaths()...)...)
+	output, err := gitOutput(ctx, root, nil, append(args, sourcePaths()...)...)
+	return strings.Split(output, "\x00"), err
+}
+
+func (f *featureExecution) refreshChanges(ctx context.Context) error {
+	entries, err := changedEntries(ctx, f.Root)
 	if err != nil {
 		return err
 	}
 	s := &f.session
 	s.ChangedFiles, s.SpecFiles, s.PhaseFiles, f.newFiles = nil, nil, nil, nil
-	for _, entry := range strings.Split(output, "\x00") {
+	for _, entry := range entries {
 		if len(entry) < 4 {
 			continue
 		}

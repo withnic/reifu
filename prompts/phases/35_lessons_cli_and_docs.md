@@ -28,6 +28,14 @@
 3. **チェックリスト更新**:
    * `docs/specs/029_review_lessons.md` の §4.2 の完了項目を `- [x]` にし、§4 全体が埋まっていることを確認する。
 
+### Phase 34 からの引き継ぎ
+
+* `LessonsExtractOptions.Limit` の `0` は「未指定（既定 20）」として扱う。CLI の `--limit 0` は、`ExtractLessons` を呼ぶ前に Exit 1 で拒否する。`--timeout 0`（無制限）を渡すときは `TimeoutSet: true` も指定する。
+* エージェントの異常終了・制限時間・実行中に当たった利用上限・中断は Exit 2 になる。起動前の利用上限による拒否（`ActiveLimitError`）は Exit 1 になる。
+* 自動コミットでは、開始後に知見ファイル以外が変わっているとコミットせず Exit 2 で止まる。E2E のフェイクエージェントは、ほかのファイルを作業ツリーに書かないこと。
+* `--dry-run` は、対象の履歴があるときだけエージェント名を検証する。ロック・`BLOCKED_REPORT.md`・利用上限・Git の確認はしない。
+* Git の確認と起動前の利用上限の確認は、履歴があるときだけ行う（0 件なら Exit 0）。E2E テストでは履歴を用意して確かめる。
+
 ## 3. テスト要件
 
 * `cmd/reifu/lessons_test.go`（E2E テスト、`t.TempDir()` 完結）を追加する:
