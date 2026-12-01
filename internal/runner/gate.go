@@ -7,12 +7,14 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/withnic/reifu/internal/model"
 	"github.com/withnic/reifu/internal/sysenv"
+	"github.com/withnic/reifu/internal/template"
 )
 
 // gateOutputBytes is how much of a failed gate's output goes into the fix
@@ -125,12 +127,30 @@ type gateFailure struct {
 }
 
 // passGate runs the gate after step and asks the step's agent to fix each
-// failure, up to the configured number of attempts.
+// failure, up to the configured number of attempts, escalating through
+// Level 1..3 stage prompts and carrying FAIL_REASON history across attempts.
 func (e *execution) passGate(ctx context.Context, i int, p *model.PhaseRunRecord, step string, a AgentCommand, executable string) error {
 	if e.gate.Empty() {
 		return nil
 	}
 	fixed := false
+	level := 1
+	levelAttempts := 0
+	var ngHistory []string
+	var prevOutput string
+	var hasPrevOutput bool
+	recordedAttempt := 0
+	stopEarly := false
+	justEscalated := false
+
+	recordHistory := func(lvl, att int, summary string) {
+		if recordedAttempt == att {
+			return
+		}
+		recordedAttempt = att
+		ngHistory = append(ngHistory, fmt.Sprintf("- Level %d (試行 %d): %s", lvl, att, summary))
+	}
+
 	for attempt := 0; ; attempt++ {
 		failure, err := e.runGate(ctx, i, p, step+"_gate", attempt)
 		if err != nil {
@@ -139,16 +159,47 @@ func (e *execution) passGate(ctx context.Context, i int, p *model.PhaseRunRecord
 		if failure == nil {
 			break
 		}
-		if attempt >= e.gate.Retries {
+		if stopEarly || attempt >= e.gate.Retries {
 			p.GateCommand = failure.command
 			return &GateFailedError{Command: failure.command, Attempts: attempt, Detail: failure.detail}
 		}
+		normOut := strings.TrimSpace(string(failure.output))
+		if !justEscalated && hasPrevOutput && normOut == prevOutput {
+			recordHistory(level, attempt, fmt.Sprintf("同一エラー継続 (%s: %s)", failure.command, failure.detail))
+			if level < 3 {
+				level++
+				levelAttempts = 0
+			}
+		} else if attempt > 0 {
+			recordHistory(level, attempt, fmt.Sprintf("%s (%s)", failure.command, failure.detail))
+		}
+		justEscalated = false
+		prevOutput = normOut
+		hasPrevOutput = true
+
 		p.GateAttempts++
 		if err := e.save(); err != nil {
 			return err
 		}
-		if err := e.fixGate(ctx, i, p, step, a, executable, failure, attempt+1); err != nil {
+		failReason, err := e.fixGate(ctx, i, p, step, a, executable, failure, attempt+1, level, ngHistory)
+		if err != nil {
 			return err
+		}
+		levelAttempts++
+		if failReason != "" {
+			recordHistory(level, attempt+1, failReason)
+			if level < 3 {
+				level++
+				levelAttempts = 0
+				justEscalated = true
+			} else {
+				stopEarly = true
+			}
+		} else if levelAttempts >= 3 && level < 3 {
+			recordHistory(level, attempt+1, fmt.Sprintf("%s (%s)", failure.command, failure.detail))
+			level++
+			levelAttempts = 0
+			justEscalated = true
 		}
 		fixed = true
 	}
@@ -306,19 +357,121 @@ func GatePrompt(command, detail string, output []byte, attempt, retries int) str
 	return b.String()
 }
 
-func (e *execution) fixGate(ctx context.Context, i int, p *model.PhaseRunRecord, step string, a AgentCommand, executable string, failure *gateFailure, attempt int) error {
-	prompt, err := readText(e.Root, p.File)
-	if err != nil {
-		return err
+func stagePromptPath(level int) string {
+	switch level {
+	case 1:
+		return "docs/prompts/stage1_local.md"
+	case 2:
+		return "docs/prompts/stage2_expand.md"
+	default:
+		return "docs/prompts/stage3_pivot.md"
 	}
-	prompt = append(prompt, GatePrompt(failure.command, failure.detail, failure.output, attempt, e.gate.Retries)...)
+}
+
+func loadStagePrompt(root string, level int) (string, error) {
+	rel := stagePromptPath(level)
+	raw, err := readText(root, rel)
+	if errors.Is(err, os.ErrNotExist) {
+		raw, err = template.StagePrompt(level)
+	}
+	if err != nil {
+		return "", err
+	}
+	return strings.ReplaceAll(string(raw), "\r\n", "\n"), nil
+}
+
+func renderStagePrompt(tmpl, taskSpec, targetFiles, ngHistory, errorLog string) string {
+	return strings.NewReplacer(
+		"{{TASK_SPEC}}", strings.TrimRight(taskSpec, "\n"),
+		"{{TARGET_FILES}}", targetFiles,
+		"{{NG_HISTORY}}", ngHistory,
+		"{{ERROR_LOG}}", errorLog,
+	).Replace(tmpl)
+}
+
+func gateMetaPrompt(command, detail string, output []byte, attempt, retries, level int, includeOutput bool) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "\n\n---\n\n## reifu のゲートが失敗しました（直し %d / %d 回目・Level %d）\n\n", attempt, retries, level)
+	b.WriteString("reifu が、エージェントのサンドボックスの外でゲートのコマンドを実行しました。\n\n")
+	fmt.Fprintf(&b, "* コマンド: `%s`\n* 結果: %s\n", command, detail)
+	if includeOutput {
+		b.WriteString("\n### 出力（最後の部分）\n\n```text\n")
+		b.WriteString(strings.ReplaceAll(string(output), "```", "`​``"))
+		if len(output) > 0 && output[len(output)-1] != '\n' {
+			b.WriteByte('\n')
+		}
+		b.WriteString("```\n")
+	}
+	b.WriteString("\nこのコマンドはサンドボックスの中では動かない場合があります。自分で実行して確かめられないときは、出力から原因を読み取って直してください。reifu が直したあとにもう一度実行します。\n\n")
+	b.WriteString("テストを消したり緩めたり、ゲートの設定（`.reifu.jsonc` の `workflow.gate_*`）を変えたりしないでください。直せないときは `BLOCKED_REPORT.md` に理由を書いて終了してください。\n")
+	return b.String()
+}
+
+func (e *execution) gateTargetFiles(ctx context.Context, p *model.PhaseRunRecord) string {
+	var files []string
+	if e.gitRepo {
+		if entries, err := changedEntries(ctx, e.Root); err == nil {
+			for _, entry := range entries {
+				if len(entry) < 4 {
+					continue
+				}
+				file := entry[3:]
+				if file != "" && !slices.Contains(files, file) {
+					files = append(files, file)
+				}
+			}
+		}
+		if len(files) == 0 && p.BaseCommit != "" {
+			if out, err := git(ctx, e.Root, append([]string{"diff", "--name-only", "--end-of-options", p.BaseCommit}, sourcePaths()...)...); err == nil && out != "" {
+				for _, line := range strings.Split(strings.ReplaceAll(out, "\r\n", "\n"), "\n") {
+					line = strings.TrimSpace(line)
+					if line != "" {
+						files = append(files, line)
+					}
+				}
+			}
+		}
+	}
+	if len(files) == 0 {
+		files = []string{p.File}
+	}
+	var b strings.Builder
+	for i, f := range files {
+		if i > 0 {
+			b.WriteByte('\n')
+		}
+		b.WriteString("- ")
+		b.WriteString(f)
+	}
+	return b.String()
+}
+
+func (e *execution) fixGate(ctx context.Context, i int, p *model.PhaseRunRecord, step string, a AgentCommand, executable string, failure *gateFailure, attempt, level int, ngHistory []string) (string, error) {
+	taskSpec, err := readText(e.Root, p.File)
+	if err != nil {
+		return "", err
+	}
+	stageTmpl, err := loadStagePrompt(e.Root, level)
+	if err != nil {
+		return "", err
+	}
+	historyText := "（なし）"
+	if len(ngHistory) > 0 {
+		historyText = strings.Join(ngHistory, "\n")
+	}
+	escapedLog := strings.TrimRight(strings.ReplaceAll(string(failure.output), "```", "`​``"), "\n")
+	body := renderStagePrompt(stageTmpl, string(taskSpec), e.gateTargetFiles(ctx, p), historyText, escapedLog)
+	body += gateMetaPrompt(failure.command, failure.detail, failure.output, attempt, e.gate.Retries, level, !strings.Contains(stageTmpl, "{{ERROR_LOG}}"))
+	prompt := []byte(body)
 	log, err := e.openPhaseLog(p)
 	if err != nil {
-		return err
+		return "", err
 	}
-	_, err = fmt.Fprintf(log, "[%s] %s gate fix %d/%d (%s)\n", time.Now().UTC().Format(time.RFC3339), p.File, attempt, e.gate.Retries, a.Name)
+	_, err = fmt.Fprintf(log, "[%s] %s gate fix %d/%d (%s) [Level %d]\n", time.Now().UTC().Format(time.RFC3339), p.File, attempt, e.gate.Retries, a.Name, level)
+	capture := &outputCapture{}
 	if err == nil {
-		_, err = e.agent(ctx, i, p, step+"_gate_fix", a, executable, p.ImplementLog, prompt, log)
+		_, err = e.agent(ctx, i, p, step+"_gate_fix", a, executable, p.ImplementLog, prompt, io.MultiWriter(log, capture))
 	}
-	return errors.Join(checkBlocked(e.Root), err, log.Close())
+	reason, _ := parseFailReason(capture.String())
+	return reason, errors.Join(checkBlocked(e.Root), err, log.Close())
 }

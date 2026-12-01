@@ -67,6 +67,7 @@ func RenderWithOptions(cfg model.ReifuConfig, opts RenderOptions) (map[string][]
 			}
 		}
 	}
+	rawFiles := map[string]string{}
 	if opts.Docs {
 		files["docs/specs/README.md"] = "specs/README.md.tmpl"
 		files["prompts/phases/.gitkeep"] = "prompts/phases/.gitkeep"
@@ -94,14 +95,33 @@ func RenderWithOptions(cfg model.ReifuConfig, opts RenderOptions) (map[string][]
 			target := "prompts/" + strings.TrimSuffix(entry.Name(), ".tmpl")
 			files[target] = name
 		}
+		// Escalation stage prompts contain raw {{...}} placeholders for external
+		// orchestrators and must be emitted verbatim without text/template parsing.
+		stageEntries, err := fs.ReadDir(embedded, "embedded/docs_prompts")
+		if err != nil {
+			return nil, err
+		}
+		for _, entry := range stageEntries {
+			if entry.IsDir() {
+				continue
+			}
+			rawFiles["docs/prompts/"+entry.Name()] = "docs_prompts/" + entry.Name()
+		}
 	}
-	result := make(map[string][]byte, len(files))
+	result := make(map[string][]byte, len(files)+len(rawFiles))
 	for target, source := range files {
 		out, err := renderEmbedded(source, data)
 		if err != nil {
 			return nil, err
 		}
 		result[target] = out
+	}
+	for target, source := range rawFiles {
+		raw, err := embedded.ReadFile("embedded/" + source)
+		if err != nil {
+			return nil, err
+		}
+		result[target] = bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n"))
 	}
 	return result, nil
 }
@@ -113,6 +133,26 @@ func FeatureGuide(cfg model.ReifuConfig, review bool) ([]byte, error) {
 		source = "prompts/spec_review.md.tmpl"
 	}
 	return renderEmbedded(source, TemplateData{ProjectName: cfg.Project.Name, Preset: cfg.Project.Preset, Config: cfg})
+}
+
+// StagePrompt returns the raw Markdown escalation template for Level 1..3.
+func StagePrompt(level int) ([]byte, error) {
+	var name string
+	switch level {
+	case 1:
+		name = "stage1_local.md"
+	case 2:
+		name = "stage2_expand.md"
+	case 3:
+		name = "stage3_pivot.md"
+	default:
+		return nil, fmt.Errorf("unknown escalation stage level %d", level)
+	}
+	raw, err := embedded.ReadFile("embedded/docs_prompts/" + name)
+	if err != nil {
+		return nil, err
+	}
+	return bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n")), nil
 }
 
 func renderEmbedded(source string, data TemplateData) ([]byte, error) {

@@ -13,6 +13,7 @@ const (
 	reviewVerdictKey      = "REIFU_REVIEW:"
 	implementReportKey    = "REIFU_IMPLEMENT:"
 	implementIncompleteAt = "incomplete"
+	failReasonKey         = "FAIL_REASON:"
 
 	VerdictPass = "pass"
 	VerdictFail = "fail"
@@ -137,6 +138,29 @@ func parseReviewVerdict(output string) (verdict, reason string) {
 func reportsIncomplete(output string) (bool, string) {
 	value, reason, found := lastMarker(output, implementReportKey)
 	return found && value == implementIncompleteAt, reason
+}
+
+// parseFailReason extracts the last "FAIL_REASON: ..." line from agent output,
+// preserving original casing while trimming surrounding Markdown decoration.
+func parseFailReason(output string) (string, bool) {
+	lines := strings.Split(strings.ReplaceAll(output, "\r\n", "\n"), "\n")
+	var reason string
+	found := false
+	for _, raw := range lines {
+		line := strings.Trim(strings.TrimSpace(raw), ">*`_- \t")
+		if len(line) < len(failReasonKey) || !strings.EqualFold(line[:len(failReasonKey)], failReasonKey) {
+			continue
+		}
+		val := strings.Trim(strings.TrimSpace(line[len(failReasonKey):]), "`*")
+		if val == "" {
+			continue
+		}
+		if r := []rune(val); len(r) > 300 {
+			val = string(r[:300]) + "…"
+		}
+		reason, found = val, true
+	}
+	return reason, found
 }
 
 // outputCapture keeps the agent's readable output for the report lines.

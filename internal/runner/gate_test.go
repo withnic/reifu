@@ -98,7 +98,7 @@ func TestGateFixedByTheAgent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	requireContains(t, string(prompts), "implement\n01_alpha", "直し 1 / 9 回目・Level 1", "e2e: window did not open", "exit code 1")
+	requireContains(t, string(prompts), "implement\n# Level 1: 局所修正フェーズ（Start-From-Target）", "## タスク仕様\n01_alpha", "01_alpha-implement.txt", "直し 1 / 9 回目・Level 1", "e2e: window did not open", "exit code 1")
 	if strings.Count(string(prompts), "reifu のゲートが失敗しました") != 1 {
 		t.Fatalf("the review gate should pass without a fix:\n%s", prompts)
 	}
@@ -163,6 +163,91 @@ func TestGatePromptLevels(t *testing.T) {
 	if got := lastBytes([]byte("あいう"), 4); string(got) != "う" {
 		t.Fatalf("lastBytes = %q", got)
 	}
+}
+
+func TestParseFailReason(t *testing.T) {
+	out := "some log\n> `FAIL_REASON: first attempt | old err`\nmore text\n- **FAIL_REASON: second attempt | root cause**\n"
+	got, ok := parseFailReason(out)
+	if !ok || got != "second attempt | root cause" {
+		t.Fatalf("parseFailReason = %q, %v", got, ok)
+	}
+	if _, ok := parseFailReason("no marker here\nFAIL_REASON:   \n"); ok {
+		t.Fatal("expected no fail reason for empty marker")
+	}
+}
+
+func TestGateStageEscalationAndFailReason(t *testing.T) {
+	t.Run("escalates L1 to L3 and passes on pivot", func(t *testing.T) {
+		opts, _ := gateFixture(t, 9)
+		t.Setenv("REIFU_HELPER_MODE", "gate-escalate")
+		// Verify project-local docs/prompts override is picked up.
+		put(t, opts.Root, "docs/prompts/stage2_expand.md", "# Level 2 Custom\n## Spec\n{{TASK_SPEC}}\n## Files\n{{TARGET_FILES}}\n## History\n{{NG_HISTORY}}\n## Log\n{{ERROR_LOG}}\n")
+		gitOK(t, opts.Root, "add", "docs/prompts/stage2_expand.md")
+		gitOK(t, opts.Root, "commit", "-m", "add custom stage2 prompt")
+
+		res, err := Run(context.Background(), opts)
+		if err != nil {
+			t.Fatalf("run: %v", err)
+		}
+		phase := res.State.Phases[0]
+		if phase.Status != model.PhaseCompleted || phase.GateAttempts != 3 {
+			t.Fatalf("phase = %+v, want completed after 3 escalated attempts", phase)
+		}
+		prompts, err := os.ReadFile(filepath.Join(opts.Root, "gate-fix-prompts.txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(prompts)
+		requireContains(t, text,
+			"# Level 1: 局所修正フェーズ（Start-From-Target）",
+			"直し 1 / 9 回目・Level 1",
+			"# Level 2 Custom",
+			"直し 2 / 9 回目・Level 2",
+			"Level 1 (試行 1): local patch in target | caller expects different type",
+			"# Level 3: 代替設計ピボットフェーズ（最終段階）",
+			"直し 3 / 9 回目・Level 3",
+			"Level 2 (試行 2): widened interface | shared state conflict",
+			"01_alpha-implement.txt",
+		)
+		for _, raw := range []string{"{{TASK_SPEC}}", "{{TARGET_FILES}}", "{{NG_HISTORY}}", "{{ERROR_LOG}}"} {
+			if strings.Contains(text, raw) {
+				t.Errorf("unreplaced placeholder %s in gate prompt:\n%s", raw, text)
+			}
+		}
+	})
+
+	t.Run("stops early when Level 3 reports FAIL_REASON", func(t *testing.T) {
+		opts, _ := gateFixture(t, 9)
+		t.Setenv("REIFU_HELPER_MODE", "gate-escalate-stop")
+		first, err := Run(context.Background(), opts)
+		var failed *GateFailedError
+		if !errors.As(err, &failed) || failed.Attempts != 3 || model.ExitCodeOf(err) != model.ExitDrift {
+			t.Fatalf("err = %v (want early stop after 3 escalated attempts)", err)
+		}
+		if p := first.State.Phases[0]; p.GateAttempts != 3 || p.FailureKind != model.FailureGateFailed {
+			t.Fatalf("phase = %+v", p)
+		}
+	})
+
+	t.Run("same gate error auto-escalates from Level 1 to Level 2", func(t *testing.T) {
+		opts, _ := gateFixture(t, 2)
+		t.Setenv("REIFU_HELPER_MODE", "gate-never")
+		_, err := Run(context.Background(), opts)
+		var failed *GateFailedError
+		if !errors.As(err, &failed) || failed.Attempts != 2 {
+			t.Fatalf("err = %v", err)
+		}
+		prompts, err := os.ReadFile(filepath.Join(opts.Root, "gate-fix-prompts.txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		requireContains(t, string(prompts),
+			"直し 1 / 2 回目・Level 1",
+			"直し 2 / 2 回目・Level 2",
+			"# Level 2: 周辺・構造修正フェーズ",
+			"同一エラー継続",
+		)
+	})
 }
 
 func TestStepTimeoutFailure(t *testing.T) {

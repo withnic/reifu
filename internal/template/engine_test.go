@@ -36,6 +36,7 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 				"AGENTS.md", ".gitattributes", ".gitignore", ".reifu.jsonc",
 				"docs/design/01_project_overview.md", "docs/design/02_data_modeling.md",
 				"docs/design/03_architecture.md", "docs/design/04_architecture_rules.md", "docs/specs/README.md",
+				"docs/prompts/stage1_local.md", "docs/prompts/stage2_expand.md", "docs/prompts/stage3_pivot.md",
 				"prompts/README.md", "prompts/phase0.md", "prompts/add_feature.md", "prompts/spec_review.md", "prompts/review.md",
 			} {
 				if len(files[required]) == 0 {
@@ -388,6 +389,89 @@ func TestFeatureSpecReviewTemplate(t *testing.T) {
 			if !bytes.Contains(content, []byte(want)) {
 				t.Errorf("template missing %q: %s", want, content)
 			}
+		}
+	}
+}
+
+func TestEscalationPromptsAndAgentsRules(t *testing.T) {
+	_, cfg, err := (Presets{}).Load("go-cli")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Project.Name = "Escalation Sample"
+	files, err := Render(cfg, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	agents := string(files["AGENTS.md"])
+	for _, want := range []string{
+		"## 1. プロジェクト概要と参照ドキュメント",
+		"## 2. プロジェクト完結・安全ルール",
+		"## 3. 自律実行における行動規範",
+		"起点探索（Start-From-Target）",
+		"段階的エスカレーション修復（各 Level 最大 3 回・計 3 段階）",
+		"FAIL_REASON: <試した方針> | <失敗の直接原因>",
+		"## 4. テストの回し方（トークンと時間を節約する）",
+		"## Development commands",
+	} {
+		if !strings.Contains(agents, want) {
+			t.Errorf("AGENTS.md missing %q", want)
+		}
+	}
+
+	stages := map[string][]string{
+		"docs/prompts/stage1_local.md": {
+			"# Level 1: 局所修正フェーズ（Start-From-Target）",
+			"{{TASK_SPEC}}",
+			"{{TARGET_FILES}}",
+			"FAIL_REASON: <試した方針> | <失敗の直接原因>",
+		},
+		"docs/prompts/stage2_expand.md": {
+			"# Level 2: 周辺・構造修正フェーズ",
+			"{{TASK_SPEC}}",
+			"{{TARGET_FILES}}",
+			"{{NG_HISTORY}}",
+			"{{ERROR_LOG}}",
+			"FAIL_REASON: <今回変えた構造修正方針> | <失敗の直接原因>",
+		},
+		"docs/prompts/stage3_pivot.md": {
+			"# Level 3: 代替設計ピボットフェーズ（最終段階）",
+			"{{TASK_SPEC}}",
+			"{{TARGET_FILES}}",
+			"{{NG_HISTORY}}",
+			"{{ERROR_LOG}}",
+			"BLOCKED_REPORT.md",
+			"FAIL_REASON: <Level 3 で試した代替設計> | <失敗の直接原因>",
+		},
+	}
+	for target, wants := range stages {
+		raw, ok := files[target]
+		if !ok {
+			t.Fatalf("missing rendered file %s", target)
+		}
+		if bytes.Contains(raw, []byte("\r\n")) {
+			t.Errorf("%s contains CRLF line endings", target)
+		}
+		text := string(raw)
+		for _, want := range wants {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s missing %q", target, want)
+			}
+		}
+		dup := strings.TrimPrefix(target, "docs/")
+		if _, leaked := files[dup]; leaked {
+			t.Errorf("%s should not also be rendered under %s", target, dup)
+		}
+	}
+
+	noDocs, err := Render(cfg, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for target := range stages {
+		if _, ok := noDocs[target]; ok {
+			t.Errorf("%s should be omitted when docs=false", target)
 		}
 	}
 }

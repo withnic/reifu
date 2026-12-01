@@ -205,7 +205,22 @@ func TestHelperAgentProcess(t *testing.T) {
 		// mode says the agent cannot fix it, make the gate pass.
 		prev, _ := os.ReadFile("gate-fix-prompts.txt")
 		put(t, ".", "gate-fix-prompts.txt", string(prev)+role+"\n"+text+"\n")
-		if os.Getenv("REIFU_HELPER_MODE") != "gate-never" {
+		switch os.Getenv("REIFU_HELPER_MODE") {
+		case "gate-never":
+		case "gate-escalate", "gate-escalate-stop":
+			switch {
+			case strings.Contains(text, "回目・Level 1"):
+				fmt.Fprintln(os.Stdout, "FAIL_REASON: local patch in target | caller expects different type")
+			case strings.Contains(text, "回目・Level 2"):
+				fmt.Fprintln(os.Stdout, "FAIL_REASON: widened interface | shared state conflict")
+			case strings.Contains(text, "回目・Level 3"):
+				if os.Getenv("REIFU_HELPER_MODE") == "gate-escalate-stop" {
+					fmt.Fprintln(os.Stdout, "FAIL_REASON: simple pivot | missing external dependency")
+				} else {
+					put(t, ".", "gate-ok", "pivoted by "+role+"\n")
+				}
+			}
+		default:
 			put(t, ".", "gate-ok", "fixed by "+role+"\n")
 		}
 		os.Exit(0)
