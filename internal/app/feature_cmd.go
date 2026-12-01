@@ -151,6 +151,11 @@ func (c CLI) feature(args []string) (runErr error) {
 	if !opts.SingleTurn && !opts.DryRun {
 		defer c.updateNotice(*asJSON || *streamJSON)
 	}
+	fromStdin := !opts.Resume && !hasRequest && !opts.DryRun && !tty
+	if *cancelOnEOF && fromStdin {
+		// Reading the request consumes stdin up to EOF, which would always cancel.
+		return errors.New("--cancel-on-stdin-eof requires request text or --file")
+	}
 	opts.Root, err = c.resolveDir(*dir)
 	if err != nil {
 		return err
@@ -202,7 +207,6 @@ func (c CLI) feature(args []string) (runErr error) {
 			return c.promptFeature(ctx, input, "Answer the questions:")
 		}
 	}
-	fromStdin := !opts.Resume && !hasRequest && !opts.DryRun && !tty
 	switch {
 	case len(request) != 0:
 		opts.Request = strings.Join(request, " ")
@@ -231,19 +235,15 @@ func (c CLI) feature(args []string) (runErr error) {
 		return fmt.Errorf("invalid feature reply: %w", err)
 	}
 	if *cancelOnEOF && !opts.DryRun && c.Stdin != nil {
-		if fromStdin {
-			cancel()
-		} else {
-			go func() {
-				var buf [256]byte
-				for ctx.Err() == nil {
-					if _, err := c.Stdin.Read(buf[:]); err != nil {
-						cancel()
-						return
-					}
+		go func() {
+			var buf [256]byte
+			for ctx.Err() == nil {
+				if _, err := c.Stdin.Read(buf[:]); err != nil {
+					cancel()
+					return
 				}
-			}()
-		}
+			}
+		}()
 	}
 	result, err = runner.RunFeature(ctx, opts)
 	if err != nil && ctx.Err() != nil && result.Session == nil && model.ExitCodeOf(err) != model.ExitDrift {
@@ -261,7 +261,14 @@ func (c CLI) feature(args []string) (runErr error) {
 		}
 		return err
 	}
-	return errors.Join(err, c.printFeature(result))
+	resume := "reifu feature"
+	if *dir != "" {
+		resume += ` --dir "` + *dir + `"`
+	}
+	if opts.AllowDirty {
+		resume += " --allow-dirty"
+	}
+	return errors.Join(err, c.printFeature(result, resume))
 }
 
 func featureTerminal(input io.Reader) bool {
@@ -325,7 +332,8 @@ func readFeatureText(ctx context.Context, read func() (string, error)) (string, 
 	}
 }
 
-func (c CLI) printFeature(result runner.FeatureResult) error {
+// printFeature takes the start of the command that resumes a waiting session.
+func (c CLI) printFeature(result runner.FeatureResult, resume string) error {
 	if plan := result.Plan; plan != nil {
 		timeout := plan.StepTimeout
 		if timeout == "" {
@@ -351,7 +359,7 @@ func (c CLI) printFeature(result runner.FeatureResult) error {
 		if _, err := fmt.Fprintf(c.Stdout, "Feature %s is waiting for input.\n%s\n", s.SessionID, s.PendingMessage); err != nil {
 			return err
 		}
-		_, err := fmt.Fprintf(c.Stdout, "Resume with: reifu feature --resume --session %s --reply \"your answer\"\n", s.SessionID)
+		_, err := fmt.Fprintf(c.Stdout, "Resume with: %s --resume --session %s --reply \"your answer\"\n", resume, s.SessionID)
 		return err
 	case model.FeatureCompleted:
 		if _, err := fmt.Fprintf(c.Stdout, "Feature %s completed.\n", s.SessionID); err != nil {

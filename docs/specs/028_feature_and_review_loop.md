@@ -173,7 +173,7 @@ reifu feature [options] [request...]
 | `--dry-run` | 実行計画のみ表示し、エージェント起動・ファイル書き込みを行わない |
 | `--json` | 計画または最終セッション状態を単一 JSON で `stdout` 出力（`--stream-json` と排他） |
 | `--stream-json` | リアルタイム進捗・ログ・質問・終端状態を NDJSON で `stdout` 出力（`--json` と排他） |
-| `--cancel-on-stdin-eof` | 非対話モードで `stdin` が閉じたらキャンセルする（対話モードと併用不可） |
+| `--cancel-on-stdin-eof` | 非対話モードで `stdin` が閉じたらキャンセルする（対話モードと併用不可。新規の要件を `stdin` から読む場合も併用不可で、要件は位置引数か `--file` で渡す。違反は Exit 1） |
 
 #### 要件の入力規則（新規開始時）
 

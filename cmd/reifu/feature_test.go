@@ -203,7 +203,7 @@ func TestFeaturePipedInputCLI(t *testing.T) {
 	s := featureCLI(t)
 	out, errOut := runFeatureCLI(s, strings.NewReader("Add a cache.\n"), model.ExitOK)
 	contains(t, out, "waiting for input")
-	contains(t, out, "reifu feature --resume --session ")
+	contains(t, out, `reifu feature --dir "`+s.root+`" --resume --session `)
 	if strings.Contains(errOut, "Answer the questions:") {
 		t.Fatalf("piped input prompted for an answer: %q", errOut)
 	}
@@ -213,7 +213,8 @@ func TestFeaturePipedInputCLI(t *testing.T) {
 		t.Fatalf("piped request = %q", waiting.Request)
 	}
 	terminal := featureTestTerminal{strings.NewReader(featureAnswer + "\n")}
-	runFeatureCLI(s, terminal, model.ExitOK, "--single-turn", "Add a disk cache.")
+	out, _ = runFeatureCLI(s, terminal, model.ExitOK, "--single-turn", "--allow-dirty", "Add a disk cache.")
+	contains(t, out, `" --allow-dirty --resume --session `)
 	parseCLIJSON(t, s.read(".reifu/features/latest.json"), &waiting)
 	if waiting.Status != model.FeatureWaitingInput {
 		t.Fatalf("single-turn session = %+v", waiting)
@@ -308,6 +309,21 @@ func TestFeatureArgumentGuardsCLI(t *testing.T) {
 	contains(t, errOut, "interactive mode")
 	_, errOut = runFeatureCLI(s, tty, model.ExitGeneral, "--json")
 	contains(t, errOut, "empty")
+	_, errOut = runFeatureCLI(s, strings.NewReader("must not be read"), model.ExitGeneral, "--cancel-on-stdin-eof", "--json")
+	contains(t, errOut, "requires request text or --file")
+	for _, tc := range []struct{ input, diagnostic string }{
+		{"", "empty"},
+		{" \n", "empty"},
+		{strings.Repeat("a", (256<<10)+1), "256 KiB"},
+		{"a\x00b", "NUL"},
+		{"\xff", "UTF-8"},
+	} {
+		_, errOut = runFeatureCLI(s, strings.NewReader(tc.input), model.ExitGeneral)
+		contains(t, errOut, tc.diagnostic)
+		_, errOut = runFeatureCLI(s, featureTestTerminal{strings.NewReader(tc.input)}, model.ExitGeneral)
+		contains(t, errOut, tc.diagnostic)
+	}
+	missing(t, filepath.Join(s.root, ".reifu", "features"))
 	s.homeDir = s.root
 	out, errOut := runFeatureCLI(s, nil, model.ExitGeneral, "--stream-json", "--dry-run")
 	contains(t, errOut, "home directory")
