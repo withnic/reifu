@@ -752,6 +752,10 @@ func (e *execution) fail(i int, phase *model.PhaseRunRecord, err error) error {
 	event.ReviewVerdict = phase.ReviewVerdict
 	event.DeniedCommands = slices.Clone(phase.DeniedCommands)
 	e.emit(event)
+	var exit *model.ExitError
+	if errors.As(err, &exit) && exit.Code == model.ExitGeneral {
+		return &model.ExitError{Code: exit.Code, Field: phase.Name, Err: errors.Join(err, saveErr)}
+	}
 	return &model.ExitError{Code: model.ExitDrift, Field: phase.Name, Err: errors.Join(err, saveErr)}
 }
 

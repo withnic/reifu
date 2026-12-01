@@ -17,6 +17,31 @@ func ValidateWithinRoot(root, target string) error {
 	return err
 }
 
+// PathWithoutLinks validates target and rejects links below the project root.
+// Missing components are permitted.
+func PathWithoutLinks(root, target string) (string, error) {
+	if err := ValidateWithinRoot(root, target); err != nil {
+		return "", err
+	}
+	base, path, err := projectPath(root, target)
+	if err != nil {
+		return "", err
+	}
+	for current := path; current != base; current = filepath.Dir(current) {
+		info, err := os.Lstat(current)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return "", fmt.Errorf("inspect %q: %w", current, err)
+		}
+		if sysenv.IsPathLink(info) {
+			return "", fmt.Errorf("path component %q is a link", current)
+		}
+	}
+	return path, nil
+}
+
 // EnsureDirWithinRoot safely creates a project-relative directory hierarchy,
 // rejecting path traversal and symlinks that escape the project root.
 func EnsureDirWithinRoot(root, relDir string) error {

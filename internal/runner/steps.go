@@ -321,7 +321,6 @@ func (e *execution) implement(ctx context.Context, i int, p *model.PhaseRunRecor
 	if err != nil {
 		return err
 	}
-	prompt = append(bytes.TrimRight(prompt, "\n"), implementReportInstruction...)
 	path, err := projectPath(e.Root, p.ImplementLog)
 	if err != nil {
 		return err
@@ -413,7 +412,6 @@ func (e *execution) fixReview(ctx context.Context, i int, p *model.PhaseRunRecor
 	prompt = fmt.Appendf(prompt, "\n\n---\n\n## レビュー差し戻し（%d / %d 回目）\n\n", p.ReviewAttempts, e.run.ReviewRetries)
 	prompt = append(prompt, "以下のレビュー指摘を確認し、必要な修正を行ってください。テストの削除・緩和・スキップは禁止です。\n\n### レビュー出力（末尾）\n\n"...)
 	prompt = append(prompt, lastBytes(output, 16<<10)...)
-	prompt = append(prompt, implementReportInstruction...)
 	log, err := e.openPhaseLog(p)
 	if err != nil {
 		return err
@@ -498,11 +496,21 @@ func (e *execution) banner(i int, p *model.PhaseRunRecord, step string, a AgentC
 
 func (e *execution) agent(ctx context.Context, i int, p *model.PhaseRunRecord, step string, a AgentCommand, executable, path string, prompt []byte, log io.Writer) (bool, error) {
 	instruction := ""
+	if step == implementStep || step == reviewFixStep {
+		instruction = implementReportInstruction
+	}
+	if step == implementStep {
+		prompt = bytes.TrimRight(prompt, "\n")
+	}
 	if step == reviewStep {
 		instruction = reviewReadOnlyInstruction
 		if e.run.ReviewFix {
 			instruction = reviewVerdictInstruction
 		}
+	}
+	prompt, err := withLessons(e.Root, codeLessons, prompt, step == reviewFixStep || (step == reviewStep && e.run.ReviewFix))
+	if err != nil {
+		return false, err
 	}
 	return e.agentWithInstruction(ctx, i, p, step, a, executable, path, prompt, log, instruction, reviewAttempt(p, step), nil)
 }

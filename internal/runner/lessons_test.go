@@ -1,0 +1,314 @@
+package runner
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"unicode/utf8"
+
+	"github.com/withnic/reifu/internal/model"
+)
+
+func TestLoadLessons(t *testing.T) {
+	root := t.TempDir()
+	for _, tc := range []struct {
+		name, data, want string
+		invalid          bool
+	}{
+		{name: "missing"},
+		{name: "blank", data: " \t\n"},
+		{name: "normalize", data: "\ufeff- One\r\n* Two\r", want: "- One\n* Two\n"},
+		{name: "limit", data: strings.Repeat("x", MaxLessonsBytes+1), invalid: true},
+		{name: "nul", data: "a\x00b", invalid: true},
+		{name: "utf8", data: "\xff", invalid: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.name != "missing" {
+				put(t, root, CodeLessonsPath, tc.data)
+			}
+			got, err := LoadLessons(root, CodeLessonsPath)
+			if (err != nil) != tc.invalid || got != tc.want {
+				t.Fatalf("load returned length %d, %v", len(got), err)
+			}
+		})
+	}
+	t.Run("directory", func(t *testing.T) {
+		if err := os.Mkdir(filepath.Join(root, SpecLessonsPath), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadLessons(root, SpecLessonsPath); err == nil {
+			t.Fatal("accepted directory")
+		}
+	})
+	for _, mode := range []string{"file", "parent"} {
+		t.Run("symlink-"+mode, func(t *testing.T) {
+			root := t.TempDir()
+			put(t, root, "other/code_review.md", "content")
+			link, target := CodeLessonsPath, "other/code_review.md"
+			if mode == "parent" {
+				link, target = "docs/lessons", "other"
+			}
+			location := filepath.Join(root, link)
+			if err := os.MkdirAll(filepath.Dir(location), 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Join(root, target), location); err != nil {
+				t.Skipf("symlink unavailable: %v", err)
+			}
+			if _, err := LoadLessons(root, CodeLessonsPath); err == nil {
+				t.Fatal("accepted symlink")
+			}
+		})
+	}
+}
+
+func TestCollectAndInspectReviewHistory(t *testing.T) {
+	root := t.TempDir()
+	for _, kind := range []lessonKind{codeLessons, specLessons} {
+		name := func(id string) string { return strings.Replace(kind.pattern, "*", id, 1) }
+		first, second := name("01"), name("02")
+		large := "prefix-" + strings.Repeat("日", maxReviewBytes/3+10) + "."
+		put(t, root, kind.dir+"/2026/"+second, "second")
+		put(t, root, kind.dir+"/2026/"+first, large)
+		put(t, root, kind.dir+"/2025/"+first, "old")
+		reports, err := CollectReviewHistory(root, kind.name, 2)
+		if err != nil || len(reports) != 2 || reports[0].Path != kind.dir+"/2026/"+first ||
+			reports[1].Content != "second" || len(reports[0].Content) > maxReviewBytes ||
+			!strings.HasSuffix(large, reports[0].Content) || !utf8.ValidString(reports[0].Content) ||
+			strings.Contains(reports[0].Content, "prefix") {
+			t.Fatalf("%s history has wrong order or tail: %d reports, %v", kind.name, len(reports), err)
+		}
+		for i := range 20 {
+			put(t, root, kind.dir+"/2027/"+name(fmt.Sprintf("%02d", i)), strings.Repeat("a", maxReviewBytes))
+		}
+		reports, err = CollectReviewHistory(root, kind.name, 0)
+		total := 0
+		for _, report := range reports {
+			total += len(report.Content)
+		}
+		if err != nil || len(reports) != 16 || total != maxHistoryBytes {
+			t.Fatalf("%s budget: %d reports, %d bytes, %v", kind.name, len(reports), total, err)
+		}
+	}
+	content := "- One\n  * Two\nparagraph\n"
+	put(t, root, CodeLessonsPath, content)
+	put(t, root, SpecLessonsPath, "")
+	report, err := InspectLessons(root)
+	if err != nil || !report.Code.Exists || report.Code.Items != 2 || report.Code.Bytes != len(content) ||
+		report.Code.Content != content || report.Code.HistoryReports != 23 ||
+		!report.Spec.Exists || report.Spec.Bytes != 0 || report.Spec.HistoryReports != 23 {
+		t.Fatalf("inspect got %+v, %v", report, err)
+	}
+}
+
+func TestHelperLessonsAgent(t *testing.T) {
+	mode := os.Getenv("REIFU_TEST_LESSONS")
+	if mode == "" {
+		return
+	}
+	input, err := io.ReadAll(os.Stdin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prompt := string(input)
+	if strings.Contains(prompt, "REIFU_LESSONS: done") {
+		requireContains(t, prompt, "対象・条件 → 守るルール（理由）", "秘密情報・個人情報・個人パス", "\n    Historical finding")
+		if t.Failed() {
+			os.Exit(1)
+		}
+		rel := CodeLessonsPath
+		if strings.Contains(prompt, SpecLessonsPath) {
+			rel = SpecLessonsPath
+		}
+		body := "- Example project rule\n"
+		switch mode {
+		case "secret":
+			body = "token = " + testFeatureSecret() + "\n"
+		case "unchanged":
+			fmt.Println("REIFU_LESSONS: unchanged")
+			os.Exit(0)
+		case "oversize":
+			body = strings.Repeat("a", MaxLessonsBytes+1)
+		case "bad-marker":
+			fmt.Println("REIFU_LESSONS: done")
+			os.Exit(0)
+		}
+		put(t, ".", rel, body)
+		fmt.Println("REIFU_LESSONS: done")
+		os.Exit(0)
+	}
+
+	spec := strings.HasPrefix(mode, "feature")
+	kind := codeLessons
+	if spec {
+		kind = specLessons
+	}
+	review := strings.Contains(prompt, "REIFU_REVIEW: pass")
+	fix := strings.Contains(prompt, "## レビュー差し戻し（") || strings.Contains(prompt, "## 差し戻し修正（")
+	heading := "## " + kind.heading + "（" + kind.file + "）"
+	hasLessons := mode != "run-missing" && mode != "feature-blank"
+	if strings.Contains(prompt, heading) != hasLessons {
+		t.Errorf("unexpected lesson heading in %s", mode)
+	}
+	if hasLessons {
+		want := "initial lesson"
+		if review || fix {
+			want = "latest lesson"
+		}
+		requireContains(t, prompt, want)
+	}
+	shouldAccumulate := fix || (review && strings.HasSuffix(mode, "-direct"))
+	if strings.Contains(prompt, "## レビュー知見の蓄積") != shouldAccumulate {
+		t.Errorf("unexpected accumulation instruction in %s", mode)
+	}
+	if shouldAccumulate {
+		requireContains(t, prompt, kind.file, "対象・条件 → 守るルール（理由）", "今後も再現性のある具体的なルール", "既存の重複・類似項目を統合")
+	}
+	if t.Failed() {
+		os.Exit(1)
+	}
+	switch {
+	case fix:
+		put(t, ".", "docs/design/fix.md", "fixed\n")
+		fmt.Println("REIFU_FEATURE: ready")
+	case review:
+		if strings.HasSuffix(mode, "-return") {
+			if _, err := os.Stat("docs/design/fix.md"); os.IsNotExist(err) {
+				fmt.Println("Return this for revision.\nREIFU_REVIEW: fail")
+				os.Exit(0)
+			}
+		}
+		fmt.Println("REIFU_REVIEW: pass")
+	default:
+		if hasLessons {
+			put(t, ".", kind.file, "- latest lesson\n")
+		}
+		if spec {
+			put(t, ".", testFeatureSpec, "design\n")
+			fmt.Println("REIFU_FEATURE: ready")
+		} else {
+			fmt.Println("Implemented.")
+		}
+	}
+	os.Exit(0)
+}
+
+func useLessonsAgent(t *testing.T, cfg model.ReifuConfig, mode string) {
+	t.Helper()
+	t.Setenv("REIFU_TEST_LESSONS", mode)
+	for name, argv := range cfg.Runner.Agents {
+		cfg.Runner.Agents[name] = []string{argv[0], "-test.run=^TestHelperLessonsAgent$"}
+	}
+}
+
+func TestLessonsWorkflowPrompts(t *testing.T) {
+	for _, scenario := range []string{"run-return", "run-direct", "run-missing", "feature-return", "feature-direct", "feature-blank", "run-invalid", "feature-invalid"} {
+		t.Run(scenario, func(t *testing.T) {
+			opts, _ := fixture(t, true)
+			useLessonsAgent(t, opts.Config, scenario)
+			spec := strings.HasPrefix(scenario, "feature")
+			kind := codeLessons
+			if spec {
+				kind = specLessons
+			}
+			direct := strings.HasSuffix(scenario, "-direct")
+			invalid := strings.HasSuffix(scenario, "-invalid")
+			switch scenario {
+			case "run-missing":
+			case "feature-blank":
+				put(t, opts.Root, kind.file, " \n")
+			default:
+				body := "- initial lesson\n"
+				if invalid {
+					body = "\x00"
+				}
+				put(t, opts.Root, kind.file, body)
+			}
+			opts.AllowDirty = true
+			opts.Phase, opts.ReviewFix, opts.ReviewFixSet = "01_alpha", direct, direct
+			want := model.ExitOK
+			if invalid {
+				want = model.ExitGeneral
+			}
+			var err error
+			if spec {
+				_, err = RunFeature(context.Background(), FeatureOptions{Root: opts.Root, Config: opts.Config,
+					Request: "test design", AllowDirty: true, ReviewFix: direct, ReviewFixSet: direct, Progress: opts.Progress})
+			} else {
+				_, err = Run(context.Background(), opts)
+			}
+			if model.ExitCodeOf(err) != want {
+				t.Fatalf("want exit %d, got %v\n%s", want, err, opts.Progress)
+			}
+		})
+	}
+}
+
+func TestExtractLessons(t *testing.T) {
+	for _, mode := range []string{"commit", "empty", "secret", "dry", "no-commit", "no-git", "dirty", "allow-dirty", "unchanged", "oversize", "bad-marker"} {
+		t.Run(mode, func(t *testing.T) {
+			withGit := mode != "no-git" && mode != "empty" && mode != "dry"
+			base, progress := fixture(t, withGit)
+			useLessonsAgent(t, base.Config, mode)
+			opts := LessonsExtractOptions{Root: base.Root, Config: base.Config, Progress: progress,
+				NoCommit: mode == "no-commit" || mode == "no-git", DryRun: mode == "dry", AllowDirty: mode == "allow-dirty"}
+			if mode != "empty" {
+				put(t, base.Root, ".reifu/runs/2026/01_review.md", "Historical finding\n")
+			}
+			if mode == "commit" || mode == "dry" {
+				put(t, base.Root, ".reifu/features/2026/review_01.md", "Historical finding\n")
+			}
+			if mode == "dirty" || mode == "allow-dirty" {
+				put(t, base.Root, "dirty.md", "existing change\n")
+			}
+			start := ""
+			if withGit {
+				start = gitOK(t, base.Root, "rev-parse", "HEAD")
+			}
+			result, err := ExtractLessons(context.Background(), opts)
+			wantExit, wantUpdates, wantCode, wantSpec := model.ExitOK, 1, 1, 0
+			switch mode {
+			case "commit":
+				wantUpdates, wantSpec = 2, 1
+			case "empty":
+				wantUpdates, wantCode = 0, 0
+			case "dry":
+				wantUpdates, wantSpec = 0, 1
+			case "secret":
+				wantExit = model.ExitDrift
+			case "dirty", "oversize", "bad-marker":
+				wantExit, wantUpdates = model.ExitGeneral, 0
+			case "unchanged":
+				wantUpdates = 0
+			}
+			if model.ExitCodeOf(err) != wantExit || len(result.UpdatedFiles) != wantUpdates ||
+				result.CodeReports != wantCode || result.SpecReports != wantSpec {
+				t.Fatalf("result %+v, err %v\n%s", result, err, progress)
+			}
+			if mode == "commit" || mode == "allow-dirty" {
+				if result.Commit == "" || gitOK(t, base.Root, "log", "-1", "--format=%s") != "docs(lessons): update review lessons" {
+					t.Fatalf("missing lessons commit: %+v", result)
+				}
+				if mode == "commit" {
+					requireContains(t, gitOK(t, base.Root, "show", "--format=", "--name-only", "HEAD"), CodeLessonsPath, SpecLessonsPath)
+				}
+			} else if result.Commit != "" || (withGit && gitOK(t, base.Root, "rev-parse", "HEAD") != start) {
+				t.Fatal("unexpected commit")
+			}
+			if mode == "empty" || mode == "dirty" || mode == "dry" {
+				if _, err := os.Stat(filepath.Join(base.Root, CodeLessonsPath)); !os.IsNotExist(err) {
+					t.Fatalf("unexpected lessons file: %v", err)
+				}
+			}
+			if mode == "dry" {
+				if _, err := os.Stat(filepath.Join(base.Root, runLock)); !os.IsNotExist(err) {
+					t.Fatalf("dry run touched the lock: %v", err)
+				}
+			}
+		})
+	}
+}

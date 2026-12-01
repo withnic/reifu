@@ -160,13 +160,13 @@ reifu lessons extract [dir] [options]
 
 ### 4.1 自動注入・自動蓄積・抽出コア（Phase 34）
 
-- [ ] `docs/lessons/code_review.md` が存在するとき、`reifu run` の実装担当・レビューワー双方のプロンプトへ自動注入される（未存在・空ファイル時はスキップ）
-- [ ] `docs/lessons/spec_review.md` が存在するとき、`reifu feature` の設計担当・レビューワー双方のプロンプトへ自動注入される（未存在・空ファイル時はスキップ）
-- [ ] `docs/lessons/*.md` が 64 KiB 超過・シンボリックリンク・NUL バイト・不正 UTF-8 の場合は安全にエラー（Exit 1）になる
-- [ ] `reifu run` / `reifu feature` の差し戻し修正（`review_fix`）および `--fix` 時のプロンプトに、再発防止ルールのみ簡潔に追記・統合する指示が含まれる
-- [ ] `internal/runner` の履歴収集が `.reifu/runs/*/*_review.md` と `.reifu/features/*/review_*.md` を新しい順・`--limit`・サイズ上限付きで安全に収集できる
-- [ ] `ExtractLessons` がフェイクエージェントで過去レビューから `docs/lessons/code_review.md` / `spec_review.md` を生成・更新し、機密スキャン後に自動コミットできる（履歴 0 件時はエージェント未起動で Exit 0、スキャンエラー時はコミットせず Exit 2）
-- [ ] すべての自動テストが実時間待機なしで高速に完了する
+- [x] `docs/lessons/code_review.md` が存在するとき、`reifu run` の実装担当・レビューワー双方のプロンプトへ自動注入される（未存在・空ファイル時はスキップ）
+- [x] `docs/lessons/spec_review.md` が存在するとき、`reifu feature` の設計担当・レビューワー双方のプロンプトへ自動注入される（未存在・空ファイル時はスキップ）
+- [x] `docs/lessons/*.md` が 64 KiB 超過・シンボリックリンク・NUL バイト・不正 UTF-8 の場合は安全にエラー（Exit 1）になる
+- [x] `reifu run` / `reifu feature` の差し戻し修正（`review_fix`）および `--fix` 時のプロンプトに、再発防止ルールのみ簡潔に追記・統合する指示が含まれる
+- [x] `internal/runner` の履歴収集が `.reifu/runs/*/*_review.md` と `.reifu/features/*/review_*.md` を新しい順・`--limit`・サイズ上限付きで安全に収集できる
+- [x] `ExtractLessons` がフェイクエージェントで過去レビューから `docs/lessons/code_review.md` / `spec_review.md` を生成・更新し、機密スキャン後に自動コミットできる（履歴 0 件時はエージェント未起動で Exit 0、スキャンエラー時はコミットせず Exit 2）
+- [x] すべての自動テストが実時間待機なしで高速に完了する
 
 ### 4.2 `reifu lessons` CLI・ドキュメント・E2E（Phase 35）
 

@@ -540,7 +540,13 @@ func (f *featureExecution) runFeature(ctx context.Context) error {
 		}
 		s.Timeout = failure.Timeout
 		s.LimitAgent, s.LimitUntil, s.LimitMessage = failure.LimitAgent, failure.LimitUntil, failure.LimitMessage
-		runErr = featureExit(errors.Join(runErr, f.saveFeature()))
+		var exit *model.ExitError
+		saveErr := f.saveFeature()
+		if errors.As(runErr, &exit) && exit.Code == model.ExitGeneral {
+			runErr = errors.Join(runErr, saveErr)
+		} else {
+			runErr = featureExit(errors.Join(runErr, saveErr))
+		}
 	case s.Status == model.FeatureWaitingInput:
 		kind = model.EventFeatureWaitingInput
 	}
@@ -694,6 +700,10 @@ func (f *featureExecution) design(ctx context.Context) error {
 
 func (f *featureExecution) featureAgent(ctx context.Context, step string, attempt int, log, prompt, instruction string) (*agentAnswer, error) {
 	s := &f.session
+	input, err := withLessons(f.Root, specLessons, []byte(prompt), step == reviewFixStep || (step == reviewStep && s.ReviewFix))
+	if err != nil {
+		return nil, err
+	}
 	a, executable := f.implementer, f.implementPath
 	if step == reviewStep {
 		a, executable = f.reviewer, f.reviewPath
@@ -706,7 +716,7 @@ func (f *featureExecution) featureAgent(ctx context.Context, step string, attemp
 	var output outputCapture
 	answer := &agentAnswer{}
 	start := time.Now()
-	_, runErr := f.agentWithInstruction(ctx, 0, &phase, step, a, executable, rel, []byte(prompt), &output, instruction, attempt, answer)
+	_, runErr := f.agentWithInstruction(ctx, 0, &phase, step, a, executable, rel, input, &output, instruction, attempt, answer)
 	for _, denied := range phase.DeniedCommands {
 		if !slices.Contains(s.DeniedCommands, denied) {
 			s.DeniedCommands = append(s.DeniedCommands, denied)

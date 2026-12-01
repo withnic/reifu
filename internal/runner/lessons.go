@@ -1,0 +1,257 @@
+package runner
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/withnic/reifu/internal/fsx"
+	"github.com/withnic/reifu/internal/model"
+)
+
+const (
+	CodeLessonsPath     = "docs/lessons/code_review.md"
+	SpecLessonsPath     = "docs/lessons/spec_review.md"
+	MaxLessonsBytes     = 64 << 10
+	DefaultLessonsLimit = 20
+	maxReviewBytes      = 8 << 10
+	maxHistoryBytes     = 128 << 10
+)
+
+type lessonKind struct {
+	name, file, dir, pattern, heading, scope string
+}
+
+var codeLessons = lessonKind{"code", CodeLessonsPath, ".reifu/runs", "*_review.md",
+	"過去のコードレビューからの学び", "コード実装・レビュー"}
+var specLessons = lessonKind{"spec", SpecLessonsPath, featureDir, "review_*.md",
+	"過去の仕様・設計レビューからの学び", "仕様・設計・フェーズ分割"}
+
+type lessonFile struct {
+	raw     []byte
+	content string
+}
+
+func readLessons(root, rel string) (lessonFile, error) {
+	location, err := fsx.PathWithoutLinks(root, rel)
+	if err != nil {
+		return lessonFile{}, err
+	}
+	file, err := fsx.OpenRegular(location)
+	if errors.Is(err, os.ErrNotExist) {
+		return lessonFile{}, nil
+	}
+	if err != nil {
+		return lessonFile{}, err
+	}
+	data, err := io.ReadAll(io.LimitReader(file, MaxLessonsBytes+1))
+	if err := errors.Join(err, file.Close()); err != nil {
+		return lessonFile{}, fmt.Errorf("read lessons %q: %w", rel, err)
+	}
+	if len(data) > MaxLessonsBytes {
+		return lessonFile{}, fmt.Errorf("lessons %q exceeds %d bytes", rel, MaxLessonsBytes)
+	}
+	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
+		return lessonFile{}, fmt.Errorf("lessons %q contains invalid UTF-8 or NUL", rel)
+	}
+	content := strings.TrimPrefix(string(data), "\ufeff")
+	content = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(content)
+	if strings.TrimSpace(content) == "" {
+		content = ""
+	}
+	return lessonFile{raw: data, content: content}, nil
+}
+
+// LoadLessons reads the latest project lessons, returning an empty string for
+// a missing or blank file.
+func LoadLessons(root, rel string) (string, error) {
+	file, err := readLessons(root, rel)
+	return file.content, err
+}
+
+func withLessons(root string, kind lessonKind, prompt []byte, accumulate bool) ([]byte, error) {
+	content, err := LoadLessons(root, kind.file)
+	if err != nil {
+		return nil, &model.ExitError{Code: model.ExitGeneral, Err: err}
+	}
+	if content != "" {
+		prompt = fmt.Appendf(prompt, "\n\n## %s（%s）\n\n%s\n", kind.heading, kind.file, content)
+	}
+	if accumulate {
+		prompt = append(prompt, lessonQuality(kind)...)
+	}
+	return prompt, nil
+}
+
+func lessonQuality(kind lessonKind) string {
+	return fmt.Sprintf(`
+
+## レビュー知見の蓄積
+
+%sの指摘から、このプロジェクト固有のドメインルール・不変条件、仕様の落とし穴、互換性・出力契約、セキュリティ境界、OS・環境差異、アーキテクチャ規約など、今後も再現性のある具体的なルールだけを %s に追記してください。
+該当するカテゴリの見出しの下に「対象・条件 → 守るルール（理由）」の形式で 1 項目 1〜2 行にまとめてください。既存の重複・類似項目を統合し、現行設計に照らして陳腐化した項目を整理してください。
+個別バグ、タイポ、自明な一般論、AGENTS.md 等の単なる言い換え、秘密情報・個人情報・個人パスは書かないでください。更新すべき知見がなければファイルを変更しないでください。
+初めて追記するときにファイルを作成し、UTF-8（BOM なし）・LF・64 KiB 以下で保存してください。
+`, kind.scope, kind.file)
+}
+
+type ReviewHistoryReport struct {
+	Path    string
+	Content string
+}
+
+// visitReviewHistory yields matching regular files in newest directory order.
+func visitReviewHistory(root string, kind lessonKind, visit func(string) (bool, error)) error {
+	location, err := fsx.PathWithoutLinks(root, kind.dir)
+	if err != nil {
+		return err
+	}
+	dirs, err := os.ReadDir(location)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for i := len(dirs) - 1; i >= 0; i-- {
+		dir := dirs[i]
+		if !dir.IsDir() {
+			continue
+		}
+		relDir := path.Join(kind.dir, dir.Name())
+		location, err := fsx.PathWithoutLinks(root, relDir)
+		if err != nil {
+			return err
+		}
+		entries, err := os.ReadDir(location)
+		if err != nil {
+			return err
+		}
+		for _, entry := range entries {
+			matched, _ := path.Match(kind.pattern, entry.Name())
+			if matched && entry.Type().IsRegular() {
+				stop, err := visit(path.Join(relDir, entry.Name()))
+				if stop || err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func InspectLessons(root string) (model.LessonsReport, error) {
+	root, err := runnerRoot(root)
+	report := model.LessonsReport{Root: root}
+	if err != nil {
+		return report, err
+	}
+	for _, kind := range []lessonKind{codeLessons, specLessons} {
+		file, err := readLessons(root, kind.file)
+		if err != nil {
+			return report, err
+		}
+		item := model.LessonFileReport{Path: kind.file, Exists: file.raw != nil,
+			Bytes: len(file.raw), Content: file.content}
+		for _, line := range strings.Split(file.content, "\n") {
+			line = strings.TrimLeft(line, " \t")
+			if strings.HasPrefix(line, "- ") || strings.HasPrefix(line, "* ") {
+				item.Items++
+			}
+		}
+		err = visitReviewHistory(root, kind, func(rel string) (bool, error) {
+			_, err := fsx.PathWithoutLinks(root, rel)
+			if err == nil {
+				item.HistoryReports++
+			}
+			return false, err
+		})
+		if err != nil {
+			return report, err
+		}
+		if kind.name == "code" {
+			report.Code = item
+		} else {
+			report.Spec = item
+		}
+	}
+	return report, nil
+}
+
+func lessonsLimit(limit int) (int, error) {
+	if limit == 0 {
+		return DefaultLessonsLimit, nil
+	}
+	if limit < 1 || limit > 100 {
+		return 0, fmt.Errorf("lessons limit must be between 1 and 100")
+	}
+	return limit, nil
+}
+
+func CollectReviewHistory(root, kind string, limit int) ([]ReviewHistoryReport, error) {
+	limit, err := lessonsLimit(limit)
+	if err != nil {
+		return nil, err
+	}
+	switch kind {
+	case "code":
+		return collectReviewHistory(root, codeLessons, limit)
+	case "spec":
+		return collectReviewHistory(root, specLessons, limit)
+	default:
+		return nil, fmt.Errorf("unknown review history kind %q", kind)
+	}
+}
+
+func collectReviewHistory(root string, kind lessonKind, limit int) ([]ReviewHistoryReport, error) {
+	reports := []ReviewHistoryReport{}
+	remaining := maxHistoryBytes
+	err := visitReviewHistory(root, kind, func(rel string) (bool, error) {
+		content, err := readReviewTail(root, rel, min(remaining, maxReviewBytes))
+		if err != nil {
+			return false, err
+		}
+		reports = append(reports, ReviewHistoryReport{Path: rel, Content: content})
+		remaining -= len(content)
+		return len(reports) == limit || remaining == 0, nil
+	})
+	return reports, err
+}
+
+func readReviewTail(root, rel string, limit int) (string, error) {
+	location, err := fsx.PathWithoutLinks(root, rel)
+	if err != nil {
+		return "", err
+	}
+	file, err := fsx.OpenRegular(location)
+	if err != nil {
+		return "", err
+	}
+	data, readErr := func() ([]byte, error) {
+		info, err := file.Stat()
+		if err != nil {
+			return nil, err
+		}
+		offset := max(0, info.Size()-int64(limit))
+		if _, err := file.Seek(offset, io.SeekStart); err != nil {
+			return nil, err
+		}
+		data, err := io.ReadAll(io.LimitReader(file, int64(limit)))
+		if offset > 0 {
+			for len(data) > 0 && !utf8.RuneStart(data[0]) {
+				data = data[1:]
+			}
+		}
+		return data, err
+	}()
+	if err := errors.Join(readErr, file.Close()); err != nil {
+		return "", fmt.Errorf("read review history %q: %w", rel, err)
+	}
+	// Keep legacy or damaged reports usable without carrying invalid bytes.
+	return strings.ReplaceAll(strings.ToValidUTF8(string(data), ""), "\x00", ""), nil
+}
