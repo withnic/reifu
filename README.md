@@ -13,7 +13,7 @@
 - **薄いグローバル・自己完結型ローカル**: `~/.claude/` 等のグローバル設定を一切書き換えず（ホームディレクトリ直下での実行も無条件で拒否）、プロジェクトローカルで完結。
 - **非破壊 3-way マージ＆ドリフト検知**: 外部ツールで追記された許可ルールを検知し、危険コマンドガード付きで `reifu sync --import` による逆取り込み・横展開が可能。
 - **クロスプラットフォーム検証フック（`reifu hook verify`）**: Windows（PowerShell / cmd / Git Bash）・WSL2・macOS・Linux で同一動作し、`stop_hook_active` 無限ループ防止と未初期化スキップを内蔵。
-- **マルチエージェント自動フェーズ実行（`reifu run` / `reifu logs`）**: `claude` / `codex` / `gemini` / `agy`（Antigravity）から実装担当とレビュー担当を指定し、全フェーズの「実装 → コミット → レビュー＆修正 → コミット」を一気に自動完走（中断再開・レビュー履歴の読み取り専用閲覧・`{prompt}` 引数展開＆`agy` セッション権限適用対応）。
+- **マルチエージェント自動フェーズ実行（`reifu run` / `reifu logs`）**: `claude` / `codex` / `gemini` / `agy`（Antigravity）から担当エージェント（`--agent`）とレビュー担当（`--reviewer`）を指定し、全フェーズの「実装 → コミット → レビュー（既定は指摘のみ＆差し戻しリトライ、`--fix` で直接修正）→ コミット」を一気に自動完走（中断再開・レビュー履歴の読み取り専用閲覧・`{prompt}` 引数展開＆`agy` セッション権限適用対応）。
 - **ゼロ外部依存・シングルバイナリ**: Go 1.23+ 標準ライブラリのみ（`CGO_ENABLED=0` ビルド対応）。
 - **JSONC 1 ファイルでプリセット拡張**: Rust / Electron / C++ 等の新しいスタックも Go コード変更なしで追加可能。
 
@@ -62,9 +62,10 @@ cd my-app && git init
 #    設計・フェーズが揃ったらコミット
 git add -A && git commit -m "docs: add design and phases"
 
-# 3. 実装担当とレビュー担当を指定し、全フェーズを自動完走（実装 → コミット → レビュー＆修正 → コミット）
+# 3. 実装担当とレビュー担当を指定し、全フェーズを自動完走（実装 → コミット → レビュー＆差し戻し → コミット）
 #    対応エージェント: claude / codex / gemini / agy（antigravity）
 #    ※ --reviewer は省略可（省略時は --agent と同一エージェントの新規セッションでレビュー、--no-review で省略可）
+#    ※ 既定はレビューワーが指摘のみを返して担当へ差し戻し（最大 3 回）。--fix でレビューワーが直接修正
 #    ※ --notify（完了・停止時）または --notify=phase（フェーズ完了ごと）でサウンド・デスクトップ通知
 reifu run --agent claude --notify                         # 1 ツールだけで実装＋別セッションレビュー
 reifu run --agent codex --reviewer claude --notify=phase  # 異種クロスレビュー＋フェーズごとに通知
@@ -164,7 +165,7 @@ Claude は `--permission-mode acceptEdits`（`read-only` のときは付けま�
 
 レビュー担当が返答の最後に `REIFU_REVIEW: pass` と書いたときだけ、そのフェーズを完了にして次へ進みます。`fail` や判定がないときは、コミットせずに止まります（[HOWTO](HOWTO.md#レビューの判定で止める)）。
 
-`.reifu.jsonc` の `workflow.gate_steps` に書いたコマンド（ゲート）は、実装・レビューのあと、コミットの前に reifu がサンドボックスの外で動かし、失敗したら出力を付けて同じエージェントに直させます。`ts-electron` では `npm run test:e2e` が入ります。ゲートを変えたら、中身を確かめて `reifu gate approve` で承認してください。エージェントの 1 回の呼び出しの制限時間は `workflow.step_timeout` で、プリセットごとに決まっています（[HOWTO](HOWTO.md#コミットの前に-reifu-が検査するゲート)）。
+`.reifu.jsonc` の `workflow.gate_steps` に書いたコマンド（ゲート）は、実装・レビューのあと、コミットの前に reifu がサンドボックスの外で動かし、失敗したら `docs/prompts/stage1_local.md`〜`stage3_pivot.md` の段階的エスカレーションテンプレートと `FAIL_REASON:` 履歴を使って同じエージェントに直させます。`ts-electron` では `npm run test:e2e` が入ります。ゲートを変えたら、中身を確かめて `reifu gate approve` で承認してください。エージェントの 1 回の呼び出しの制限時間は `workflow.step_timeout` で、プリセットごとに決まっています（[HOWTO](HOWTO.md#コミットの前に-reifu-が検査するゲート)）。
 
 エージェントごとの違いに合わせたいときは、`docs/agents/<agent>.md` にそのエージェントだけへの命令を、`.reifu.jsonc` の `agents.overrides.<agent>` にそのエージェントだけの制限を書きます（[HOWTO](HOWTO.md#エージェントごとに命令と制限を足す)）。`ts-electron` では、Codex に Electron を起動させない設定が最初から入ります。`ts-electron` のコマンドは、開発者モードの `npm run dev`、起動の `npm start`、インストーラーを作る `npm run package`（electron-builder の NSIS で `release/` に作る）、アイコンは `build/icon.png` です。
 
@@ -223,7 +224,7 @@ reifu run ./my-app --agent codex --reviewer claude --stream-json --cancel-on-std
 
 ```sh
 gofmt -s -w . && go vet ./...
-go test -v -race ./...
+go test ./...
 CGO_ENABLED=0 go build ./cmd/reifu
 ```
 

@@ -32,7 +32,12 @@ my-app/
 │   ├── design/                 # 【常に最新】全体設計（ファイル / DB / ADR 含む）
 │   │   ├── 01_project_overview.md
 │   │   ├── 02_data_modeling.md
-│   │   └── 03_architecture.md
+│   │   ├── 03_architecture.md
+│   │   └── 04_architecture_rules.md
+│   ├── prompts/                # 段階的エスカレーション修復テンプレート（Level 1〜3）
+│   │   ├── stage1_local.md
+│   │   ├── stage2_expand.md
+│   │   └── stage3_pivot.md
 │   └── specs/                  # 【機能ごとに増える】仕様書兼チェックリスト
 │       └── README.md
 └── prompts/
@@ -48,7 +53,7 @@ my-app/
 その後、好きな AI エージェントに `prompts/phase0.md` を渡して以下を進めます：
 1. 対話による要件整理と `docs/design/01〜03`・`docs/specs/001_initial_mvp.md` の作成
 2. 規模に応じた最適なフェーズ数（`prompts/phases/01_*.md` 〜 `NN_*.md`）の協議・生成
-3. 設計・フェーズファイルをコミット後、**`reifu run --agent codex --reviewer claude`** で全フェーズの **実装 → コミット → `prompts/review.md` でレビュー＆修正 → コミット** を最後まで一気に自動実行（進捗・台帳・レビュー内容は **`reifu phase list` / `reifu logs` / `reifu logs --review` / `reifu logs -f`** で確認。詳細は「[6. フェーズの自動実行・台帳管理・ログ閲覧](#6-フェーズの自動実行台帳管理ログ閲覧reifu-run--reifu-phase--reifu-logs)」参照）
+3. 設計・フェーズファイルをコミット後、**`reifu run --agent codex --reviewer claude`** で全フェーズの **実装 → コミット → `prompts/review.md` でレビュー（既定は指摘のみ＆差し戻し、`--fix` で直接修正）→ コミット** を最後まで一気に自動実行（進捗・台帳・レビュー内容は **`reifu phase list` / `reifu logs` / `reifu logs --review` / `reifu logs -f`** で確認。詳細は「[6. フェーズの自動実行・台帳管理・ログ閲覧](#6-フェーズの自動実行台帳管理ログ閲覧reifu-run--reifu-phase--reifu-logs)」参照）
 4. MVP 完了後は **`reifu feature`** で仕様と追加フェーズを作成し、`reifu run` で実装を継続
 
 ### パターン B: 自前の仕様書ファイルから始める（`--spec`）
@@ -247,7 +252,7 @@ reifu はレビュー担当に、返答の最後の行へ `REIFU_REVIEW: pass` �
 
 Codex のサンドボックスの中では動かない検査（Electron の E2E など）は、`.reifu.jsonc` の `workflow.gate_steps` に書くと、`reifu run` が実装・レビューのあと、コミットの前にサンドボックスの外で動かします。`ts-electron` では `[["npm", "run", "test:e2e"]]` が入ります。
 
-* 失敗したら、出力の最後の部分を付けて、そのステップの担当にもう一度直させます。既定で 9 回（`AGENTS.md` の修復ループと同じ 3 段階 × 3 回）まで直させ、`workflow.gate_retries`（0〜9）で変えられます。1 コマンドの制限時間は `workflow.gate_timeout`（既定 15 分）です。
+* 失敗したら、プロジェクトの `docs/prompts/stage1_local.md`〜`stage3_pivot.md`（未存在時は内蔵テンプレートへフォールバック）へタスク仕様・変更ファイル一覧・過去の失敗履歴・ゲート出力を展開して、そのステップの担当にもう一度直させます。既定で 9 回（`AGENTS.md` の段階的エスカレーション修復と同じ 3 段階 × 最大 3 回）まで直させ、`workflow.gate_retries`（0〜9）で変えられます。エージェントが最終行に `FAIL_REASON:` を出力したか同一エラーが続いた場合は失敗履歴を引き継いで即座に次 Level へ昇格し、Level 3 で `FAIL_REASON:` が出た場合は早期打ち切りします。1 コマンドの制限時間は `workflow.gate_timeout`（既定 15 分）です。
 * 直しきれなければ、そのフェーズは `gate_failed` で止まり、変更はコミットせずに残ります。直してから `reifu run --resume` で、ゲートからやり直せます。
 * ゲートはサンドボックスの外で動くので、エージェントが書き換えたゲートは動かしません。`reifu gate` で中身と承認の状態を確かめ、`reifu gate approve` で承認します。プリセットで入ったゲートは最初から承認済みです。承認は `%LOCALAPPDATA%\reifu\gate-approvals.json`（macOS・Linux はユーザーのキャッシュのフォルダーの `reifu/`）に残ります。
 * `reifu run --dry-run` と `reifu status` にもゲートが出ます。
