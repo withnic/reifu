@@ -10,14 +10,14 @@
 
 ```text
 cmd/reifu/main.go               # CLIエントリーポイント・フラグ解析・終了コード制御
-  └── internal/app/             # サブコマンド別ユースケース（new / init / link / sync / status / preset / hook / scan / run / logs / phase / version）
+  └── internal/app/             # サブコマンド別ユースケース（new / init / link / sync / status / preset / hook / scan / feature / run / logs / lessons / phase / version）
         ├── internal/model/     # ドメインモデル・定数・バリデーション・構造化エラー型（依存なし）
         ├── internal/jsonc/     # ゼロ依存 JSONC ストリッパー・パーサー・コメント保持編集
         ├── internal/compiler/  # .reifu.jsonc <-> Claude JSON / Codex TOML / Gemini JSON 変換・3wayマージ
         ├── internal/codextrust/ # Codex 利用者設定の信頼確認・明示的な登録
         ├── internal/syncer/    # .reifu.state.json を使ったドリフト検知・--import 逆取り込みエンジン
         ├── internal/scan/      # Git 差分の機密チェック・許可リスト・結果の伏字化
-        ├── internal/runner/    # `reifu run` フェーズ実装→コミット→レビュー→コミット自動オーケストレーター
+        ├── internal/runner/    # `reifu run` / `reifu feature` オーケストレーター（設計Q&A・実装・レビュー差し戻し・コミット）
         ├── internal/template/  # go:embed 内蔵プリセット + カスタムデリミタ（[[ .Var ]]）展開エンジン
         ├── internal/sysenv/    # OS・WSL2・FS境界（NTFS vs ext4）自動判別アダプタ
         └── internal/fsx/       # パス境界検証・アトミック書き込み・リンク生成・inode検証・排他ロック
@@ -62,14 +62,18 @@ reifu/
 │   │   ├── status_cmd.go
 │   │   ├── preset_cmd.go
 │   │   ├── hook_cmd.go
+│   │   ├── feature_cmd.go
 │   │   ├── run_cmd.go
 │   │   ├── logs_cmd.go
+│   │   ├── lessons_cmd.go
 │   │   ├── phase_cmd.go
 │   │   └── version_cmd.go
 │   ├── runner/
-│   │   ├── runner.go                   # フェーズ実行→レビュー→コミット自動ループ・中断再開・レポート生成
+│   │   ├── runner.go                   # フェーズ実行→レビュー（差し戻し/--fix）→コミット自動ループ・中断再開・レポート生成
+│   │   ├── feature.go                  # `reifu feature` 設計Q&A→仕様/フェーズ生成→設計レビュー→スキャン→コミット
+│   │   ├── lessons.go                  # レビュー知見（docs/lessons/*.md）の読み込み・自動注入・過去履歴からの抽出
 │   │   ├── steps.go                    # 実装・レビュー各ステップ、子プロセス起動・ストリーミング・ハートビート
-│   │   ├── agents.go                   # claude / codex / gemini / agy 起動コマンド解決
+│   │   ├── agents.go                   # claude / codex / gemini / agy 起動コマンド解決（読み取り専用レビュー対応）
 │   │   ├── agy_output.go               # agy stream-json / json 解析・失敗判定・コマンド履歴抽出
 │   │   ├── git.go                      # ローカル git status / add(除外pathspec付き) / commit / diff --stat
 │   │   ├── logs.go                     # `reifu logs` 用読み取り専用ログ・レビュー・追従リーダー
@@ -81,6 +85,7 @@ reifu/
 │   │   ├── config.go
 │   │   ├── state.go
 │   │   ├── run_state.go                # RunnerConfig / RunState / PhaseRunRecord / ValidateRunID
+│   │   ├── feature_state.go            # FeatureSession / FeaturePlan / FeatureEvent / FeatureTurn
 │   │   ├── phase_ledger.go             # PhaseLedger / PhaseListReport / PhaseMarkReport
 │   │   ├── errors.go
 │   │   └── model_test.go
@@ -119,6 +124,7 @@ reifu/
 │   │       │   ├── README.md.tmpl
 │   │       │   ├── phase0.md.tmpl
 │   │       │   ├── add_feature.md.tmpl
+│   │       │   ├── spec_review.md.tmpl
 │   │       │   ├── review.md.tmpl
 │   │       │   └── phases/
 │   │       │       └── .gitkeep
@@ -164,6 +170,7 @@ reifu/
 └── prompts/
     ├── README.md
     ├── add_feature.md
+    ├── spec_review.md
     ├── review.md
     └── phases/
         └── .gitkeep
@@ -406,6 +413,22 @@ Windows では、状態ファイル（`.reifu.run.json` / `run.json`）のアト
 * Claude Code は IANA の時間帯の名前を出すが、Windows には時間帯のデータベースがないので、`time/tzdata` を埋め込む（バイナリが約 450 KB 増える）。
 * 上限で止まったフェーズは普通の失敗と同じ扱い（Exit 1・同じ手順から再開）にし、ほかのエージェントへの自動の切り替えはしない。始めるときに断るのは、同じところで止まるのが分かっているため。
 * エージェントに解除させないため、全プリセットの `deny_commands` に `reifu limits clear*` を入れる。
+
+### ADR-026 — レビュー知見の Git 管理蓄積・自動注入と `reifu lessons`（2026-12-01）
+
+* **背景**: `.reifu/runs/` や `.reifu/features/` のレビューレポートは Git 管理外のローカルログであり、次フェーズ・次機能や別 PC へ知見が引き継がれない。また、レビュープロンプトだけに観点を書くとレビューワーしか見ず、実装・設計の最初から同じ指摘を回避できない。
+* **決定**:
+  1. コードレビュー用の `docs/lessons/code_review.md` と仕様・設計レビュー用の `docs/lessons/spec_review.md`（Git 管理・各 64 KiB 上限）を設け、存在すれば `reifu run` / `reifu feature` の担当エージェントとレビューワー双方のプロンプトへ自動注入する。
+  2. 差し戻し修正（`review_fix`）および `--fix` 時に、今後の再発防止に効く一般的なルールだけを 1〜2 行で重複統合しつつ追記させる（個別バグや秘密情報は書かせない）。
+  3. 既に溜まっている過去レビュー履歴から振り返り抽出できるよう `reifu lessons`（`show` / `extract`）を設け、1 ファイル 8 KiB・種別合計 128 KiB・直近 20 件（`--limit` 変更可）の上限付きで安全に収集・整理・機密スキャン・自動コミットする。
+* **採用理由**: 実装・設計の最初から過去の学びを踏まえることで差し戻し回数自体を減らしつつ、既存のローカルレビュー履歴も無駄なくプロジェクトの共有資産へ昇格できるため。
+
+### ADR-025 — `reifu feature` による機能追加の一本化・`agent` 統一・差し戻し既定レビュー（2026-12-01）
+
+* **機能追加の保守一本化**: CLI 対話とコンパニオン（shikiban）で機能追加の実行経路を分けず、`reifu feature` 単一エンジンへ統一する。各エージェント固有の対話 TUI に依存せず、既存の非対話呼び出し基盤の上でターン制 Q&A（`REIFU_FEATURE: need_input` / `ready` / `incomplete`）を回すことで、`claude` / `codex` / `gemini` / `agy` およびカスタムエージェントすべてで同一の挙動・テスト容易性・セッション永続化（`.reifu/features/`）を実現する。コンパニオンは `--stream-json`（または `--json`）で `waiting_input` を受けて回答を集め、`--resume --reply` で再開する 1 ターン往復モデルにより、`reifu run` と同じプロセス連携方式で扱える。
+* **ロール名称の統一（`implementer` → `agent`）**: 実装だけでなく設計（`reifu feature`）にも使う主担当を `agent`、レビュー担当を `reviewer` に統一する。CLI（`--implementer`）と `.reifu.jsonc`（`runner.implementer`）ではエイリアスを残して既存利用者の設定を壊さず、JSON 出力は `agent` へ置き換える（旧チェックポイント読み込み時のみフォールバック受理）。
+* **レビューは既定で指摘のみ＆差し戻しリトライ、`--fix` で直接修正**: レビューワーに無条件でファイル編集させると設計意図とずれた修正や権限問題が起きやすいため、既定では組み込みレビューワーを読み取り専用方針（`claude` は `acceptEdits` なし、`codex` は `-s read-only`、`agy` は `accept-edits` なし）で起動して指摘のみを返し、不合格時は担当エージェント（`--agent`）へ差し戻して最大 3 回（`--review-retries` で変更可）まで修正・ゲート・再レビューする。従来の直接修正が必要な場合のみ `--fix`（または `runner.review_fix: true`）を明示する。
+* **レビュープロンプトの分離（`prompts/review.md` と `prompts/spec_review.md`）**: `prompts/review.md` はコード実装レビュー専用（`reifu run`）として維持し、仕様書・設計書・フェーズ計画レビュー専用に `prompts/spec_review.md`（テンプレート: `spec_review.md.tmpl`）を新設して `reifu feature` から読み込む（未存在時は内蔵フォールバック）。これにより、利用者がコードレビューと仕様レビューそれぞれの独自観点を独立して追記・管理できる。
 
 ### ADR-024 — ほかの AI から agy を動かす防止をやめる（2026-12-01）
 

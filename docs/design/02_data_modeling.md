@@ -100,10 +100,15 @@
     "allow": [{ "rule": "api-key", "path": "testdata/*.txt" }]
   },
 
-  // 任意: `reifu run` フェーズ実行・レビュー自動化ランナー設定（省略時はCLIフラグのみで動作）
+  // 任意: `reifu run` / `reifu feature` ランナー設定（省略時はCLIフラグのみで動作）
   "runner": {
-    "implementer": "codex",
+    // 主担当エージェント（旧キー "implementer" はエイリアスとして受理。同時指定不可）
+    "agent": "codex",
     "reviewer": "claude",
+    // 任意: true でレビューワーが直接修正（既定 false＝指摘のみ＆担当エージェントへ差し戻し）
+    "review_fix": false,
+    // 任意: 差し戻し修正の最大回数（0〜9、既定 3）
+    "review_retries": 3,
     // 任意: "off"（既定） | "end" | "phase"
     "notify": "off",
     // 内蔵エージェント（claude / codex / gemini / agy）の起動引数上書きやカスタム定義（シェル非経由）
@@ -185,7 +190,8 @@ type ReifuConfig struct {
    * **危険構成ガード**: `sandbox.mode == "danger-full-access"` かつ `sandbox.approval_policy == "never"` の同時指定は、完全無確認・無サンドボックス暴走を防ぐためバリデーションエラーとする。
 7. **インジェクション防止（改行・制御文字禁止）**: `allow_commands`、`deny_commands`、`deny_paths`、`hooks.verify_command*`、`project.name` に改行文字（`\r`, `\n`）や NUL バイト（`\x00`）が含まれる場合はエラーとする。
 8. **`runner`**:
-   * `runner.implementer` / `runner.reviewer`: 省略または空文字許容。指定時は `^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$` に一致すること。
+   * `runner.agent` / `runner.implementer`（エイリアス） / `runner.reviewer`: 省略または空文字許容。指定時は `^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$` に一致すること。`runner.agent` と `runner.implementer` の同時指定はエラー。
+   * `runner.review_retries`: 省略時は既定 `3`。指定時は `0` 以上 `9` 以下の整数。
    * `runner.notify`: 省略、空文字、`off`、`end`、`phase` のいずれか。
    * `runner.agents`: キーは上記パターンに一致し、値は空でない `[]string`（`argv[0]` の空白のみ不可）。全要素に制御文字（`\r`, `\n`, `\x00` 等）を含まないこと。また `argv[0]`（実行ファイル名）にプロンプトプレースホルダ `{prompt}` を含めることは禁止し、`argv[1:]` でのみ許容する。
 
@@ -479,8 +485,10 @@ type ReifuConfig struct {
 | `reifu preset apply <name> [dir]` | `--dry-run`, `--json` | プリセットで決まる設定（`project.preset`・`allow_commands`・`strict_allow_commands`・`hooks`・`workflow`）を新しいプリセットにし、`deny_commands` を合わせる。ほかのキーは残す。元の設定を `.reifu.jsonc.bak` に保存し、`AGENTS.md` の Development commands の節・`.gitignore`・生成時のままの `prompts/add_feature.md`・`prompts/README.md` を更新して sync する。 |
 | `reifu scan [dir]` | `--range <rev>..<rev>` または `--unpushed` / `--strict` / `--json` | 作業ツリーまたはコミットごとの追加行と追加ファイル名を検査し、伏せた値を返す。 |
 | `reifu hook verify [dir]` | （なし） | `.reifu.jsonc` の `workflow.verify_steps` をシェル非経由で順次実行するクロスプラットフォーム検証フック。`stop_hook_active: true`、`BLOCKED_REPORT.md` 存在、`workflow.require_files` 未存在時は Exit `0` でスキップ。Git 作業ツリーではステップの前に機密チェックを行う。未定義 npm スクリプトは該当ステップをスキップする。失敗時は `stderr` へ出力し Exit `2`（`stdout` 非汚染）。 |
-| `reifu run [dir]` | `--implementer <agent>` / `--reviewer <agent>` / `--phase <name>` / `--from <name>` / `--no-review` / `--no-commit` / `--allow-dirty` / `--resume` / `--skip-completed` / `--timeout <dur>` / `--notify[=mode]` / `--dry-run` / `--json` | `prompts/phases/*.md` を辞書順に「実装 → コミット → `prompts/review.md` レビュー → コミット」で自動実行。`claude` / `codex` / `gemini` / `agy`（`antigravity`）対応。進捗を `.reifu.run.json`、ログ・レビュー結果を `.reifu/runs/<run-id>/` へ保存。`--notify` で完了／停止時の通知音・OS 通知に対応。 |
+| `reifu feature [request...]` | `--dir <dir>` / `--file <path>` / `--agent <agent>` / `--reviewer <agent>` / `--no-review` / `--fix` / `--review-retries <N>` / `--no-commit` / `--allow-dirty` / `--resume` / `--session <id>` / `--reply <text>` / `--reply-file <path>` / `--single-turn` / `--timeout <dur>` / `--notify[=mode]` / `--dry-run` / `--json` / `--stream-json` / `--cancel-on-stdin-eof` | 機能追加の対話 Q&A → 仕様書（`docs/specs/`）・設計書更新・フェーズ計画（`prompts/phases/`）生成 → 設計レビュー（既定は読み取り専用＆差し戻しリトライ、`--fix` で直接修正）→ 機密スキャン → 自動コミット。セッションを `.reifu/features/` に保存し、CLI 対話とコンパニオンの 1 ターン往復（`waiting_input` → `--resume --reply`）に両対応（仕様 028）。 |
+| `reifu run [dir]` | `--agent <agent>`（エイリアス `--implementer`） / `--reviewer <agent>` / `--fix` / `--review-retries <N>` / `--phase <name>` / `--from <name>` / `--no-review` / `--no-commit` / `--allow-dirty` / `--resume` / `--skip-completed` / `--timeout <dur>` / `--notify[=mode]` / `--dry-run` / `--json` / `--stream-json` | `prompts/phases/*.md` を辞書順に「実装 → コミット → `prompts/review.md` レビュー（既定は指摘のみ＆差し戻しリトライ、`--fix` で直接修正）→ コミット」で自動実行。`claude` / `codex` / `gemini` / `agy`（`antigravity`）対応。進捗を `.reifu.run.json`、ログ・レビュー結果を `.reifu/runs/<run-id>/` へ保存。`--notify` で完了／停止時の通知音・OS 通知に対応。 |
 | `reifu logs [dir]` | `--list` / `--run <id>` / `--phase <name>` / `--review` / `-f` (`--follow`) / `--json` | `reifu run` の実行進捗サマリー・実装ログ・レビューレポートを安全に読み取り専用で閲覧（`-f` は都度クローズ方式でロック競合ゼロ）。 |
+| `reifu lessons [show\|extract] [dir]` | `show`: `--json`<br>`extract`: `--kind <all\|code\|spec>` / `--agent <agent>` / `--limit <N>` / `--no-commit` / `--allow-dirty` / `--dry-run` / `--timeout <dur>` / `--json` | `docs/lessons/code_review.md`・`docs/lessons/spec_review.md` の状態と履歴件数を表示。`extract` で `.reifu/runs/`・`.reifu/features/` の過去レビューから再発防止知見を抽出・整理し、機密スキャン後に自動コミット（仕様 029）。 |
 | `reifu phase list [dir]` | `--json` | 現在のフェーズごとに台帳とラン履歴から完了／未完了と決め手（`ledger` / `run` / `none`）と実装・レビューのコミットを表示。台帳のみに残る項目は `orphans` として出力。 |
 | `reifu phase mark <name>...` | `--dir <dir>` / `--no-commit` / `--dry-run` / `--json` | 指定フェーズを `prompts/phases/completed.json` に `completed`（`source: "manual"`）で記録し、既定では台帳ファイルのみを固定メッセージ `chore(phase): mark completed <name>[, ...]` でコミット。 |
 | `reifu phase unmark <name>...` | `--dir <dir>` / `--no-commit` / `--dry-run` / `--json` | 指定フェーズを `prompts/phases/completed.json` に `pending`（`source: "manual"`）で記録し、既定では台帳ファイルのみを固定メッセージ `chore(phase): mark pending <name>[, ...]` でコミット。 |
@@ -573,7 +581,11 @@ type ReifuConfig struct {
 
 利用の上限（仕様 016）: 組み込みのエージェントの手順が失敗したら、その試行の出力の最後の 64 KiB から上限のメッセージを探す。見つけたら、`run.json` のフェーズと `phase_failed` イベントに `failure_kind: "usage_limit"`・`limit_agent`・`limit_until`（RFC 3339。読めなければ省く）・`limit_message`（500 文字まで）を入れ、`summary.md` の Status を `failed (usage limit until <時刻>)` にする。フェーズの状態・終了コード・再開の手順は普通の失敗と同じ。利用者ごとの記録は `os.UserCacheDir()/reifu/agent-limits.json`（`{"version":1,"agents":{"<agent>":{"detected_at","until","message","project","run_id"}}}`）で、`until` を過ぎた・そのエージェントの手順が成功した・`reifu limits clear <agent>` のときに消える。`status --json` の `agent_limits` は上限中のエージェントだけを出し、`has_issues` には入れない。上限中の実装担当・レビュー担当では `reifu run` が Exit 1 で始まらず、`--stream-json` の `run_failed` に `failure_kind`・`limit_agent`・`limit_until` が入る。`reifu limits clear <agent> --json` は `{"agent":"codex","cleared":true}`。
 
-レビューの判定と実装の報告（仕様 022）: reifu はレビューの指示の後ろに判定の書き方を、実装の指示の後ろに報告の書き方を足す。レビュー担当の出力のうち `REIFU_REVIEW:` で始まる最後の行（前後の空白・大文字小文字・`>`・`*`・`` ` ``・`_`・`-` を無視）の値が `pass` なら合格、`fail`・ほかの値・行がないときは失敗にする。フェーズの記録と `phase_failed` に `review_verdict`（`pass` / `fail` / `none`）を入れ、失敗なら `failure_kind: "review_failed"`・`error` に判定の前の 3 行まで（300 文字まで）を入れ、レビューのレポートの最後に `## Verdict` を書く。レビューのコミットと台帳の記録はせず、変更は作業ツリーに残し、`resume_step` は `review` のまま（Exit 2）。実装担当の出力に `REIFU_IMPLEMENT: incomplete` の行があれば、実装のコミットの前で `failure_kind: "implement_incomplete"` にする（再開は実装から）。
+レビューの判定と差し戻し・実装の報告（仕様 022・028）: reifu はレビューの指示の後ろに判定の書き方を、実装の指示の後ろに報告の書き方を足す。レビュー担当の出力のうち `REIFU_REVIEW:` で始まる最後の行（前後の空白・大文字小文字・`>`・`*`・`` ` ``・`_`・`-` を無視）の値が `pass` なら合格、`fail`・ほかの値・行がないときは不合格とする。既定（`--fix` なし・`runner.review_fix: false`）ではレビュー担当を読み取り専用方針で起動して指摘のみを返し、不合格時は担当エージェント（`--agent`）へ差し戻して修正→ゲート→再レビューを最大 `review_retries` 回（既定 `3`、`0..9`）繰り返す（`review_attempts` を記録）。`--fix` 指定時（または `runner.review_fix: true`）はレビュー担当が直接修正し、不合格時に差し戻さず即停止する。最終的に不合格ならフェーズの記録と `phase_failed` に `review_verdict`（`fail` / `none`）・`failure_kind: "review_failed"`・`error`（判定の前の 3 行まで・300 文字まで）を入れ、レビューのレポートの最後に `## Verdict` を書く。レビューのコミットと台帳の記録はせず、変更は作業ツリーに残し、`resume_step` は `review` のまま（Exit 2）。実装担当の出力に `REIFU_IMPLEMENT: incomplete` の行があれば、実装のコミットの前で `failure_kind: "implement_incomplete"` にする（再開は実装から）。
+
+`agent` 統一と `reifu feature` の JSON / NDJSON（仕様 028）: `RunState`・`RunPlan`・`PhaseRunRecord` の JSON 出力は `implementer` / `implement_agent` を `agent` へ置き換える（旧チェックポイント読み込み時のみ旧キーをフォールバック受理）。`RunState` / `RunPlan` には `review_fix`・`review_retries` を含め、`PhaseRunRecord` には `review_attempts` を含める。`reifu feature` のセッション状態（`FeatureSession`）は `.reifu/features/latest.json` と `.reifu/features/<session-id>/session.json` に保存し、`status` は `planning` / `waiting_input` / `reviewing` / `committing` / `completed` / `failed` / `blocked` をとる。`reifu feature --json` は `FeaturePlan`（dry-run）または `FeatureSession` を単一 JSON で返し、`--stream-json` は `feature_plan` / `feature_started` / `step_started` / `log` / `heartbeat` / `step_completed` / `secret_scan_failed` / `commit` / `feature_waiting_input` / `feature_completed` / `feature_failed` を NDJSON で出力する。`waiting_input` 到達時は質問一覧（`pending_questions` / `pending_message`）を返して Exit 0 で終了し、次回 `reifu feature --resume [--session <id>] --reply <text>`（または `--reply-file`）で再開する。
+
+レビュー知見ファイルと `reifu lessons`（仕様 029）: `docs/lessons/code_review.md` と `docs/lessons/spec_review.md`（UTF-8・LF・各 64 KiB まで・Git 管理対象）が存在すれば、`reifu run` は実装担当・レビューワー双方へ `code_review.md` を、`reifu feature` は設計担当・レビューワー双方へ `spec_review.md` を自動注入する。差し戻し修正（`review_fix`）および `--fix` 時には、再発防止の一般的ルールのみ 1〜2 行で重複なく追記・統合する指示を付与する。`reifu lessons [show] --json` は `{"root","code":{"path","exists","items","bytes","history_reports","content"},"spec":{...}}` を返し、`reifu lessons extract --json` は `{"root","kind","agent","dry_run","code_reports","spec_reports","updated_files","commit","warnings"}` を返す。
 
 ゲートとステップの制限時間（仕様 017）: `workflow.gate_steps`（`verify_steps` と同じ形。既定は空）・`gate_retries`（0〜9、既定 9）・`gate_timeout`（1s〜2h、既定 15m）・`step_timeout`（1m〜24h）。ゲートは実装・レビューのあと、コミットの前（`implement_commit`・`review_commit` の手順の先頭）に reifu がサンドボックスの外で動かし、失敗したらそのステップの担当に、フェーズのプロンプトと失敗の出力（最後の 16 KiB）・回数・段階（3 回ごとに Level 1〜3）を渡して直させる。出力はフェーズの `implement.log` に足し、イベントは `implement_gate`・`review_gate`（`gate_command`・`attempt`）と、直す呼び出しの `implement_gate_fix`・`review_gate_fix`。フェーズの記録に `gate_attempts` を足し、直しきれなければ `failure_kind: "gate_failed"`・`gate_command` で失敗にする（Exit 2・同じ手順から再開）。承認は `os.UserCacheDir()/reifu/gate-approvals.json`（`{"version":1,"projects":{"<正規化したルート>":{"gate_steps","gate_retries","gate_timeout","approved_at","project"}}}`）に残し、ゲートが空でなく承認と違えば `reifu run` は Exit 1 で始まらず `failure_kind: "gate_unapproved"`。`reifu gate --json` と `status --json` の `gate` は `{"gate":{...},"approved":{...},"approved_at":"...","is_approved":true}` で、承認されていないゲートは `has_issues` に入れる。`step_timeout` は `--timeout` を付けなかったときの制限時間で、どちらもなければ 30 分。時間切れのフェーズと `phase_failed`・`run_failed` に `failure_kind: "timeout"`・`timeout`（例 `"30m0s"`）を入れる。`run_plan`・`run_started` に `step_timeout`（無制限なら省く）と `gate`（空なら省く）を入れる。`verify_steps` があってゲートが空なら、ラン（`--dry-run` も）の始まりに標準エラーと `run_started` の `warning` で知らせる（仕様 024。ランは止めない）。
 
