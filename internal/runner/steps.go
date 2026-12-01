@@ -75,7 +75,7 @@ func (e *execution) runPhase(ctx context.Context, i int, p *model.PhaseRunRecord
 		return err
 	}
 	if step == implementStep {
-		p.ImplementAgent = e.implementer.Name
+		p.Agent = e.implementer.Name
 		if e.gitRepo && p.BaseCommit == "" {
 			head, err := currentHead(ctx, e.Root)
 			if err != nil {
@@ -143,15 +143,29 @@ func (e *execution) runPhase(ctx context.Context, i int, p *model.PhaseRunRecord
 		if err := e.transition(p, model.PhaseReviewing, reviewStep); err != nil {
 			return err
 		}
-		if err := e.review(ctx, i, p); err != nil {
+		if err := e.reviewLoop(ctx, i, p); err != nil {
 			return err
+		}
+		if !e.run.ReviewFix && p.ReviewAttempts > 0 && !e.gate.Empty() {
+			// Keep the final verdict valid by verifying without another edit.
+			failure, err := e.runGate(ctx, i, p, reviewStep+"_gate", 0)
+			if err != nil {
+				return err
+			}
+			if failure != nil {
+				p.GateCommand = failure.command
+				return &GateFailedError{Command: failure.command, Detail: failure.detail}
+			}
+			p.GateCommand = ""
 		}
 		if err := e.beforeCommit(ctx, p, model.PhaseReviewing, reviewCommitStep); err != nil {
 			return err
 		}
 	}
-	if err := e.passGate(ctx, i, p, reviewStep, e.reviewer, e.reviewPath); err != nil {
-		return err
+	if e.run.ReviewFix {
+		if err := e.passGate(ctx, i, p, reviewStep, e.reviewer, e.reviewPath); err != nil {
+			return err
+		}
 	}
 	if err := e.scanBeforeCommit(ctx, i, p, reviewCommitStep); err != nil {
 		return err
@@ -210,6 +224,7 @@ func (e *execution) stepCompleted(i int, p *model.PhaseRunRecord, step, agent, s
 	}
 	event := e.phaseEvent(model.EventStepCompleted, i, p)
 	event.Step, event.Agent, event.Commit, event.Path, event.ElapsedMS = step, agent, sha, path, elapsed.Milliseconds()
+	event.Attempt = reviewAttempt(p, step)
 	e.emit(event)
 }
 
@@ -327,15 +342,85 @@ func (e *execution) implement(ctx context.Context, i int, p *model.PhaseRunRecor
 	return nil
 }
 
-func (e *execution) review(ctx context.Context, i int, p *model.PhaseRunRecord) error {
-	prompt, err := readText(e.Root, reviewPrompt)
+func reviewAttempt(p *model.PhaseRunRecord, step string) int {
+	switch step {
+	case reviewStep:
+		return p.ReviewAttempts + 1
+	case reviewFixStep:
+		return p.ReviewAttempts
+	default:
+		return 0
+	}
+}
+
+func (e *execution) reviewLoop(ctx context.Context, i int, p *model.PhaseRunRecord) error {
+	for {
+		start := time.Now()
+		output, verdictErr, err := e.review(ctx, i, p)
+		if err != nil {
+			return err
+		}
+		if verdictErr == nil {
+			return nil
+		}
+		e.stepCompleted(i, p, reviewStep, e.reviewer.Name, "", p.ReviewReport, time.Since(start))
+		if e.run.ReviewFix || p.ReviewAttempts >= e.run.ReviewRetries {
+			return verdictErr
+		}
+		p.ReviewAttempts++
+		if err := e.save(); err != nil {
+			return err
+		}
+		start = time.Now()
+		if err := e.fixReview(ctx, i, p, output); err != nil {
+			return err
+		}
+		e.stepCompleted(i, p, reviewFixStep, e.implementer.Name, "", p.ImplementLog, time.Since(start))
+		if err := e.passGate(ctx, i, p, reviewFixStep, e.implementer, e.implementPath); err != nil {
+			return err
+		}
+	}
+}
+
+func (e *execution) fixReview(ctx context.Context, i int, p *model.PhaseRunRecord, output []byte) error {
+	prompt, err := readText(e.Root, p.File)
 	if err != nil {
 		return err
 	}
-	metadata := fmt.Sprintf("# Phase %s\n\nFile: %s\n\nImplementer: %s\n\nImplementation commit: %s\n\n## Implementation diff stat\n\n%s\n",
-		p.Name, p.File, firstSet(p.ImplementAgent, e.run.Implementer), firstSet(p.ImplementCommit, "(none)"), p.ImplementDiff)
+	prompt = fmt.Appendf(prompt, "\n\n---\n\n## レビュー差し戻し（%d / %d 回目）\n\n", p.ReviewAttempts, e.run.ReviewRetries)
+	prompt = append(prompt, "以下のレビュー指摘を確認し、必要な修正を行ってください。テストの削除・緩和・スキップは禁止です。\n\n### レビュー出力（末尾）\n\n"...)
+	prompt = append(prompt, lastBytes(output, 16<<10)...)
+	prompt = append(prompt, implementReportInstruction...)
+	log, err := e.openPhaseLog(p)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(log, "[%s] %s %d/%d (%s)\n", time.Now().UTC().Format(time.RFC3339), reviewFixStep, p.ReviewAttempts, e.run.ReviewRetries, e.implementer.Name)
+	capture := &outputCapture{}
+	if err == nil {
+		_, err = e.agent(ctx, i, p, reviewFixStep, e.implementer, e.implementPath, p.ImplementLog, prompt, io.MultiWriter(log, capture))
+	}
+	if err := errors.Join(checkBlocked(e.Root), err, log.Close()); err != nil {
+		return err
+	}
+	if incomplete, reason := reportsIncomplete(capture.String()); incomplete {
+		return &ImplementIncompleteError{Reason: reason, Log: p.ImplementLog}
+	}
+	return nil
+}
+
+func (e *execution) review(ctx context.Context, i int, p *model.PhaseRunRecord) ([]byte, *ReviewFailedError, error) {
+	prompt, err := readText(e.Root, reviewPrompt)
+	if err != nil {
+		return nil, nil, err
+	}
+	prior, err := readText(e.Root, p.ReviewReport)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, nil, err
+	}
+	metadata := fmt.Sprintf("# Phase %s\n\nFile: %s\n\nAgent: %s\n\nImplementation commit: %s\n\n## Implementation diff stat\n\n%s\n",
+		p.Name, p.File, firstSet(p.Agent, e.run.Agent), firstSet(p.ImplementCommit, "(none)"), p.ImplementDiff)
 	input := append([]byte(metadata+"\n---\n\n"), bytes.TrimRight(prompt, "\n")...)
-	input = append(input, reviewVerdictInstruction...)
 	var output bytes.Buffer
 	_, agentErr := e.agent(ctx, i, p, reviewStep, e.reviewer, e.reviewPath, p.ReviewReport, input, &output)
 	blockedErr := checkBlocked(e.Root)
@@ -343,12 +428,24 @@ func (e *execution) review(ctx context.Context, i int, p *model.PhaseRunRecord) 
 	// the output even if Git can no longer provide a diff.
 	stat, statErr := e.stat(ctx, p.ReviewBase)
 	var report strings.Builder
-	fmt.Fprintf(&report, "%s\n## Reviewer output (%s)\n\n%s\n\n## Review diff stat\n\n%s\n",
-		metadata, e.reviewer.Name, output.String(), stat)
+	if len(prior) == 0 {
+		report.WriteString(metadata)
+	} else {
+		// Demote the previous final verdict into its round's history.
+		if at := bytes.LastIndex(prior, []byte("\n## Verdict\n\n")); at >= 0 {
+			report.Write(prior[:at])
+			report.WriteString("\n#")
+			report.Write(prior[at+1:])
+		} else {
+			report.Write(prior)
+		}
+	}
+	fmt.Fprintf(&report, "\n## Review round %d\n\n### Reviewer output (%s)\n\n%s\n\n### Review diff stat\n\n%s\n",
+		reviewAttempt(p, reviewStep), e.reviewer.Name, output.String(), stat)
 	if err := errors.Join(blockedErr, agentErr, statErr); err != nil {
 		fmt.Fprintf(&report, "\n## Step error\n\n%s\n", err)
 	}
-	var verdictErr error
+	var verdictErr *ReviewFailedError
 	if errors.Join(blockedErr, agentErr, statErr) == nil {
 		verdict, reason := parseReviewVerdict(output.String())
 		p.ReviewVerdict = verdict
@@ -358,7 +455,7 @@ func (e *execution) review(ctx context.Context, i int, p *model.PhaseRunRecord) 
 		}
 	}
 	saveErr := fsx.WriteFileAtomic(e.Root, p.ReviewReport, []byte(report.String()))
-	return errors.Join(blockedErr, agentErr, statErr, saveErr, verdictErr)
+	return output.Bytes(), verdictErr, errors.Join(blockedErr, agentErr, statErr, saveErr)
 }
 
 func (e *execution) banner(i int, p *model.PhaseRunRecord, step string, a AgentCommand, event, sha, path string, elapsed time.Duration) {
@@ -371,6 +468,13 @@ func (e *execution) agent(ctx context.Context, i int, p *model.PhaseRunRecord, s
 	prompt = bytes.TrimPrefix(prompt, []byte{0xef, 0xbb, 0xbf})
 	if !a.IsCustom {
 		prompt = withPromptAddition(prompt, a.Name, e.promptAdditions[a.Name])
+	}
+	if step == reviewStep {
+		instruction := reviewReadOnlyInstruction
+		if e.run.ReviewFix {
+			instruction = reviewVerdictInstruction
+		}
+		prompt = append(prompt, instruction...)
 	}
 	var cmdArgs []string
 	var stdin io.Reader
@@ -392,6 +496,8 @@ func (e *execution) agent(ctx context.Context, i int, p *model.PhaseRunRecord, s
 	}
 	event := e.phaseEvent(model.EventStepStarted, i, p)
 	event.Step, event.Agent, event.Path = step, a.Name, path
+	attempt := reviewAttempt(p, step)
+	event.Attempt = attempt
 	if a.IsCustom {
 		event.Warning = fmt.Sprintf("executing custom agent %q: %q", a.Name, a.Argv)
 		fmt.Fprintf(e.Progress, "warning: %s\n", event.Warning)
@@ -406,6 +512,7 @@ func (e *execution) agent(ctx context.Context, i int, p *model.PhaseRunRecord, s
 		stream.onText = func(text string) {
 			event := e.phaseEvent(model.EventLog, i, p)
 			event.Step, event.Agent, event.Text = step, a.Name, text
+			event.Attempt = attempt
 			e.emit(event)
 		}
 	}
@@ -430,6 +537,7 @@ func (e *execution) agent(ctx context.Context, i int, p *model.PhaseRunRecord, s
 					} else {
 						event := e.phaseEvent(model.EventHeartbeat, i, p)
 						event.Step, event.Agent, event.ElapsedMS = step, a.Name, now.Sub(start).Milliseconds()
+						event.Attempt = attempt
 						e.emit(event)
 					}
 					stream.last = now

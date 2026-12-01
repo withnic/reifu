@@ -33,6 +33,18 @@ const reviewVerdictInstruction = `
 フックなどのあとにもう一度返答するときも、最後の行に判定を書き直してください。
 `
 
+const reviewReadOnlyInstruction = `
+
+---
+
+## 指摘のみモード（reifu が読みます）
+
+このモードでは以下の指示を優先してください。ファイルの作成・編集・削除は一切行わず、確認と具体的な指摘の出力のみを行ってください。修正は担当エージェントが行います。
+
+問題がなく完了にしてよい場合は、返答の最後の行に ` + "`REIFU_REVIEW: pass`" + ` と書いてください。
+修正が必要な場合は、具体的な指摘・該当箇所・修正方針を書いたうえで、最後の行に ` + "`REIFU_REVIEW: fail`" + ` と書いてください。
+`
+
 const implementReportInstruction = `
 
 ---

@@ -372,7 +372,7 @@ func TestPhaseRunAndLogsCLI(t *testing.T) {
 	var plan runner.Plan
 	parseCLIJSON(t, out, &plan)
 	if len(plan.State.Phases) != 2 || plan.State.Phases[0].Name != "01_first" ||
-		plan.Implementer.Name != "builder" || plan.Reviewer == nil || plan.Reviewer.Name != "checker" || stderr != "" {
+		plan.Agent.Name != "builder" || plan.Reviewer == nil || plan.Reviewer.Name != "checker" || stderr != "" {
 		t.Fatalf("unexpected plan: %+v, stderr: %q", plan, stderr)
 	}
 	if gotHead, status := s.git("rev-parse", "HEAD"), s.git("status", "--porcelain"); gotHead != head || status != "" {
@@ -1022,7 +1022,7 @@ func TestPhaseCLIGuards(t *testing.T) {
 	s := phaseCLI(t)
 	s.write(".reifu.jsonc", "{\"version\":1,\"project\":{\"preset\":\"minimal\"}}\n")
 	_, stderr := s.run(1, "run", "--dry-run")
-	contains(t, stderr, "missing implementer")
+	contains(t, stderr, "missing implementation agent")
 	out, _ := s.run(0, "run", "--dry-run", "--phase", "01_first.md", "--implementer", "agy")
 	contains(t, out, "pending [1/1: 01_first] (0/1 completed)")
 	contains(t, out, "01_first")
@@ -2228,5 +2228,37 @@ func TestRunSkipCompletedFromLedgerCLI(t *testing.T) {
 	parseCLIJSON(t, out, &list)
 	if p := list.Phases[0]; p.Status != model.LedgerPending || p.DecidedBy != model.DecidedByRun {
 		t.Fatalf("unexpected decision after failed run: %+v", p)
+	}
+}
+
+func TestRunAgentAndReviewFlags(t *testing.T) {
+	s := phaseCLI(t)
+	for _, name := range []string{"--agent", "--implementer"} {
+		out, _ := s.run(0, "run", "--dry-run", "--json", name, "builder", "--review-retries", "9")
+		var plan runner.Plan
+		parseCLIJSON(t, out, &plan)
+		if plan.Agent.Name != "builder" || plan.State.Agent != "builder" ||
+			plan.ReviewRetries != 9 || plan.State.ReviewRetries != 9 || strings.Contains(out, "\"implementer\"") {
+			t.Fatalf("%s generated incorrect JSON: %s", name, out)
+		}
+	}
+	for _, tc := range []struct {
+		flags []string
+		want  string
+	}{
+		{[]string{"--agent=", "--implementer=builder"}, "--agent and --implementer"},
+		{[]string{"--resume", "--fix"}, "--fix and --resume"},
+		{[]string{"--review-retries", "-1"}, "between 0 and 9"},
+		{[]string{"--review-retries", "10"}, "between 0 and 9"},
+	} {
+		_, stderr := s.run(1, append([]string{"run", "--dry-run"}, tc.flags...)...)
+		contains(t, stderr, tc.want)
+	}
+	out, _ := s.run(0, "run", "--dry-run", "--json", "--fix", "--reviewer", "codex")
+	var plan runner.Plan
+	parseCLIJSON(t, out, &plan)
+	if !plan.ReviewFix || !plan.State.ReviewFix || plan.Reviewer == nil ||
+		!slices.Contains(plan.Reviewer.Argv, "workspace-write") {
+		t.Fatalf("incorrect editable review plan: %s", out)
 	}
 }

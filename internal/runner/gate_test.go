@@ -86,6 +86,7 @@ func TestGateRefusesUnapproved(t *testing.T) {
 
 func TestGateFixedByTheAgent(t *testing.T) {
 	opts, _ := gateFixture(t, 9)
+	opts.ReviewFix, opts.ReviewFixSet = true, true
 	res, err := Run(context.Background(), opts)
 	if err != nil {
 		t.Fatalf("run: %v", err)

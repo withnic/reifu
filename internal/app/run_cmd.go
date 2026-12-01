@@ -76,8 +76,11 @@ func (c CLI) runPhases(args []string) (runErr error) {
 	} else {
 		fmt.Fprintf(c.Stderr, "warning: locate agent limits: %v\n", err)
 	}
-	f.StringVar(&opts.Implementer, "implementer", "", "implementation agent (defaults to runner.implementer)")
-	f.StringVar(&opts.Reviewer, "reviewer", "", "review agent (defaults to runner.reviewer or the implementer)")
+	f.StringVar(&opts.Agent, "agent", "", "implementation agent (defaults to runner.agent)")
+	f.StringVar(&opts.Implementer, "implementer", "", "alias for --agent")
+	f.BoolVar(&opts.ReviewFix, "fix", false, "let the reviewer edit files directly")
+	f.IntVar(&opts.ReviewRetries, "review-retries", model.DefaultReviewRetries, "maximum review fix attempts (0..9)")
+	f.StringVar(&opts.Reviewer, "reviewer", "", "review agent (defaults to runner.reviewer or the implementation agent)")
 	f.StringVar(&opts.Phase, "phase", "", "execute one named phase")
 	f.StringVar(&opts.From, "from", "", "execute from the named phase onward")
 	f.BoolVar(&opts.NoReview, "no-review", false, "skip review")
@@ -96,6 +99,13 @@ func (c CLI) runPhases(args []string) (runErr error) {
 	if err != nil {
 		return err
 	}
+	specified := make(map[string]bool)
+	f.Visit(func(flag *flag.Flag) { specified[flag.Name] = true })
+	if specified["agent"] && specified["implementer"] {
+		return errors.New("--agent and --implementer are mutually exclusive")
+	}
+	opts.ReviewFixSet = specified["fix"]
+	opts.ReviewRetriesSet = specified["review-retries"]
 	if *streamJSON && *asJSON {
 		return errors.New("--stream-json and --json are mutually exclusive")
 	}
@@ -228,8 +238,8 @@ func (c CLI) runPhases(args []string) (runErr error) {
 		return errors.Join(err, writeJSON(c.Stdout, result.State))
 	case result.Plan != nil:
 		plan := result.Plan
-		if plan.Implementer.Name != "" {
-			if _, err := fmt.Fprintf(c.Stdout, "Implementer %s: %q\n", plan.Implementer.Name, plan.Implementer.Argv); err != nil {
+		if plan.Agent.Name != "" {
+			if _, err := fmt.Fprintf(c.Stdout, "Agent %s: %q\n", plan.Agent.Name, plan.Agent.Argv); err != nil {
 				return err
 			}
 		}

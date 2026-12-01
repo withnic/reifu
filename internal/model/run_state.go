@@ -1,6 +1,7 @@
 package model
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -27,15 +28,47 @@ func (m NotifyMode) Validate() error {
 const PromptPlaceholder = "{prompt}"
 
 type RunnerConfig struct {
-	Implementer string              `json:"implementer,omitempty"`
-	Reviewer    string              `json:"reviewer,omitempty"`
-	Agents      map[string][]string `json:"agents,omitempty"`
-	Notify      NotifyMode          `json:"notify,omitempty"`
+	Agent         string              `json:"agent,omitempty"`
+	ReviewFix     bool                `json:"review_fix,omitempty"`
+	ReviewRetries *int                `json:"review_retries,omitempty"`
+	Implementer   string              `json:"implementer,omitempty"`
+	Reviewer      string              `json:"reviewer,omitempty"`
+	Agents        map[string][]string `json:"agents,omitempty"`
+	Notify        NotifyMode          `json:"notify,omitempty"`
+}
+
+func (c RunnerConfig) EffectiveAgent() string {
+	if c.Agent != "" {
+		return c.Agent
+	}
+	return c.Implementer
+}
+
+const DefaultReviewRetries = 3
+
+func (c RunnerConfig) EffectiveReviewRetries() int {
+	if c.ReviewRetries != nil {
+		return *c.ReviewRetries
+	}
+	return DefaultReviewRetries
+}
+
+func ValidateReviewRetries(n int) error {
+	if n < 0 || n > 9 {
+		return invalid("runner.review_retries", fmt.Errorf("must be between 0 and 9 (got %d)", n))
+	}
+	return nil
 }
 
 func (c RunnerConfig) Validate() error {
+	if c.Agent != "" && c.Implementer != "" {
+		return invalid("runner.agent", fmt.Errorf("cannot be combined with runner.implementer"))
+	}
+	if err := ValidateReviewRetries(c.EffectiveReviewRetries()); err != nil {
+		return err
+	}
 	for _, role := range []struct{ field, name string }{
-		{"runner.implementer", c.Implementer}, {"runner.reviewer", c.Reviewer},
+		{"runner.agent", c.Agent}, {"runner.implementer", c.Implementer}, {"runner.reviewer", c.Reviewer},
 	} {
 		if role.name != "" && !presetPattern.MatchString(role.name) {
 			return invalid(role.field, fmt.Errorf("invalid agent name %q", role.name))
@@ -85,17 +118,20 @@ func (s PhaseStatus) Terminal() bool {
 }
 
 type RunState struct {
-	Version     int              `json:"version"`
-	RunID       string           `json:"run_id"`
-	StartedAt   time.Time        `json:"started_at"`
-	UpdatedAt   time.Time        `json:"updated_at"`
-	Implementer string           `json:"implementer"`
-	Reviewer    string           `json:"reviewer"`
-	NoReview    bool             `json:"no_review"`
-	NoCommit    bool             `json:"no_commit"`
-	Notify      NotifyMode       `json:"notify,omitempty"`
-	RunDir      string           `json:"run_dir"`
-	Phases      []PhaseRunRecord `json:"phases"`
+	Version              int              `json:"version"`
+	RunID                string           `json:"run_id"`
+	StartedAt            time.Time        `json:"started_at"`
+	UpdatedAt            time.Time        `json:"updated_at"`
+	Agent                string           `json:"agent"`
+	ReviewFix            bool             `json:"review_fix,omitempty"`
+	ReviewRetries        int              `json:"review_retries,omitempty"`
+	Reviewer             string           `json:"reviewer"`
+	NoReview             bool             `json:"no_review"`
+	NoCommit             bool             `json:"no_commit"`
+	Notify               NotifyMode       `json:"notify,omitempty"`
+	RunDir               string           `json:"run_dir"`
+	Phases               []PhaseRunRecord `json:"phases"`
+	legacyReviewSettings bool
 }
 
 type AgentCommand struct {
@@ -107,12 +143,14 @@ type AgentCommand struct {
 type RunPlan struct {
 	CodexTrust string `json:"codex_trust,omitempty"`
 	// Trust is each built-in agent's project trust for this run (spec 018).
-	Trust       map[string]string `json:"trust,omitempty"`
-	StepTimeout string            `json:"step_timeout,omitempty"`
-	Gate        *Gate             `json:"gate,omitempty"`
-	Implementer AgentCommand      `json:"implementer"`
-	Reviewer    *AgentCommand     `json:"reviewer,omitempty"`
-	State       RunState          `json:"state"`
+	Trust         map[string]string `json:"trust,omitempty"`
+	StepTimeout   string            `json:"step_timeout,omitempty"`
+	Gate          *Gate             `json:"gate,omitempty"`
+	Agent         AgentCommand      `json:"agent"`
+	ReviewFix     bool              `json:"review_fix,omitempty"`
+	ReviewRetries int               `json:"review_retries,omitempty"`
+	Reviewer      *AgentCommand     `json:"reviewer,omitempty"`
+	State         RunState          `json:"state"`
 }
 
 type RunEventType string
@@ -201,7 +239,8 @@ type PhaseRunRecord struct {
 	BaseCommit      string      `json:"base_commit,omitempty"`
 	ReviewBase      string      `json:"review_base,omitempty"`
 	CommitBase      *string     `json:"commit_base,omitempty"`
-	ImplementAgent  string      `json:"implement_agent,omitempty"`
+	Agent           string      `json:"agent,omitempty"`
+	ReviewAttempts  int         `json:"review_attempts,omitempty"`
 	File            string      `json:"file"`
 	Name            string      `json:"name"`
 	Status          PhaseStatus `json:"status"`
@@ -226,6 +265,51 @@ type PhaseRunRecord struct {
 	GateCommand  string `json:"gate_command,omitempty"`
 	// Timeout is the step timeout that stopped the phase (failure_kind timeout).
 	Timeout string `json:"timeout,omitempty"`
+}
+
+// HasSavedReviewSettings distinguishes old checkpoints from a saved zero retry limit.
+func (r RunState) HasSavedReviewSettings() bool {
+	return !r.legacyReviewSettings
+}
+
+func (r *RunState) UnmarshalJSON(data []byte) error {
+	type state RunState
+	wire := struct {
+		*state
+		Implementer *string `json:"implementer"`
+		Retries     *int    `json:"review_retries"`
+		Fix         *bool   `json:"review_fix"`
+	}{state: (*state)(r)}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	r.legacyReviewSettings = wire.Implementer != nil && wire.Retries == nil && wire.Fix == nil
+	r.ReviewFix = wire.Fix != nil && *wire.Fix
+	r.ReviewRetries = 0
+	if wire.Retries != nil {
+		r.ReviewRetries = *wire.Retries
+	} else if r.legacyReviewSettings {
+		r.ReviewRetries = DefaultReviewRetries
+	}
+	if r.Agent == "" && wire.Implementer != nil {
+		r.Agent = *wire.Implementer
+	}
+	return nil
+}
+
+func (p *PhaseRunRecord) UnmarshalJSON(data []byte) error {
+	type record PhaseRunRecord
+	wire := struct {
+		*record
+		ImplementAgent string `json:"implement_agent"`
+	}{record: (*record)(p)}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	if p.Agent == "" {
+		p.Agent = wire.ImplementAgent
+	}
+	return nil
 }
 
 type RunSummary struct {

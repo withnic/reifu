@@ -292,14 +292,14 @@ reifu feature [options] [request...]
 
 ### 4.1 `agent` / `reviewer` 名称統一とレビュー差し戻し（Phase 31）
 
-- [ ] `.reifu.jsonc` で `runner.agent` が受理され、`runner.implementer` もエイリアスとして動作する。両方同時指定するとバリデーションエラー（Exit 1）になる
-- [ ] `.reifu.jsonc` で `runner.review_fix` と `runner.review_retries`（`0..9`、範囲外は Exit 1）が検証・反映される
-- [ ] `reifu run --agent` が動作し、`--implementer` もエイリアスとして動作する。同時指定はエラー（Exit 1）になる
-- [ ] `reifu run --json` / `--dry-run --json` / `--stream-json` の出力が `agent` フィールドへ置き換わり、旧 `.reifu.run.json`（`implementer` / `implement_agent`）の読み込みフォールバックも機能する
-- [ ] `reifu run` で `--fix` なし（既定）のとき、組み込みレビューワー（`claude` / `codex` / `agy`）が読み取り専用引数で起動され、指摘のみプロンプトが渡される
-- [ ] `reifu run` で `--fix` なし（既定）のとき、レビューが `REIFU_REVIEW: fail` を返すと担当エージェント（`--agent`）へ差し戻して修正→ゲート→再レビューし、上限回数（既定 3 回、`--review-retries` で変更可）以内に `pass` すれば完了・コミットする
-- [ ] `reifu run` で差し戻し上限を超えても `pass` しない場合、`failure_kind: "review_failed"`・`review_attempts` を記録して Exit 2 で停止し、`--resume` でレビューから再開できる
-- [ ] `reifu run --fix` 指定時は従来どおりレビューワーが編集可能引数で起動され、直接修正して `pass` で完了、`fail` で差し戻さず即停止する
+- [x] `.reifu.jsonc` で `runner.agent` が受理され、`runner.implementer` もエイリアスとして動作する。両方同時指定するとバリデーションエラー（Exit 1）になる
+- [x] `.reifu.jsonc` で `runner.review_fix` と `runner.review_retries`（`0..9`、範囲外は Exit 1）が検証・反映される
+- [x] `reifu run --agent` が動作し、`--implementer` もエイリアスとして動作する。同時指定はエラー（Exit 1）になる
+- [x] `reifu run --json` / `--dry-run --json` / `--stream-json` の出力が `agent` フィールドへ置き換わり、旧 `.reifu.run.json`（`implementer` / `implement_agent`）の読み込みフォールバックも機能する
+- [x] `reifu run` で `--fix` なし（既定）のとき、組み込みレビューワー（`claude` / `codex` / `agy`）が読み取り専用引数で起動され、指摘のみプロンプトが渡される
+- [x] `reifu run` で `--fix` なし（既定）のとき、レビューが `REIFU_REVIEW: fail` を返すと担当エージェント（`--agent`）へ差し戻して修正→ゲート→再レビューし、上限回数（既定 3 回、`--review-retries` で変更可）以内に `pass` すれば完了・コミットする
+- [x] `reifu run` で差し戻し上限を超えても `pass` しない場合、`failure_kind: "review_failed"`・`review_attempts` を記録して Exit 2 で停止し、`--resume` でレビューから再開できる
+- [x] `reifu run --fix` 指定時は従来どおりレビューワーが編集可能引数で起動され、直接修正して `pass` で完了、`fail` で差し戻さず即停止する
 
 ### 4.2 `reifu feature` コアエンジン（Phase 32）
 

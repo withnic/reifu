@@ -161,6 +161,32 @@ func TestHelperAgentProcess(t *testing.T) {
 	}
 	role := os.Args[len(os.Args)-1]
 	text := string(input)
+	if os.Getenv("REIFU_HELPER_MODE") == "review-loop" {
+		switch {
+		case role == "review":
+			if !strings.Contains(text, "ファイルの作成・編集・削除は一切行わず") {
+				t.Fatal("missing read-only instructions")
+			}
+			_, err := os.Stat("review-fixed.txt")
+			if err == nil && os.Getenv("REIFU_HELPER_KEEP_FAILING") == "" {
+				fmt.Fprintln(os.Stdout, "REIFU_REVIEW: pass")
+			} else {
+				fmt.Fprintln(os.Stdout, strings.Repeat("x", 17<<10))
+				fmt.Fprintln(os.Stdout, "fix the review issue\nREIFU_REVIEW: fail")
+			}
+			os.Exit(0)
+		case strings.Contains(text, "## レビュー差し戻し"):
+			if !strings.Contains(text, "fix the review issue") ||
+				!strings.Contains(text, "テストの削除・緩和・スキップは禁止") ||
+				!strings.Contains(text, "REIFU_IMPLEMENT: incomplete") ||
+				strings.Contains(text, strings.Repeat("x", 16<<10)) {
+				t.Fatal("incorrect review fix prompt")
+			}
+			put(t, ".", "review-fixed.txt", "fixed\n")
+			fmt.Fprintln(os.Stdout, "review issue fixed")
+			os.Exit(0)
+		}
+	}
 	if strings.Contains(text, "reifu のゲートが失敗しました") {
 		// A gate fix request (gate_test.go): keep the prompt and, unless the
 		// mode says the agent cannot fix it, make the gate pass.
@@ -408,6 +434,40 @@ func TestResolveAgent(t *testing.T) {
 	}
 }
 
+func TestResolveReviewer(t *testing.T) {
+	cfg := model.ReifuConfig{Runner: model.RunnerConfig{Agents: map[string][]string{
+		"custom": {"local-review", "--configured", "{prompt}"},
+	}}}
+	cfg.Sandbox.NetworkAccess = true
+	cfg.Sandbox.ApprovalPolicy = model.ApprovalOnRequest
+	for _, tc := range []struct {
+		name     string
+		readOnly []string
+	}{
+		{"claude", []string{"claude", "-p", "--output-format", "stream-json", "--verbose"}},
+		{"codex", []string{"codex", "exec", "-s", "read-only", "-c", "sandbox_workspace_write.network_access=true", "-c", "approval_policy=\"on-request\"", "-"}},
+		{"agy", []string{"agy", "--output-format", "stream-json", "--print={prompt}"}},
+		{"antigravity", []string{"agy", "--output-format", "stream-json", "--print={prompt}"}},
+		{"gemini", []string{"gemini", "-p", ""}},
+		{"custom", cfg.Runner.Agents["custom"]},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := ResolveReviewer(cfg, tc.name, true)
+			if err != nil || !slices.Equal(got.Argv, tc.readOnly) || got.IsCustom != (tc.name == "custom") {
+				t.Fatalf("read-only reviewer = %+v (%v), want %q", got, err, tc.readOnly)
+			}
+			want, err := ResolveAgent(cfg, tc.name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err = ResolveReviewer(cfg, tc.name, false)
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("editable reviewer = %+v (%v), want %+v", got, err, want)
+			}
+		})
+	}
+}
+
 func TestRunFullLoopAndHistory(t *testing.T) {
 	opts, progress := fixture(t, true)
 	put(t, opts.Root, ".reifu.state.json", "{}\n")
@@ -611,6 +671,7 @@ func TestRunPlanEvent(t *testing.T) {
 
 func TestResumeReview(t *testing.T) {
 	opts, progress := fixture(t, true)
+	opts.Config.Runner.ReviewFix = true
 	opts.Phase = "01_alpha"
 	t.Setenv("REIFU_HELPER_MODE", "fail-review")
 	first, err := Run(context.Background(), opts)
@@ -651,7 +712,7 @@ func TestPlanAndStops(t *testing.T) {
 		opts.DryRun, opts.NoReview, opts.From = true, true, "02_beta"
 		res, err := Run(context.Background(), opts)
 		if err != nil || len(res.Plan.State.Phases) != 1 || res.Plan.State.Phases[0].Name != "02_beta" ||
-			res.Plan.Implementer.Argv[0] != "missing-phase-test-executable" || res.Plan.Reviewer != nil {
+			res.Plan.Agent.Argv[0] != "missing-phase-test-executable" || res.Plan.Reviewer != nil {
 			t.Fatalf("dry run: %+v (%v)", res, err)
 		}
 		if _, err := os.Stat(filepath.Join(opts.Root, ".reifu")); !errors.Is(err, os.ErrNotExist) {
@@ -720,7 +781,7 @@ func TestPlanAndStops(t *testing.T) {
 		opts.Config.Runner.Implementer = ""
 		opts.Implementer = ""
 		opts.DryRun = true
-		if _, err := Run(context.Background(), opts); model.ExitCodeOf(err) != model.ExitGeneral || !strings.Contains(err.Error(), "missing implementer agent") {
+		if _, err := Run(context.Background(), opts); model.ExitCodeOf(err) != model.ExitGeneral || !strings.Contains(err.Error(), "missing implementation agent") {
 			t.Fatalf("missing implementer: %v", err)
 		}
 	})
@@ -1119,11 +1180,12 @@ func TestAgySettingsAttachment(t *testing.T) {
 		}
 		wantSettings := res.Plan.State.RunDir + "/agy-settings.json"
 		wantArgv := []string{"agy", "--mode", "accept-edits", "--output-format", "stream-json", "--settings", wantSettings, "--print={prompt}"}
-		if !reflect.DeepEqual(res.Plan.Implementer.Argv, wantArgv) {
-			t.Fatalf("implementer argv = %q, want %q", res.Plan.Implementer.Argv, wantArgv)
+		if !reflect.DeepEqual(res.Plan.Agent.Argv, wantArgv) {
+			t.Fatalf("implementer argv = %q, want %q", res.Plan.Agent.Argv, wantArgv)
 		}
-		if res.Plan.Reviewer == nil || !reflect.DeepEqual(res.Plan.Reviewer.Argv, wantArgv) {
-			t.Fatalf("reviewer = %+v, want %q", res.Plan.Reviewer, wantArgv)
+		wantReviewArgv := []string{"agy", "--output-format", "stream-json", "--settings", wantSettings, "--print={prompt}"}
+		if res.Plan.Reviewer == nil || !reflect.DeepEqual(res.Plan.Reviewer.Argv, wantReviewArgv) {
+			t.Fatalf("reviewer = %+v, want %q", res.Plan.Reviewer, wantReviewArgv)
 		}
 		if _, err := os.Lstat(filepath.Join(opts.Root, ".reifu")); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("dry-run created .reifu: %v", err)
@@ -1140,8 +1202,8 @@ func TestAgySettingsAttachment(t *testing.T) {
 			t.Fatal(err)
 		}
 		wantArgv := []string{"agy", "--mode", "accept-edits", "--output-format", "stream-json", "--print={prompt}"}
-		if !reflect.DeepEqual(res.Plan.Implementer.Argv, wantArgv) {
-			t.Fatalf("implementer argv = %q, want %q", res.Plan.Implementer.Argv, wantArgv)
+		if !reflect.DeepEqual(res.Plan.Agent.Argv, wantArgv) {
+			t.Fatalf("implementer argv = %q, want %q", res.Plan.Agent.Argv, wantArgv)
 		}
 	})
 
@@ -1157,8 +1219,8 @@ func TestAgySettingsAttachment(t *testing.T) {
 			t.Fatal(err)
 		}
 		wantArgv := []string{"agy", "--model", "custom", "--print={prompt}"}
-		if !reflect.DeepEqual(res.Plan.Implementer.Argv, wantArgv) {
-			t.Fatalf("custom agy argv = %q, want %q", res.Plan.Implementer.Argv, wantArgv)
+		if !reflect.DeepEqual(res.Plan.Agent.Argv, wantArgv) {
+			t.Fatalf("custom agy argv = %q, want %q", res.Plan.Agent.Argv, wantArgv)
 		}
 	})
 

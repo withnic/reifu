@@ -31,6 +31,7 @@ const (
 	blockedReport       = "BLOCKED_REPORT.md"
 	implementStep       = "implement"
 	reviewStep          = "review"
+	reviewFixStep       = "review_fix"
 	implementCommitStep = "implement_commit"
 	reviewCommitStep    = "review_commit"
 )
@@ -41,10 +42,13 @@ const DefaultTimeout = 30 * time.Minute
 type Options struct {
 	Root                                           string
 	Config                                         model.ReifuConfig
-	Implementer, Reviewer                          string
+	Agent, Implementer, Reviewer                   string
 	Phase, From                                    string
 	Resume, NoReview, NoCommit, AllowDirty, DryRun bool
 	SkipCompleted                                  bool
+	ReviewFix, ReviewFixSet                        bool
+	ReviewRetries                                  int
+	ReviewRetriesSet                               bool
 	Timeout, HeartbeatInterval                     time.Duration
 	Progress                                       io.Writer
 	Diagnostics                                    io.Writer
@@ -126,6 +130,17 @@ func (e *execution) phaseEvent(kind model.RunEventType, i int, phase *model.Phas
 }
 
 func Run(ctx context.Context, opts Options) (Result, error) {
+	if opts.Agent != "" && opts.Implementer != "" {
+		return Result{}, fmt.Errorf("--agent and --implementer are mutually exclusive")
+	}
+	if opts.Resume && (opts.ReviewFixSet || opts.ReviewFix) {
+		return Result{}, fmt.Errorf("--fix and --resume are mutually exclusive")
+	}
+	if opts.ReviewRetriesSet {
+		if err := model.ValidateReviewRetries(opts.ReviewRetries); err != nil {
+			return Result{}, err
+		}
+	}
 	var selections int
 	for _, selected := range []bool{opts.Phase != "", opts.From != "", opts.Resume} {
 		if selected {
@@ -188,7 +203,7 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		}
 		e.checkCodexTrust()
 		e.checkAgentTrust()
-		plan := &Plan{Implementer: e.implementer, State: e.run, CodexTrust: e.codexTrust, Trust: e.trust, StepTimeout: e.stepTimeout(), Gate: e.gatePtr()}
+		plan := &Plan{Agent: e.implementer, ReviewFix: e.run.ReviewFix, ReviewRetries: e.run.ReviewRetries, State: e.run, CodexTrust: e.codexTrust, Trust: e.trust, StepTimeout: e.stepTimeout(), Gate: e.gatePtr()}
 		if e.reviewer.Name != "" {
 			plan.Reviewer = &e.reviewer
 		}
@@ -428,21 +443,31 @@ func (e *execution) prepare() error {
 	if err := e.run.Notify.Validate(); err != nil {
 		return err
 	}
-	e.run.Implementer = firstSet(e.Implementer, e.run.Implementer, e.Config.Runner.Implementer)
-	e.run.Reviewer = firstSet(e.Reviewer, e.run.Reviewer, e.Config.Runner.Reviewer, e.run.Implementer)
+	if !e.Resume || !e.run.HasSavedReviewSettings() {
+		e.run.ReviewFix = e.Config.Runner.ReviewFix
+		if e.ReviewFixSet || e.ReviewFix {
+			e.run.ReviewFix = e.ReviewFix
+		}
+		e.run.ReviewRetries = e.Config.Runner.EffectiveReviewRetries()
+	}
+	if e.ReviewRetriesSet {
+		e.run.ReviewRetries = e.ReviewRetries
+	}
+	e.run.Agent = firstSet(e.Agent, e.Implementer, e.run.Agent, e.Config.Runner.EffectiveAgent())
+	e.run.Reviewer = firstSet(e.Reviewer, e.run.Reviewer, e.Config.Runner.Reviewer, e.run.Agent)
 	if e.SkipCompleted && len(e.run.Phases) == 0 {
 		fmt.Fprintln(e.Diagnostics, "実行するフェーズがない")
 		return nil
 	}
-	if e.run.Implementer == "" {
-		return fmt.Errorf("missing implementer agent; specify --implementer or set runner.implementer in .reifu.jsonc")
+	if e.run.Agent == "" {
+		return fmt.Errorf("missing implementation agent; specify --agent or set runner.agent in .reifu.jsonc")
 	}
-	e.implementer, err = ResolveAgent(e.Config, e.run.Implementer)
+	e.implementer, err = ResolveAgent(e.Config, e.run.Agent)
 	if err != nil {
 		return err
 	}
 	if !e.run.NoReview {
-		e.reviewer, err = ResolveAgent(e.Config, e.run.Reviewer)
+		e.reviewer, err = ResolveReviewer(e.Config, e.run.Reviewer, !e.run.ReviewFix)
 		if err != nil {
 			return err
 		}
@@ -516,13 +541,15 @@ func (e *execution) preflight(ctx context.Context) error {
 		return nil
 	}
 	var needsImplementer, needsReviewer bool
+	gateCanFix := !e.gate.Empty() && e.gate.Retries > 0
 	for _, phase := range e.run.Phases {
 		if phase.Status == model.PhaseCompleted {
 			continue
 		}
 		step := resumeStep(phase)
-		needsImplementer = needsImplementer || step == implementStep
-		needsReviewer = needsReviewer || (!e.run.NoReview && step != reviewCommitStep)
+		needsImplementer = needsImplementer || step == implementStep || (step == implementCommitStep && gateCanFix) ||
+			(!e.run.NoReview && !e.run.ReviewFix && step != reviewCommitStep && e.run.ReviewRetries > 0)
+		needsReviewer = needsReviewer || (!e.run.NoReview && (step != reviewCommitStep || (e.run.ReviewFix && gateCanFix)))
 	}
 	if needsImplementer {
 		e.implementPath, err = lookPath(e.Root, e.implementer)

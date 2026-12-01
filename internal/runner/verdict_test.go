@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -51,6 +52,7 @@ func TestReviewVerdictStopsThePhase(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			opts, progress := fixture(t, true)
+			opts.ReviewFix, opts.ReviewFixSet = true, true
 			t.Setenv("REIFU_HELPER_VERDICT", tc.verdict)
 			var events []model.RunEvent
 			opts.EventSink = func(event model.RunEvent) { events = append(events, event) }
@@ -61,7 +63,7 @@ func TestReviewVerdictStopsThePhase(t *testing.T) {
 			}
 			p := first.State.Phases[0]
 			if p.Status != model.PhaseFailed || p.ResumeStep != reviewStep || p.FailureKind != model.FailureReviewFailed ||
-				p.ReviewVerdict != tc.want || p.ReviewCommit != "" || len(first.State.Phases) != 2 || first.State.Phases[1].Status != model.PhasePending {
+				p.ReviewVerdict != tc.want || p.ReviewAttempts != 0 || p.ReviewCommit != "" || len(first.State.Phases) != 2 || first.State.Phases[1].Status != model.PhasePending {
 				t.Fatalf("phases: %+v", first.State.Phases)
 			}
 			if tc.want == VerdictFail && !strings.Contains(p.Error, "Phase 3 は未完了です。") {
@@ -93,6 +95,7 @@ func TestReviewVerdictStopsThePhase(t *testing.T) {
 			// --resume runs the review again; it does not skip to the commit.
 			t.Setenv("REIFU_HELPER_VERDICT", "")
 			opts.Resume, opts.AllowDirty = true, true
+			opts.ReviewFix, opts.ReviewFixSet = false, false
 			progress.Reset()
 			second, err := Run(context.Background(), opts)
 			if err != nil {
@@ -135,5 +138,86 @@ func TestImplementIncompleteStopsBeforeTheCommit(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(opts.Root, "01_alpha-review.txt")); !os.IsNotExist(err) {
 		t.Fatalf("the review ran: %v", err)
+	}
+}
+
+func TestReviewReturnLoop(t *testing.T) {
+	for _, exhaust := range []bool{false, true} {
+		name := "pass after fix"
+		if exhaust {
+			name = "exhausted and resumed"
+		}
+		t.Run(name, func(t *testing.T) {
+			opts, _ := gateFixture(t, 0)
+			put(t, opts.Root, "gate-ok", "ready\n")
+			gitOK(t, opts.Root, "add", "gate-ok")
+			gitOK(t, opts.Root, "commit", "-m", "prepare gate fixture")
+			t.Setenv("REIFU_HELPER_MODE", "review-loop")
+			if exhaust {
+				opts.ReviewRetries, opts.ReviewRetriesSet = 1, true
+				t.Setenv("REIFU_HELPER_KEEP_FAILING", "1")
+			}
+			var steps []string
+			opts.EventSink = func(event model.RunEvent) {
+				if event.Type == model.EventStepStarted {
+					steps = append(steps, fmt.Sprintf("%s:%d", event.Step, event.Attempt))
+				}
+			}
+			ctx := context.Background()
+			result, err := Run(ctx, opts)
+			if result.State == nil {
+				t.Fatalf("missing state: %v", err)
+			}
+			p := result.State.Phases[0]
+			if p.ReviewAttempts != 1 {
+				t.Fatalf("review attempts: %+v (%v)", p, err)
+			}
+			want := []string{"implement:0", "implement_gate:1", "review:1", "review_fix:1", "review_fix_gate:1", "review:2"}
+			if !exhaust {
+				want = append(want, "review_gate:1")
+			}
+			if !slices.Equal(steps, want) {
+				t.Fatalf("step order: got %v, want %v", steps, want)
+			}
+			if exhaust {
+				var failed *ReviewFailedError
+				if model.ExitCodeOf(err) != model.ExitDrift || !errors.As(err, &failed) ||
+					p.FailureKind != model.FailureReviewFailed || p.ResumeStep != reviewStep || p.ReviewCommit != "" {
+					t.Fatalf("review exhaustion: %+v (%v)", p, err)
+				}
+				t.Setenv("REIFU_HELPER_KEEP_FAILING", "")
+				opts.Phase, opts.Resume, opts.AllowDirty = "", true, true
+				opts.ReviewRetriesSet = false
+				builder := opts.Config.Runner.Agents["builder"]
+				opts.Config.Runner.Agents["builder"] = []string{"missing-review-fix-agent"}
+				if _, err := Run(ctx, opts); model.ExitCodeOf(err) != model.ExitGeneral || !strings.Contains(err.Error(), "missing-review-fix-agent") {
+					t.Fatalf("review resume preflight: %v", err)
+				}
+				opts.Config.Runner.Agents["builder"] = builder
+				steps = nil
+				result, err = Run(ctx, opts)
+				if err != nil || result.State.RunID == "" || result.State.ReviewRetries != 1 ||
+					!slices.Equal(steps, []string{"review:2", "review_gate:1"}) {
+					t.Fatalf("resume: %+v, steps %v (%v)", result.State, steps, err)
+				}
+				p = result.State.Phases[0]
+			}
+			if err != nil || p.Status != model.PhaseCompleted || p.ReviewVerdict != VerdictPass || p.ReviewCommit == "" || p.ReviewAttempts != 1 {
+				t.Fatalf("completed phase: %+v (%v)", p, err)
+			}
+			if got := gitOK(t, opts.Root, "show", p.ReviewCommit+":review-fixed.txt"); got != "fixed" {
+				t.Fatalf("review fix missing from commit: %q", got)
+			}
+			log, err := ReadPhaseLog(opts.Root, *result.State, p.Name)
+			if err != nil || !strings.Contains(string(log), "review issue fixed") {
+				t.Fatalf("implementation log missing fix output (%v)", err)
+			}
+			report, err := ReadReviews(opts.Root, *result.State, p.Name)
+			if err != nil || !strings.Contains(string(report), "## Review round 1") ||
+				!strings.Contains(string(report), "## Review round 2") || !strings.Contains(string(report), "fix the review issue") ||
+				!strings.HasSuffix(string(report), "## Verdict\n\npass\n") {
+				t.Fatalf("review report missing history or final verdict (%v)", err)
+			}
+		})
 	}
 }

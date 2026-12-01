@@ -239,3 +239,55 @@ func TestRunnerConfigNotify(t *testing.T) {
 		})
 	}
 }
+
+func TestRunnerReviewSettings(t *testing.T) {
+	for _, n := range []int{-1, 0, 9, 10} {
+		cfg := RunnerConfig{ReviewRetries: &n}
+		if err := cfg.Validate(); (err == nil) != (n >= 0 && n <= 9) || cfg.EffectiveReviewRetries() != n {
+			t.Errorf("review_retries %d: effective %d, validation %v", n, cfg.EffectiveReviewRetries(), err)
+		}
+	}
+	for _, cfg := range []RunnerConfig{{Agent: "codex"}, {Implementer: "codex"}} {
+		if err := cfg.Validate(); err != nil || cfg.EffectiveAgent() != "codex" || cfg.EffectiveReviewRetries() != 3 {
+			t.Errorf("settings %+v: %v", cfg, err)
+		}
+	}
+	if err := (RunnerConfig{Agent: "codex", Implementer: "claude"}).Validate(); err == nil {
+		t.Fatal("accepted both names")
+	}
+	zero := 0
+	for _, cfg := range []RunnerConfig{{Agent: "codex"}, {ReviewFix: true}, {ReviewRetries: &zero}, {Notify: NotifyEnd}} {
+		data, err := json.Marshal(ReifuConfig{Runner: cfg})
+		var got ReifuConfig
+		if err != nil || json.Unmarshal(data, &got) != nil ||
+			got.Runner.Agent != cfg.Agent || got.Runner.ReviewFix != cfg.ReviewFix ||
+			got.Runner.EffectiveReviewRetries() != cfg.EffectiveReviewRetries() || got.Runner.Notify != cfg.Notify {
+			t.Fatalf("runner settings did not round trip: %s (%v)", data, err)
+		}
+	}
+}
+
+func TestRunStateAgentJSON(t *testing.T) {
+	for _, data := range []string{
+		"{\"implementer\":\"builder\",\"phases\":[{\"implement_agent\":\"builder\"}]}",
+		"{\"agent\":\"builder\",\"implementer\":\"old\",\"phases\":[{\"agent\":\"builder\",\"implement_agent\":\"old\"}]}",
+	} {
+		var state RunState
+		if err := json.Unmarshal([]byte(data), &state); err != nil || state.Agent != "builder" ||
+			len(state.Phases) != 1 || state.Phases[0].Agent != "builder" {
+			t.Fatalf("decode %s: %+v (%v)", data, state, err)
+		}
+		state.ReviewRetries, state.Phases[0].ReviewAttempts = 0, 1
+		encoded, err := json.Marshal(state)
+		wire := string(encoded)
+		if err != nil || strings.Count(wire, "\"agent\":\"builder\"") != 2 ||
+			strings.Contains(wire, "\"implementer\"") || strings.Contains(wire, "\"implement_agent\"") ||
+			!strings.Contains(wire, "\"review_attempts\":1") {
+			t.Fatalf("state JSON: %s (%v)", wire, err)
+		}
+		var roundTrip RunState
+		if err := json.Unmarshal(encoded, &roundTrip); err != nil || roundTrip.ReviewRetries != 0 {
+			t.Fatalf("explicit zero retries was lost: %+v (%v)", roundTrip, err)
+		}
+	}
+}

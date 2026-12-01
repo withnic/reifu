@@ -14,6 +14,10 @@ import (
 type AgentCommand = model.AgentCommand
 
 func ResolveAgent(cfg model.ReifuConfig, name string) (AgentCommand, error) {
+	return ResolveReviewer(cfg, name, false)
+}
+
+func ResolveReviewer(cfg model.ReifuConfig, name string, readOnly bool) (AgentCommand, error) {
 	cfg.ApplyDefaults()
 	if err := cfg.Runner.Validate(); err != nil {
 		return AgentCommand{}, err
@@ -29,6 +33,9 @@ func ResolveAgent(cfg model.ReifuConfig, name string) (AgentCommand, error) {
 	}
 	// Built-in commands use the shared settings with agents.overrides applied.
 	cfg = cfg.ForAgent(model.AgentName(normalized))
+	if readOnly {
+		cfg.Sandbox.Mode = model.SandboxReadOnly
+	}
 	var argv []string
 	switch normalized {
 	case "claude":
@@ -45,7 +52,11 @@ func ResolveAgent(cfg model.ReifuConfig, name string) (AgentCommand, error) {
 	case "gemini":
 		argv = []string{"gemini", "-p", ""}
 	case "agy":
-		argv = []string{"agy", "--mode", "accept-edits", "--output-format", "stream-json", "--print=" + model.PromptPlaceholder}
+		argv = []string{"agy"}
+		if !readOnly {
+			argv = append(argv, "--mode", "accept-edits")
+		}
+		argv = append(argv, "--output-format", "stream-json", "--print="+model.PromptPlaceholder)
 	default:
 		return AgentCommand{}, fmt.Errorf("unknown runner agent %q", name)
 	}
