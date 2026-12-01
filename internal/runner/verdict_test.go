@@ -221,3 +221,127 @@ func TestReviewReturnLoop(t *testing.T) {
 		})
 	}
 }
+
+func TestReviewFixStops(t *testing.T) {
+	for mode, kind := range map[string]string{"incomplete": model.FailureImplementIncomplete, "blocked": ""} {
+		t.Run(mode, func(t *testing.T) {
+			opts, _ := fixture(t, true)
+			opts.Phase = "01_alpha"
+			t.Setenv("REIFU_HELPER_MODE", "review-loop")
+			t.Setenv("REIFU_HELPER_FIX", mode)
+			reviews := 0
+			opts.EventSink = func(event model.RunEvent) {
+				if event.Type == model.EventStepStarted && event.Step == reviewStep {
+					reviews++
+				}
+			}
+			result, err := Run(context.Background(), opts)
+			if model.ExitCodeOf(err) != model.ExitDrift || result.State == nil {
+				t.Fatalf("review fix: %+v (%v)", result.State, err)
+			}
+			p := result.State.Phases[0]
+			if reviews != 1 || p.FailureKind != kind || p.ResumeStep != reviewStep || p.ReviewAttempts != 1 || p.ReviewCommit != "" {
+				t.Fatalf("after %d reviews: %+v", reviews, p)
+			}
+			if mode == "blocked" && p.Status != model.PhaseBlocked {
+				t.Fatalf("status = %q", p.Status)
+			}
+		})
+	}
+}
+
+func TestReviewWithoutVerdictIsReturned(t *testing.T) {
+	opts, _ := fixture(t, true)
+	opts.Phase = "01_alpha"
+	t.Setenv("REIFU_HELPER_MODE", "review-loop")
+	t.Setenv("REIFU_HELPER_VERDICT", "none")
+	result, err := Run(context.Background(), opts)
+	if err != nil || result.State.Phases[0].ReviewAttempts != 1 || result.State.Phases[0].Status != model.PhaseCompleted {
+		t.Fatalf("review without a verdict: %+v (%v)", result.State, err)
+	}
+}
+
+// Files edited by hand between a stop and --resume must pass the gate, even
+// when no review fix ran.
+func TestResumedReviewRunsGate(t *testing.T) {
+	for _, step := range []string{reviewStep, reviewCommitStep} {
+		t.Run(step, func(t *testing.T) {
+			opts, _ := gateFixture(t, 0)
+			put(t, opts.Root, "gate-ok", "ready\n")
+			gitOK(t, opts.Root, "add", "gate-ok")
+			gitOK(t, opts.Root, "commit", "-m", "prepare gate fixture")
+			t.Setenv("REIFU_HELPER_MODE", "review-noop")
+			opts.ReviewRetriesSet = true // No review fixes.
+			if step == reviewStep {
+				t.Setenv("REIFU_HELPER_VERDICT", "REIFU_REVIEW: fail")
+			}
+			reviewGates := 0
+			opts.EventSink = func(event model.RunEvent) {
+				if event.Type == model.EventStepStarted && event.Step == "review_gate" {
+					reviewGates++
+				}
+			}
+			ctx := context.Background()
+			first, err := Run(ctx, opts)
+			if first.State == nil || (err == nil) != (step == reviewCommitStep) || reviewGates != 0 {
+				t.Fatalf("first run: %+v, %d review gates (%v)", first.State, reviewGates, err)
+			}
+			if step == reviewCommitStep {
+				// Rebuild the checkpoint of a run that stopped before its review commit.
+				e := execution{Options: opts, run: *first.State}
+				p := &e.run.Phases[0]
+				gitOK(t, opts.Root, "reset", "--hard", p.ReviewBase)
+				p.Status, p.ResumeStep, p.ReviewCommit, p.CommitBase = model.PhaseFailed, reviewCommitStep, "", &p.ReviewBase
+				if err := e.save(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("REIFU_HELPER_VERDICT", "")
+			if err := os.Remove(filepath.Join(opts.Root, "gate-ok")); err != nil {
+				t.Fatal(err)
+			}
+			head := gitOK(t, opts.Root, "rev-parse", "HEAD")
+			opts.Phase, opts.Resume, opts.AllowDirty = "", true, true
+			opts.ReviewRetriesSet = false
+			second, err := Run(ctx, opts)
+			var failed *GateFailedError
+			if !errors.As(err, &failed) || reviewGates != 1 || second.State.Phases[0].ResumeStep != step ||
+				gitOK(t, opts.Root, "rev-parse", "HEAD") != head {
+				t.Fatalf("resume without a passing gate: %+v, %d review gates (%v)", second.State, reviewGates, err)
+			}
+			put(t, opts.Root, "gate-ok", "fixed by hand\n")
+			third, err := Run(ctx, opts)
+			if err != nil || reviewGates != 2 || third.State.Phases[0].Status != model.PhaseCompleted {
+				t.Fatalf("resume with a passing gate: %+v, %d review gates (%v)", third.State, reviewGates, err)
+			}
+		})
+	}
+}
+
+func TestResumeChecksSavedReviewSettings(t *testing.T) {
+	opts, _ := fixture(t, true)
+	opts.Phase = "01_alpha"
+	t.Setenv("REIFU_HELPER_VERDICT", "REIFU_REVIEW: fail")
+	opts.ReviewRetriesSet = true
+	first, err := Run(context.Background(), opts)
+	if first.State == nil || err == nil {
+		t.Fatalf("first run: %v", err)
+	}
+	e := execution{Options: opts, run: *first.State}
+	opts.Phase, opts.Resume, opts.AllowDirty, opts.DryRun = "", true, true, true
+	opts.ReviewRetriesSet = false
+	// The saved zero wins over the configured value.
+	retries := 5
+	opts.Config.Runner.ReviewRetries, opts.Config.Runner.ReviewFix = &retries, true
+	plan, err := Run(context.Background(), opts)
+	if err != nil || plan.Plan.ReviewRetries != 0 || plan.Plan.ReviewFix {
+		t.Fatalf("saved settings: %+v (%v)", plan.Plan, err)
+	}
+	e.run.ReviewRetries = 10
+	if err := e.save(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Run(context.Background(), opts); model.ExitCodeOf(err) != model.ExitGeneral || !strings.Contains(err.Error(), "between 0 and 9") {
+		t.Fatalf("out-of-range saved retries: %v", err)
+	}
+}

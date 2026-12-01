@@ -130,14 +130,15 @@
 2. **`pass` の場合**:
    * ループを抜け、`reviewCommitStep` へ進む。
    * 差し戻し修正が発生していなければ追加の変更はないため、台帳更新（`recordCompleted`）とコミット（`fix(review): address review for <phase>`）のみ行う（`--no-commit` 時は書き込みのみ）。
-   * 差し戻し修正が発生している場合は、ゲート・機密スキャン・台帳更新・コミット（`fix(review): address review for <phase>`）を行う。
+   * 差し戻し修正がなくても、レビュー開始時から変更がある場合（停止中の手動修正、編集を引数で止められないレビューワーなど。`review_commit` からの再開も含む）は、コミット前にゲートを検査だけで実行する。失敗したら `gate_failed` で停止する。
+   * 差し戻し修正が発生している場合は、ゲート（検査のみ）・機密スキャン・台帳更新・コミット（`fix(review): address review for <phase>`）を行う。
 3. **`fail` または `none` の場合**:
    * `review_fix == true` または `attempt >= review_retries` の場合: `ReviewFailedError`（`failure_kind: "review_failed"`）で停止（Exit 2、`resume_step` は `review` のまま）。
    * `review_fix == false` かつ `attempt < review_retries` の場合:
      1. `p.ReviewAttempts++`、状態保存。
      2. 担当エージェント（`agent`）をステップ `review_fix`（`attempt: attempt+1`）として起動する。プロンプトは「フェーズプロンプト ＋ レビュー出力の末尾最大 16 KiB ＋ 差し戻し修正指示（`attempt+1 / review_retries` 回目、テスト改ざん禁止、`REIFU_IMPLEMENT: incomplete` 報告可）」。出力は `p.ImplementLog` に追記する。
      3. `BLOCKED_REPORT.md` または `REIFU_IMPLEMENT: incomplete` が検出された場合は即停止（Exit 2）。
-     4. ゲート（`passGate`、担当は `agent`）を通過させてから次のレビューラウンドへ進む（コミットは最終 `pass` 後にまとめる）。
+     4. ゲート（`passGate`、担当は `agent`）を通過させてから次のレビューラウンドへ進む（コミットは最終 `pass` 後にまとめる）。次のレビューのプロンプトには、未コミットの修正を含む差分の一覧を入れる。
 4. `preflight`: `!NoReview && !ReviewFix && ReviewRetries > 0` で未完了フェーズが `review` ステップから再開する場合も、差し戻しで `agent` を使う可能性があるため `agent` の実行ファイルを事前解決する。
 5. `RunEvent`: `step_started` / `step_completed` / `log` / `heartbeat` に `step: "review"` / `step: "review_fix"`、`attempt`（1 始まり）を出力する。
 

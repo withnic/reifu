@@ -453,6 +453,10 @@ func (e *execution) prepare() error {
 	if e.ReviewRetriesSet {
 		e.run.ReviewRetries = e.ReviewRetries
 	}
+	// A resumed value comes from the checkpoint file.
+	if err := model.ValidateReviewRetries(e.run.ReviewRetries); err != nil {
+		return err
+	}
 	e.run.Agent = firstSet(e.Agent, e.Implementer, e.run.Agent, e.Config.Runner.EffectiveAgent())
 	e.run.Reviewer = firstSet(e.Reviewer, e.run.Reviewer, e.Config.Runner.Reviewer, e.run.Agent)
 	if e.SkipCompleted && len(e.run.Phases) == 0 {

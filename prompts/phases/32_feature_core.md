@@ -36,6 +36,7 @@
      * `REIFU_FEATURE: ready`: Git 作業ツリーの変更ファイルを検出し、`spec_files` / `phase_files` / `changed_files` を記録。差分ゼロなら `failed`（`failure_kind: "feature_empty"`・Exit 2）。
      * `REIFU_FEATURE: incomplete` またはマーカーなし: `failed`（Exit 2）。
    * 設計レビュー（`!NoReview`）: Phase 31 の `ResolveReviewer` を用い、既定は読み取り専用＋差し戻し最大 `review_retries` 回、`--fix` は直接修正。
+     * Phase 31 からの引き継ぎ: 判定の指示（`reviewReadOnlyInstruction` / `reviewVerdictInstruction`）は `docs/agents/` の追記より後ろ、プロンプトの末尾に付ける。再レビューには未コミットの修正を含む最新の差分を渡す。セッションから復元した `review_retries` も `model.ValidateReviewRetries` で検証し、保存した `0` を既定値の `3` に置き換えない。
    * 機密スキャン＆自動コミット（`!NoCommit`）: `scan.ScanWorktree` でエラー検出時は `secret_scan_failed`（秘密情報の実値・ファイル名はイベントに出さない）で Exit 2 停止。問題なければ `CommitAll`（メッセージ `docs(feature): add <spec-stem>` または既定文言）でコミットし `completed` で保存する。
    * 通知（`Notify`）・利用上限検知/クリア・`agy` / `claude` stream-json 解析・ステップタイムアウト・`KillTreeOnCancel` を既存ランナーと共通化して適用する。
 5. **チェックリスト更新**:

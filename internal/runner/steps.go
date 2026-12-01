@@ -146,18 +146,14 @@ func (e *execution) runPhase(ctx context.Context, i int, p *model.PhaseRunRecord
 		if err := e.reviewLoop(ctx, i, p); err != nil {
 			return err
 		}
-		if !e.run.ReviewFix && p.ReviewAttempts > 0 && !e.gate.Empty() {
-			// Keep the final verdict valid by verifying without another edit.
-			failure, err := e.runGate(ctx, i, p, reviewStep+"_gate", 0)
-			if err != nil {
-				return err
-			}
-			if failure != nil {
-				p.GateCommand = failure.command
-				return &GateFailedError{Command: failure.command, Detail: failure.detail}
-			}
-			p.GateCommand = ""
+	}
+	if !e.run.ReviewFix {
+		// A resumed review_commit needs this too: files may have been edited by hand.
+		if err := e.verifyReview(ctx, i, p); err != nil {
+			return err
 		}
+	}
+	if step == reviewStep {
 		if err := e.beforeCommit(ctx, p, model.PhaseReviewing, reviewCommitStep); err != nil {
 			return err
 		}
@@ -190,6 +186,33 @@ func (e *execution) runPhase(ctx context.Context, i int, p *model.PhaseRunRecord
 	}
 	e.banner(i, p, reviewStep, e.reviewer, "completed", p.ReviewCommit, p.ReviewReport, time.Since(reviewStarted))
 	e.stepCompleted(i, p, reviewStep, e.reviewer.Name, p.ReviewCommit, p.ReviewReport, time.Since(reviewStarted))
+	return nil
+}
+
+// verifyReview runs the gate when anything changed since the review started.
+// It asks for no fixes, so the verdict still applies to what is committed.
+func (e *execution) verifyReview(ctx context.Context, i int, p *model.PhaseRunRecord) error {
+	if e.gate.Empty() {
+		return nil
+	}
+	if e.gitRepo && p.ReviewAttempts == 0 {
+		changes, err := e.stat(ctx, p.ReviewBase)
+		if err != nil {
+			return err
+		}
+		if changes == "" {
+			return nil
+		}
+	}
+	failure, err := e.runGate(ctx, i, p, reviewStep+"_gate", 0)
+	if err != nil {
+		return err
+	}
+	if failure != nil {
+		p.GateCommand = failure.command
+		return &GateFailedError{Command: failure.command, Detail: failure.detail}
+	}
+	p.GateCommand = ""
 	return nil
 }
 
@@ -420,7 +443,16 @@ func (e *execution) review(ctx context.Context, i int, p *model.PhaseRunRecord) 
 	}
 	metadata := fmt.Sprintf("# Phase %s\n\nFile: %s\n\nAgent: %s\n\nImplementation commit: %s\n\n## Implementation diff stat\n\n%s\n",
 		p.Name, p.File, firstSet(p.Agent, e.run.Agent), firstSet(p.ImplementCommit, "(none)"), p.ImplementDiff)
-	input := append([]byte(metadata+"\n---\n\n"), bytes.TrimRight(prompt, "\n")...)
+	header := metadata
+	if p.ReviewAttempts > 0 {
+		// The fixes are committed only after a pass, so the commit above lacks them.
+		changes, err := e.stat(ctx, p.ReviewBase)
+		if err != nil {
+			return nil, nil, err
+		}
+		header += fmt.Sprintf("\n## Review fix diff stat (attempt %d, includes uncommitted changes)\n\n%s\n", p.ReviewAttempts, changes)
+	}
+	input := append([]byte(header+"\n---\n\n"), bytes.TrimRight(prompt, "\n")...)
 	var output bytes.Buffer
 	_, agentErr := e.agent(ctx, i, p, reviewStep, e.reviewer, e.reviewPath, p.ReviewReport, input, &output)
 	blockedErr := checkBlocked(e.Root)

@@ -168,6 +168,13 @@ func TestHelperAgentProcess(t *testing.T) {
 				t.Fatal("missing read-only instructions")
 			}
 			_, err := os.Stat("review-fixed.txt")
+			if err == nil && (!strings.Contains(text, "## Review fix diff stat") || !strings.Contains(text, "review-fixed.txt")) {
+				t.Fatal("the next review does not show the uncommitted fixes")
+			}
+			if err != nil && os.Getenv("REIFU_HELPER_VERDICT") == "none" {
+				fmt.Fprintln(os.Stdout, "fix the review issue")
+				os.Exit(0)
+			}
 			if err == nil && os.Getenv("REIFU_HELPER_KEEP_FAILING") == "" {
 				fmt.Fprintln(os.Stdout, "REIFU_REVIEW: pass")
 			} else {
@@ -183,6 +190,12 @@ func TestHelperAgentProcess(t *testing.T) {
 				t.Fatal("incorrect review fix prompt")
 			}
 			put(t, ".", "review-fixed.txt", "fixed\n")
+			switch os.Getenv("REIFU_HELPER_FIX") {
+			case "incomplete":
+				fmt.Fprintln(os.Stdout, "half done\nREIFU_IMPLEMENT: incomplete")
+			case "blocked":
+				put(t, ".", blockedReport, "blocked\n")
+			}
 			fmt.Fprintln(os.Stdout, "review issue fixed")
 			os.Exit(0)
 		}
