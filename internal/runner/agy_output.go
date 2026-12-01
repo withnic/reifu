@@ -90,6 +90,8 @@ type agyOutputOutcome struct {
 	AllowCommandSuggests  []string
 	Err                   error
 	HasStructuredResponse bool
+	// Response is the final answer without progress or tool lines.
+	Response string
 }
 
 // agyOutputParser consumes stdout from `agy --output-format stream-json` or
@@ -418,6 +420,7 @@ func (p *agyOutputParser) evaluate() agyOutputOutcome {
 		}
 	}
 
+	outcome.Response = p.result.Response
 	outcome.HasStructuredResponse = strings.TrimSpace(p.result.Response) != ""
 
 	switch {

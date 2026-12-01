@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"slices"
 	"strings"
 )
 
@@ -18,7 +19,13 @@ func (f *featureExecution) refreshChanges(ctx context.Context) error {
 			continue
 		}
 		file := entry[3:]
-		s.ChangedFiles = append(s.ChangedFiles, file)
+		// A staged deletion and a new file at the same path are two entries.
+		if !slices.Contains(s.ChangedFiles, file) {
+			s.ChangedFiles = append(s.ChangedFiles, file)
+		}
+		if entry[0] == 'D' || entry[1] == 'D' {
+			continue
+		}
 		if featureMarkdownIn(file, specsDir) {
 			s.SpecFiles = append(s.SpecFiles, file)
 			if entry[0] == '?' || entry[0] == 'A' {

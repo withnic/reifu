@@ -504,10 +504,20 @@ func (e *execution) agent(ctx context.Context, i int, p *model.PhaseRunRecord, s
 			instruction = reviewVerdictInstruction
 		}
 	}
-	return e.agentWithInstruction(ctx, i, p, step, a, executable, path, prompt, log, instruction, reviewAttempt(p, step))
+	return e.agentWithInstruction(ctx, i, p, step, a, executable, path, prompt, log, instruction, reviewAttempt(p, step), nil)
 }
 
-func (e *execution) agentWithInstruction(ctx context.Context, i int, p *model.PhaseRunRecord, step string, a AgentCommand, executable, path string, prompt []byte, log io.Writer, instruction string, attempt int) (bool, error) {
+// agentAnswer separates what the agent itself wrote from the combined log,
+// which can also hold an echoed prompt and tool output (codex writes both to
+// stderr).
+type agentAnswer struct {
+	text     outputCapture
+	response string
+}
+
+// agentWithInstruction appends instruction after the per-agent additions. A
+// non-nil answer receives the agent's own text.
+func (e *execution) agentWithInstruction(ctx context.Context, i int, p *model.PhaseRunRecord, step string, a AgentCommand, executable, path string, prompt []byte, log io.Writer, instruction string, attempt int, answer *agentAnswer) (bool, error) {
 	prompt = bytes.TrimPrefix(prompt, []byte{0xef, 0xbb, 0xbf})
 	if !a.IsCustom {
 		prompt = withPromptAddition(prompt, a.Name, e.promptAdditions[a.Name])
@@ -590,13 +600,20 @@ func (e *execution) agentWithInstruction(ctx context.Context, i int, p *model.Ph
 	cmd.Stdin = stdin
 	var parser outputParser
 	tail := &tailBuffer{}
+	var readable io.Writer = stream
+	if answer != nil {
+		readable = io.MultiWriter(stream, &answer.text)
+	}
 	if agyMode := detectAgyOutputMode(a); agyMode != agyOutputText {
-		parser = newAgyOutputParser(agyMode, step, a.Name, stream)
+		parser = newAgyOutputParser(agyMode, step, a.Name, readable)
 	} else if usesClaudeStream(a) {
-		parser = newClaudeOutputParser(step, a.Name, stream)
+		parser = newClaudeOutputParser(step, a.Name, readable)
 	}
 	if parser != nil {
 		cmd.Stdout = io.MultiWriter(parser, tail)
+		cmd.Stderr = io.MultiWriter(stream, tail)
+	} else if answer != nil {
+		cmd.Stdout = io.MultiWriter(readable, tail)
 		cmd.Stderr = io.MultiWriter(stream, tail)
 	} else {
 		out := io.MultiWriter(stream, tail)
@@ -610,6 +627,9 @@ func (e *execution) agentWithInstruction(ctx context.Context, i int, p *model.Ph
 	var parseErr, recordErr error
 	if parser != nil {
 		outcome := parser.finish()
+		if answer != nil {
+			answer.response = outcome.Response
+		}
 		recordErr = e.recordPhaseCommands(p, step, outcome.Commands)
 		if runErr == nil && ctx.Err() == nil {
 			parseErr = outcome.Err

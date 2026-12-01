@@ -27,6 +27,7 @@ const (
 	featureLatest       = featureDir + "/latest.json"
 	maxFeatureInput     = 256 << 10
 	maxFeatureQuestions = 10
+	featureCommitPrefix = "docs(feature): add "
 )
 
 type FeatureOptions struct {
@@ -242,7 +243,7 @@ func (f *featureExecution) prepare(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if (o.Reply != "" || o.ReplyFile != "") && f.session.Status != model.FeatureWaitingInput {
+		if (o.Reply != "" || o.ReplyFile != "") && f.resumeStage() != model.FeatureWaitingInput {
 			return fmt.Errorf("a reply requires a session waiting for input")
 		}
 	} else {
@@ -311,7 +312,9 @@ func (f *featureExecution) prepare(ctx context.Context) error {
 			return err
 		}
 	}
-	f.run = model.RunState{RunID: s.SessionID, RunDir: s.SessionDir, NoReview: s.NoReview, ReviewFix: s.ReviewFix}
+	// One placeholder phase makes the shared progress lines read [1/1].
+	f.run = model.RunState{RunID: s.SessionID, RunDir: s.SessionDir, NoReview: s.NoReview, ReviewFix: s.ReviewFix,
+		Phases: make([]model.PhaseRunRecord, 1)}
 	if err := f.checkLimits(); err != nil {
 		return err
 	}
@@ -345,8 +348,10 @@ func (f *featureExecution) prepare(ctx context.Context) error {
 	if o.DryRun || s.Status == model.FeatureCompleted {
 		return nil
 	}
-	if err := f.requireBase(ctx); err != nil {
-		return err
+	if o.Resume {
+		if err := f.restoreBase(ctx); err != nil {
+			return err
+		}
 	}
 	if err := f.loadPromptAdditions(); err != nil {
 		return err
@@ -373,7 +378,7 @@ func (f *featureExecution) prepare(ctx context.Context) error {
 	if o.EventSink != nil {
 		f.execution.EventSink = func(ev model.RunEvent) {
 			f.emit(model.FeatureEvent{Type: model.FeatureEventType(ev.Type), Step: ev.Step, Agent: ev.Agent,
-				Attempt: ev.Attempt, Path: ev.Path, Warning: ev.Warning, Text: ev.Text})
+				Attempt: ev.Attempt, Path: ev.Path, Warning: ev.Warning, Text: ev.Text, ElapsedMS: ev.ElapsedMS})
 		}
 	}
 	return nil
@@ -390,6 +395,37 @@ func (f *featureExecution) requireBase(ctx context.Context) error {
 	return nil
 }
 
+// restoreBase accepts a HEAD that moved while a session was stopped when that
+// is safe. Before a design is accepted there is nothing tied to the old HEAD.
+// While committing, HEAD may be our own commit whose result was not saved.
+func (f *featureExecution) restoreBase(ctx context.Context) error {
+	s := &f.session
+	s.Commit = ""
+	head, err := currentHead(ctx, f.Root)
+	if err != nil || head == s.BaseCommit {
+		return err
+	}
+	switch f.resumeStage() {
+	case model.FeaturePlanning, model.FeatureWaitingInput:
+		s.BaseCommit = head
+		return nil
+	case model.FeatureCommitting:
+		if s.NoCommit || head == "" {
+			break
+		}
+		details, err := git(ctx, f.Root, "show", "-s", "--format=%P%x00%s", "HEAD")
+		if err != nil {
+			return err
+		}
+		parent, subject, _ := strings.Cut(details, "\x00")
+		if parent == s.BaseCommit && strings.HasPrefix(subject, featureCommitPrefix) {
+			s.Commit, err = HeadShortSHA(ctx, f.Root)
+			return err
+		}
+	}
+	return f.requireBase(ctx)
+}
+
 func (f *featureExecution) resumeStage() model.FeatureStatus {
 	s := &f.session
 	if s.Status == model.FeatureReviewing && s.NoReview {
@@ -397,6 +433,10 @@ func (f *featureExecution) resumeStage() model.FeatureStatus {
 	}
 	if s.Status != model.FeatureFailed && s.Status != model.FeatureBlocked {
 		return s.Status
+	}
+	// Reading an answer failed; the questions are still open.
+	if (s.PendingMessage != "" || len(s.PendingQuestions) != 0) && len(s.Turns) != 0 && s.Turns[len(s.Turns)-1].Role == "agent" {
+		return model.FeatureWaitingInput
 	}
 	if len(s.ChangedFiles) == 0 {
 		return model.FeaturePlanning
@@ -437,7 +477,8 @@ func (f *featureExecution) emit(ev model.FeatureEvent) {
 	}
 	ev.SchemaVersion, ev.SessionID = 1, f.session.SessionID
 	ev.Timestamp = time.Now().UTC()
-	if ev.Type != model.EventFeatureStepCompleted {
+	// These two report the time of their step, as in reifu run.
+	if ev.Type != model.EventFeatureStepCompleted && ev.Type != model.EventFeatureHeartbeat {
 		ev.ElapsedMS = time.Since(f.started).Milliseconds()
 	}
 	f.opts.EventSink(ev)
@@ -537,6 +578,11 @@ func (f *featureExecution) continueFeature(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if s.Commit != "" { // restored by restoreBase
+		f.emit(model.FeatureEvent{Type: model.EventFeatureCommit, Commit: s.Commit})
+		s.Status = model.FeatureCompleted
+		return f.saveFeature()
+	}
 	if err := f.refreshChanges(ctx); err != nil {
 		return err
 	}
@@ -612,7 +658,7 @@ func (f *featureExecution) design(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		marker, message, questions := parseFeatureOutput(output)
+		marker, message, questions := parseFeatureAnswer(output)
 		s.Turns = append(s.Turns, model.FeatureTurn{Number: number, Role: "agent", At: time.Now().UTC(), Log: s.SessionDir + "/" + log,
 			Message: message, Questions: questions})
 		switch marker {
@@ -629,6 +675,8 @@ func (f *featureExecution) design(ctx context.Context) error {
 			if len(s.ChangedFiles) == 0 {
 				return f.empty()
 			}
+			// A new design needs its own review.
+			s.ReviewVerdict, s.ReviewAttempts = "", 0
 			s.Status = model.FeatureReviewing
 			if s.NoReview {
 				s.Status = model.FeatureCommitting
@@ -644,7 +692,7 @@ func (f *featureExecution) design(ctx context.Context) error {
 	}
 }
 
-func (f *featureExecution) featureAgent(ctx context.Context, step string, attempt int, log, prompt, instruction string) (string, error) {
+func (f *featureExecution) featureAgent(ctx context.Context, step string, attempt int, log, prompt, instruction string) (*agentAnswer, error) {
 	s := &f.session
 	a, executable := f.implementer, f.implementPath
 	if step == reviewStep {
@@ -652,32 +700,32 @@ func (f *featureExecution) featureAgent(ctx context.Context, step string, attemp
 	}
 	rel := s.SessionDir + "/" + log
 	if _, err := projectPath(f.Root, rel); err != nil {
-		return "", err
+		return nil, err
 	}
 	phase := model.PhaseRunRecord{Name: strings.TrimSuffix(log, path.Ext(log))}
 	var output outputCapture
+	answer := &agentAnswer{}
 	start := time.Now()
-	_, runErr := f.agentWithInstruction(ctx, 0, &phase, step, a, executable, rel, []byte(prompt), &output, instruction, attempt)
+	_, runErr := f.agentWithInstruction(ctx, 0, &phase, step, a, executable, rel, []byte(prompt), &output, instruction, attempt, answer)
 	for _, denied := range phase.DeniedCommands {
 		if !slices.Contains(s.DeniedCommands, denied) {
 			s.DeniedCommands = append(s.DeniedCommands, denied)
 		}
 	}
-	text := output.String()
-	if err := fsx.WriteFileAtomic(f.Root, rel, []byte(text)); err != nil {
-		return text, errors.Join(runErr, err)
+	if err := fsx.WriteFileAtomic(f.Root, rel, []byte(output.String())); err != nil {
+		return nil, errors.Join(runErr, err)
 	}
 	if blocked := checkBlocked(f.Root); blocked != nil {
-		return text, blocked
+		return nil, blocked
 	}
 	if runErr != nil {
-		return text, runErr
+		return nil, runErr
 	}
 	if err := f.requireBase(ctx); err != nil {
-		return text, err
+		return nil, err
 	}
 	f.emit(model.FeatureEvent{Type: model.EventFeatureStepCompleted, Step: step, Agent: a.Name, Attempt: attempt, Path: rel, ElapsedMS: time.Since(start).Milliseconds()})
-	return text, nil
+	return answer, nil
 }
 
 func (f *featureExecution) reviewFeature(ctx context.Context) error {
@@ -702,11 +750,15 @@ func (f *featureExecution) reviewFeature(ctx context.Context) error {
 		if s.ReviewFix {
 			instruction = reviewVerdictInstruction
 		}
-		s.ReviewReport = s.SessionDir + "/" + report
-		output, err := f.featureAgent(ctx, reviewStep, round, report, prompt, instruction)
+		s.ReviewReport, s.ReviewVerdict = s.SessionDir+"/"+report, ""
+		if err := f.saveFeature(); err != nil {
+			return err
+		}
+		answer, err := f.featureAgent(ctx, reviewStep, round, report, prompt, instruction)
 		if err != nil {
 			return err
 		}
+		output := answer.text.String()
 		verdict, reason := parseReviewVerdict(output)
 		s.ReviewVerdict = verdict
 		if verdict == VerdictPass {
@@ -721,15 +773,15 @@ func (f *featureExecution) reviewFeature(ctx context.Context) error {
 		}
 		fixLog := fmt.Sprintf("review_%02d_fix.log", round)
 		fix, err := f.featureAgent(ctx, reviewFixStep, s.ReviewAttempts, fixLog,
-			featureFixPrompt(prompt, output, s.ReviewAttempts, s.ReviewRetries), "")
+			featureFixPrompt(prompt, output, s.ReviewAttempts, s.ReviewRetries), featureFixInstruction)
 		if err != nil {
 			return err
 		}
-		if marker, _, _ := parseFeatureOutput(fix); marker == "incomplete" || marker == "need_input" {
+		if marker, _, _ := parseFeatureAnswer(fix); marker == "incomplete" || marker == "need_input" {
 			s.FailureKind = "feature_incomplete"
 			return fmt.Errorf("design agent did not complete the requested revision; see %s/%s", s.SessionDir, fixLog)
 		}
-		if incomplete, reason := reportsIncomplete(fix); incomplete {
+		if incomplete, reason := reportsIncomplete(fix.text.String()); incomplete {
 			return &ImplementIncompleteError{Log: s.SessionDir + "/" + fixLog, Reason: reason}
 		}
 	}
@@ -775,7 +827,7 @@ func (f *featureExecution) commitFeature(ctx context.Context) error {
 	message := "docs(feature): add feature spec and phases"
 	for _, file := range s.SpecFiles {
 		if slices.Contains(f.newFiles, file) {
-			message = "docs(feature): add " + strings.TrimSuffix(path.Base(file), ".md")
+			message = featureCommitPrefix + strings.TrimSuffix(path.Base(file), ".md")
 			break
 		}
 	}

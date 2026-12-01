@@ -30,10 +30,20 @@ func TestHelperFeatureAgent(t *testing.T) {
 	}
 	prompt := string(input)
 	mode := os.Getenv("REIFU_FEATURE_MODE")
+	if mode == "qa" {
+		// Like codex exec: the prompt and tool output go to stderr.
+		fmt.Fprintf(os.Stderr, "user\n%s\nexec\n- tool output\n", prompt)
+	}
+	if mode == "hang" {
+		time.Sleep(time.Minute)
+	}
 	switch {
 	case strings.Contains(prompt, "## 差し戻し修正"):
 		if !strings.Contains(prompt, "Please revise the spec.") {
 			t.Fatal("review feedback missing")
+		}
+		if strings.Contains(prompt, "need_input") || !strings.HasSuffix(strings.TrimSpace(prompt), "REIFU_FEATURE: incomplete と書いてください。") {
+			t.Fatalf("fix prompt must end with its own instructions: %s", prompt)
 		}
 		put(t, ".", "docs/design/updated.md", "Revised design\n")
 		fmt.Println("REIFU_FEATURE: ready")
@@ -42,6 +52,8 @@ func TestHelperFeatureAgent(t *testing.T) {
 			t.Fatalf("review context missing: %s", prompt)
 		}
 		switch mode {
+		case "review-crash":
+			os.Exit(3)
 		case "always-fail":
 			fmt.Println("Please revise the spec.\nREIFU_REVIEW: fail")
 		case "return":
@@ -144,9 +156,15 @@ func TestFeatureResumeAndCommit(t *testing.T) {
 	var events []model.FeatureEvent
 	opts.EventSink = func(e model.FeatureEvent) { events = append(events, e) }
 	wait := runTestFeature(t, opts, model.FeatureWaitingInput, model.ExitOK)
-	if events[len(events)-1].Type != model.EventFeatureWaitingInput || !slices.Equal(wait.PendingQuestions, []string{"First question?", "Second question?"}) {
+	if events[len(events)-1].Type != model.EventFeatureWaitingInput || !slices.Equal(wait.PendingQuestions, []string{"First question?", "Second question?"}) ||
+		wait.PendingMessage != "Please choose.\n- First question?\n2. Second question?" {
 		t.Fatalf("pending session: %+v", wait)
 	}
+	log, err := readText(opts.Root, wait.Turns[0].Log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireContains(t, string(log), "- tool output", "First question?")
 	latest, err := readText(opts.Root, featureLatest)
 	var checkpoint model.FeatureSession
 	if err != nil || json.Unmarshal(latest, &checkpoint) != nil || checkpoint.SessionID != wait.SessionID {
@@ -391,5 +409,155 @@ func TestFeatureProtocolNormalization(t *testing.T) {
 	marker, _, _ = parseFeatureOutput("REIFU_FEATURE: ready\nREIFU_FEATURE: typo")
 	if marker != "" {
 		t.Fatalf("accepted older marker %q", marker)
+	}
+}
+
+func TestFeatureAnswer(t *testing.T) {
+	var progress agentAnswer
+	fmt.Fprint(&progress.text, "I will read the code.\n- step one\n[tool] Bash: ls (ok)\n- Which one?\nREIFU_FEATURE: need_input\n")
+	progress.response = "- Which one?\nREIFU_FEATURE: need_input"
+	if marker, message, questions := parseFeatureAnswer(&progress); marker != "need_input" || message != "- Which one?" ||
+		!slices.Equal(questions, []string{"Which one?"}) {
+		t.Fatalf("got %q, %q, %q", marker, message, questions)
+	}
+	// The reply after a hook has no marker.
+	var hook agentAnswer
+	fmt.Fprint(&hook.text, "Done.\nREIFU_FEATURE: ready\nThe hook passed.\n")
+	hook.response = "The hook passed."
+	if marker, _, _ := parseFeatureAnswer(&hook); marker != "ready" {
+		t.Fatalf("got %q", marker)
+	}
+}
+
+func TestParserFinalResponse(t *testing.T) {
+	claude := newClaudeOutputParser("plan", "claude", io.Discard)
+	fmt.Fprintln(claude, `{"type":"assistant","message":{"content":[{"type":"text","text":"Looking"}]}}`)
+	fmt.Fprintln(claude, `{"type":"result","subtype":"success","result":"Final"}`)
+	if got := claude.finish(); got.Err != nil || got.Response != "Final" {
+		t.Fatalf("claude: %+v", got)
+	}
+	agy := newAgyOutputParser(agyOutputStreamJSON, "plan", "agy", io.Discard)
+	fmt.Fprintln(agy, `{"event":"step_update","step_update":{"step_type":"agent_response","text_delta":"Looking"}}`)
+	fmt.Fprintln(agy, `{"event":"result","result":{"status":"SUCCESS","response":"Final"}}`)
+	if got := agy.finish(); got.Err != nil || got.Response != "Final" {
+		t.Fatalf("agy: %+v", got)
+	}
+}
+
+// saveTestSession rewrites the saved session, as if reifu stopped there.
+func saveTestSession(t *testing.T, root string, s model.FeatureSession) {
+	t.Helper()
+	data, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, root, s.SessionDir+"/session.json", string(data))
+}
+
+func TestFeatureNewDesignNeedsReview(t *testing.T) {
+	opts := featureFixture(t, "empty")
+	state := runTestFeature(t, opts, model.FeatureFailed, model.ExitDrift)
+	state.ReviewVerdict, state.ReviewAttempts = VerdictPass, 2
+	saveTestSession(t, opts.Root, *state)
+
+	opts.Request, opts.Resume = "", true
+	t.Setenv("REIFU_FEATURE_MODE", "review-crash")
+	state = runTestFeature(t, opts, model.FeatureFailed, model.ExitDrift)
+	if state.ReviewVerdict != "" || state.ReviewAttempts != 0 || len(state.ChangedFiles) == 0 {
+		t.Fatalf("stale review result: %+v", state)
+	}
+	head := gitOK(t, opts.Root, "rev-parse", "HEAD")
+	opts.AllowDirty = true
+	state = runTestFeature(t, opts, model.FeatureFailed, model.ExitDrift)
+	if gitOK(t, opts.Root, "rev-parse", "HEAD") != head || state.Commit != "" {
+		t.Fatal("committed a design that was never reviewed")
+	}
+}
+
+func TestFeatureHeadMoved(t *testing.T) {
+	t.Run("waiting", func(t *testing.T) {
+		opts := featureFixture(t, "qa")
+		opts.SingleTurn = true
+		runTestFeature(t, opts, model.FeatureWaitingInput, model.ExitOK)
+		gitOK(t, opts.Root, "commit", "--allow-empty", "-m", "unrelated work")
+		head := gitOK(t, opts.Root, "rev-parse", "HEAD")
+		opts.Request, opts.Resume, opts.Reply = "", true, "first reply"
+		done := runTestFeature(t, opts, model.FeatureCompleted, model.ExitOK)
+		if done.BaseCommit != head || gitOK(t, opts.Root, "rev-parse", "HEAD^") != head {
+			t.Fatalf("%+v", done)
+		}
+	})
+	t.Run("reviewing", func(t *testing.T) {
+		opts := featureFixture(t, "review-crash")
+		runTestFeature(t, opts, model.FeatureFailed, model.ExitDrift)
+		gitOK(t, opts.Root, "commit", "--allow-empty", "-m", "docs(feature): add unreviewed")
+		opts.Request, opts.Resume, opts.AllowDirty = "", true, true
+		if _, err := RunFeature(context.Background(), opts); err == nil || !strings.Contains(err.Error(), "HEAD changed") {
+			t.Fatal(err)
+		}
+	})
+	t.Run("unsaved commit", func(t *testing.T) {
+		opts := featureFixture(t, "fallback")
+		done := runTestFeature(t, opts, model.FeatureCompleted, model.ExitOK)
+		interrupted := *done
+		interrupted.Status, interrupted.Commit = model.FeatureCommitting, ""
+		saveTestSession(t, opts.Root, interrupted)
+		head := gitOK(t, opts.Root, "rev-parse", "HEAD")
+		opts.Request, opts.Resume = "", true
+		restored := runTestFeature(t, opts, model.FeatureCompleted, model.ExitOK)
+		if restored.Commit != done.Commit || gitOK(t, opts.Root, "rev-parse", "HEAD") != head {
+			t.Fatalf("%+v", restored)
+		}
+
+		// Another commit on top is not ours.
+		saveTestSession(t, opts.Root, interrupted)
+		gitOK(t, opts.Root, "commit", "--allow-empty", "-m", "unrelated work")
+		if _, err := RunFeature(context.Background(), opts); err == nil || !strings.Contains(err.Error(), "HEAD changed") {
+			t.Fatal(err)
+		}
+	})
+}
+
+func TestFeatureAnswerErrorKeepsQuestions(t *testing.T) {
+	opts := featureFixture(t, "qa")
+	opts.PromptUser = func(context.Context, []string, string) (string, error) { return "bad\x00reply", nil }
+	failed := runTestFeature(t, opts, model.FeatureFailed, model.ExitDrift)
+	if len(failed.PendingQuestions) != 2 {
+		t.Fatalf("%+v", failed)
+	}
+	opts.Request, opts.Resume, opts.Reply, opts.PromptUser = "", true, "first reply", nil
+	done := runTestFeature(t, opts, model.FeatureCompleted, model.ExitOK)
+	if len(done.Turns) != 3 {
+		t.Fatalf("%+v", done)
+	}
+}
+
+func TestFeatureTimeout(t *testing.T) {
+	opts := featureFixture(t, "hang")
+	opts.Timeout = 100 * time.Millisecond
+	state := runTestFeature(t, opts, model.FeatureFailed, model.ExitDrift)
+	if state.FailureKind != model.FailureTimeout || state.Timeout != "100ms" {
+		t.Fatalf("%+v", state)
+	}
+}
+
+func TestFeatureHeartbeatElapsed(t *testing.T) {
+	var got model.FeatureEvent
+	f := featureExecution{started: time.Now().Add(-time.Hour), opts: FeatureOptions{EventSink: func(ev model.FeatureEvent) { got = ev }}}
+	f.emit(model.FeatureEvent{Type: model.EventFeatureHeartbeat, ElapsedMS: 7})
+	if got.ElapsedMS != 7 {
+		t.Fatalf("heartbeat elapsed = %d", got.ElapsedMS)
+	}
+}
+
+func TestFeatureDeletedFiles(t *testing.T) {
+	opts := featureFixture(t, "qa")
+	gitOK(t, opts.Root, "rm", "--quiet", "docs/specs/006_existing.md")
+	f := featureExecution{execution: execution{Options: Options{Root: opts.Root}}}
+	if err := f.refreshChanges(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(f.session.ChangedFiles, []string{"docs/specs/006_existing.md"}) || len(f.session.SpecFiles) != 0 {
+		t.Fatalf("%+v", f.session)
 	}
 }

@@ -37,6 +37,15 @@
 3. **チェックリスト更新**:
    * `docs/specs/028_feature_and_review_loop.md` の §4.3 の完了項目を `- [x]` にし、§4 全体が埋まっていることを確認する。
 
+### Phase 32 からの引き継ぎ
+
+* `presetPrompts` への `prompts/spec_review.md` の追加と、`preset apply` の更新・スキップのテスト（`cmd/reifu/preset_apply_test.go`）は Phase 32 で済んでいる。
+* `FeatureOptions.RequestFile` / `ReplyFile` の相対パスは、`runner` ではプロジェクトのルートから解決する。`--dir` を付けたときもカレントディレクトリから読めるように、CLI で絶対パスにしてから渡す。
+* `--fix` と `--review-retries` は、明示されたときだけ `ReviewFixSet` / `ReviewRetriesSet` を立てる（再開時は保存値を使う）。`--timeout` を明示したときは `TimeoutSet` を立てる（`0` は無制限）。
+* `PromptUser` は回答を 1 つの文字列で返す。空の回答か `io.EOF` で `waiting_input` のまま終わり、ほかのエラーでは `failed` になる（質問は残り、`--reply` で再開できる）。
+* 質問・判定はエージェント自身の返答（標準出力、または `claude`・`agy` の本文）から読む。E2E テストのフェイクエージェントは、`REIFU_FEATURE:` と `REIFU_REVIEW:` の行を標準出力に書く。
+* エージェント実行前のエラー（前提チェックなど）では終端イベントが出ないので、CLI が `feature_failed` を補う。
+
 ## 3. テスト要件
 
 * `cmd/reifu/feature_test.go`（E2E テスト、`t.TempDir()` 完結）を追加する:

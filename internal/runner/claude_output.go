@@ -275,6 +275,9 @@ func (p *claudeOutputParser) finish() agyOutputOutcome {
 		outcome.Err = p.writeErr
 		return outcome
 	}
+	if p.result != nil {
+		outcome.Response = p.result.Result
+	}
 	var refused []string
 	for _, rec := range outcome.Commands {
 		if rec.Status != model.CommandDenied {

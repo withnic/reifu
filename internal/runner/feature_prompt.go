@@ -31,6 +31,16 @@ const featureProtocolInstruction = `
 - 作業を続けられない場合は理由を書き、最後の行に REIFU_FEATURE: incomplete と書いてください。
 `
 
+const featureFixInstruction = `
+
+## 差し戻し修正の手順（reifu が読みます）
+
+以下の出力手順を優先してください。レビューの指示ではなく、差し戻しの指摘に沿って仕様書・設計書・フェーズ計画を直してください。実装・ステージング・コミットは行わず、質問もしないでください。
+
+- 修正が終わったら、最後の行に REIFU_FEATURE: ready と書いてください。
+- 修正を終えられない場合は理由を書き、最後の行に REIFU_FEATURE: incomplete と書いてください。
+`
+
 func featureInventory(root, dir string, width int) (string, error) {
 	location, err := projectPath(root, dir)
 	if err != nil {
@@ -129,12 +139,7 @@ func (f *featureExecution) reviewPrompt(ctx context.Context) (string, error) {
 }
 
 func featureFixPrompt(review, report string, attempt, retries int) string {
-	const max = 16 << 10
-	if len(report) > max {
-		report = strings.ToValidUTF8(report[len(report)-max:], "")
-	}
-	return fmt.Sprintf("%s\n\n## 差し戻し修正（%d/%d）\n\n%s\n\n指摘を確認し、仕様書・設計書・フェーズ計画を修正してください。\n%s",
-		review, attempt, retries, report, featureProtocolInstruction)
+	return fmt.Sprintf("%s\n\n## 差し戻し修正（%d/%d）\n\n%s\n", review, attempt, retries, lastBytes([]byte(report), 16<<10))
 }
 
 func featureMarkdownIn(file, dir string) bool {
