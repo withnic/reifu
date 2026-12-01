@@ -51,3 +51,9 @@ Get-Content -Raw prompts/review.md | claude -p
 codex exec -s workspace-write - < prompts/phases/01_foundation.md
 claude -p < prompts/review.md
 ```
+
+## レビュー知見
+
+`reifu run` は `docs/lessons/code_review.md` を実装担当とレビューワーに、`reifu feature` は `docs/lessons/spec_review.md` を設計担当とレビューワーに自動で渡します。レビューの差し戻し修正や `--fix` では、再発防止に使えるルールを対応するファイルに追記・統合するようエージェントに指示します。
+
+`reifu lessons` で本文と履歴件数を確認できます。`reifu lessons extract --dry-run` で抽出計画を確認し、`reifu lessons extract` で過去レビューから知見を更新できます。既定では機密スキャン後に自動コミットします。手動でコミットする場合は `--no-commit` を指定します。

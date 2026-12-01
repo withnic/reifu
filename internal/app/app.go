@@ -49,6 +49,7 @@ Commands:
   run [dir]      Execute and review phases (--on-finish, REIFU_ON_FINISH)
   feature        Design a feature, review its spec, and create implementation phases
   logs [dir]     Show phase run history, logs, and reviews
+  lessons        Show review lessons or extract them from review history (show, extract)
   phase          List project-wide phase status and commits or mark phases completed/pending (list, mark, unmark)
   version        Show version and build commit hash (--check, --json)
   update         Install the latest release (--dry-run, --json)
@@ -126,6 +127,8 @@ func (c CLI) run(args []string) error {
 		return c.feature(args[1:])
 	case "logs":
 		return c.logs(args[1:])
+	case "lessons":
+		return c.lessons(args[1:])
 	case "phase":
 		return c.phase(args[1:])
 	default:
@@ -139,6 +142,16 @@ func (c CLI) help(args []string) error {
 		return err
 	}
 	switch args[0] {
+	case "lessons":
+		if len(args) == 1 {
+			return c.lessons([]string{"--help"})
+		}
+		switch args[1] {
+		case "show", "extract":
+			return c.lessons([]string{args[1], "--help"})
+		default:
+			return fmt.Errorf("unknown lessons command %q", args[1])
+		}
 	case "new", "init", "link", "sync", "status", "version", "update", "run", "feature", "logs", "scan", "limits", "gate", "trust":
 		return c.run([]string{args[0], "--help"})
 	case "preset", "hook", "phase", "sandbox", "codex":

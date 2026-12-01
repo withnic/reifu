@@ -171,7 +171,7 @@ reifu lessons extract [dir] [options]
 
 ### 4.2 `reifu lessons` CLI・ドキュメント・E2E（Phase 35）
 
-- [ ] `reifu lessons`（および `reifu lessons show`）が知見ファイルの状態・項目数とレビュー履歴件数を表示し、`--json` で仕様どおりの単一 JSON を返す
-- [ ] `reifu lessons extract` が `--kind`・`--agent`・`--limit`・`--no-commit`・`--allow-dirty`・`--dry-run`・`--timeout`・`--json` の全オプションを正しく処理する
-- [ ] `--kind` / `--limit` の不正値、ホームディレクトリ直下、dirty 作業ツリー拒否、`BLOCKED_REPORT.md` 存在拒否、利用上限拒否がテストで検証されている
-- [ ] `README.md`・`HOWTO.md`・`prompts/README.md`・`docs/design/01〜03` が `reifu lessons` と `docs/lessons/*.md` の仕組みを矛盾なく説明している
+- [x] `reifu lessons`（および `reifu lessons show`）が知見ファイルの状態・項目数とレビュー履歴件数を表示し、`--json` で仕様どおりの単一 JSON を返す
+- [x] `reifu lessons extract` が `--kind`・`--agent`・`--limit`・`--no-commit`・`--allow-dirty`・`--dry-run`・`--timeout`・`--json` の全オプションを正しく処理する
+- [x] `--kind` / `--limit` の不正値、ホームディレクトリ直下、dirty 作業ツリー拒否、`BLOCKED_REPORT.md` 存在拒否、利用上限拒否がテストで検証されている
+- [x] `README.md`・`HOWTO.md`・`prompts/README.md`・`docs/design/01〜03` が `reifu lessons` と `docs/lessons/*.md` の仕組みを矛盾なく説明している

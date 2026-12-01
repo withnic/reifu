@@ -108,6 +108,23 @@ reifu feature --agent codex
 
 主担当の設定は `--agent` / `runner.agent` に統一されています。`reifu run --implementer` と `runner.implementer` は互換エイリアスです。それぞれ新旧の名前を同時に指定するとエラーになります。**JSON の破壊的変更**として、従来の `implementer` / `implement_agent` は `agent` に置き換わりました。
 
+### レビュー知見を確認し過去の履歴から抽出する
+
+`reifu run` は `docs/lessons/code_review.md` を実装担当とレビューワーに、`reifu feature` は `docs/lessons/spec_review.md` を設計担当とレビューワーに自動で渡します。次の実行ステップで最新の内容を読み込みます。差し戻し修正や `--fix` では、再発しうる具体的なルールだけを対応するファイルに追記・統合するよう指示します。繰り返し使える知見が見つかったときに作成し、Git で管理します。
+
+```sh
+reifu lessons
+reifu lessons show ./project --json
+reifu lessons extract ./project --dry-run --kind code --limit 10
+reifu lessons extract ./project --kind spec --agent codex --no-commit
+```
+
+`show` は知見の有無・項目数・バイト数・本文と、`.reifu/runs/`（コード）・`.reifu/features/`（仕様・設計）の履歴件数を表示します。
+
+`extract` は既定で両種別（`--kind all`）の最新 20 件ずつを対象にします。`--kind code` / `spec` で対象を絞り、`--limit` で種別ごとの件数を 1〜100 に指定できます。`--agent` でプロジェクト既定のエージェントを上書きでき、`--timeout` は 1 回の呼び出しに適用されます（既定は `workflow.step_timeout` または 30 分、`0` で無制限）。`--dry-run` は対象件数と実行計画を表示します。どちらのサブコマンドでも `--json` でレポートを取得できます。
+
+抽出は既定でクリーンな Git ワークツリーを要求し、更新があれば機密スキャンを通過したあとに自動コミットします。手動で差分を確認してコミットするには `--no-commit` を使います。`--allow-dirty` は作業中の変更がある場合にも実行を許可し、自動コミット時は既存の変更もコミット対象に含まれます。
+
 ### 設定を変更して全エージェントへ反映する
 `.reifu.jsonc` を編集してから `reifu sync` を実行します。
 

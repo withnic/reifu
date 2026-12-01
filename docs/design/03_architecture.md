@@ -71,7 +71,8 @@ reifu/
 │   ├── runner/
 │   │   ├── runner.go                   # フェーズ実行→レビュー（差し戻し/--fix）→コミット自動ループ・中断再開・レポート生成
 │   │   ├── feature.go                  # `reifu feature` 設計Q&A→仕様/フェーズ生成→設計レビュー→スキャン→コミット
-│   │   ├── lessons.go                  # レビュー知見（docs/lessons/*.md）の読み込み・自動注入・過去履歴からの抽出
+│   │   ├── lessons.go                  # レビュー知見の読み込み・自動注入・履歴収集
+│   │   ├── lessons_extract.go          # 過去レビューからの知見抽出・検証・コミット
 │   │   ├── steps.go                    # 実装・レビュー各ステップ、子プロセス起動・ストリーミング・ハートビート
 │   │   ├── agents.go                   # claude / codex / gemini / agy 起動コマンド解決（読み取り専用レビュー対応）
 │   │   ├── agy_output.go               # agy stream-json / json 解析・失敗判定・コマンド履歴抽出

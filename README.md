@@ -104,6 +104,8 @@ reifu sync
 | `reifu feature [request...]` | 要件から仕様書・設計書・実装フェーズを作成し、設計レビュー後にコミット（`--file`, `--resume`, `--stream-json` 対応） |
 | `reifu run [dir]` | フェーズを順番に実装・レビューし、ローカルにコミット（`--resume`, `--skip-completed` 対応） |
 | `reifu logs [dir]` | 実行履歴・実装ログ・レビューレポートを閲覧（`-f` で追従） |
+| `reifu lessons [show] [dir] [--json]` | レビュー知見の本文・項目数・履歴件数を表示 |
+| `reifu lessons extract [dir]` | 過去のレビュー履歴から再発防止ルールを抽出・整理 |
 | `reifu phase list / mark / unmark` | プロジェクト全体のフェーズ完了状態・実装とレビューのコミット一覧、および台帳 `prompts/phases/completed.json` の手動更新（`--no-commit`, `--dry-run`, `--json` 対応） |
 | `reifu link [dir]` | `AGENTS.md` リンクの検証（`--check`）および再構築（`--force`） |
 | `reifu preset list / export` | 内蔵・カスタムプリセットの一覧表示および書き出し |
@@ -135,6 +137,12 @@ reifu run --agent codex --reviewer claude --skip-completed
 `reifu feature` の仕様・設計レビューには `prompts/spec_review.md`、`reifu run` のコードレビューには `prompts/review.md` を使います。各ファイルにプロジェクト固有の観点を追記できます。既定ではレビューワーが指摘を返し、担当エージェントが修正して再レビューを受けます。回数は `--review-retries`（既定 3、範囲 0〜9）で調整でき、`--fix` でレビューワーが直接修正します。
 
 主担当は両コマンドで `--agent` または `runner.agent` で設定します。`reifu run --implementer` と設定の `runner.implementer` は互換エイリアスです。**JSON の破壊的変更**として、出力の `implementer` と `implement_agent` は `agent` に変わりました。
+
+## レビュー知見を引き継ぐ
+
+`reifu run` は `docs/lessons/code_review.md` を実装担当とレビューワーに、`reifu feature` は `docs/lessons/spec_review.md` を設計担当とレビューワーに自動で渡します。レビューの差し戻しや `--fix` では、再発防止に使えるルールを対応するファイルに追記・統合するようエージェントに指示します。
+
+`reifu lessons` で現在の知見と履歴件数を確認できます。`reifu lessons extract --dry-run` で抽出計画を確認し、`reifu lessons extract` で履歴を整理できます。既定では、更新後に機密スキャンを通過すると Git にコミットします。 [抽出の手順とオプション](HOWTO.md#レビュー知見を確認し過去の履歴から抽出する)
 
 ## reifu 本体の更新
 
