@@ -138,7 +138,7 @@ func (c CLI) lessonsExtract(args []string) error {
 
 func (c CLI) printLessonsExtract(report model.LessonsExtractReport) error {
 	if report.CodeReports == 0 && report.SpecReports == 0 {
-		_, err := fmt.Fprintln(c.Stdout, "No review history to extract lessons from.")
+		_, err := fmt.Fprintln(c.Stdout, "抽出対象のレビュー履歴がありません")
 		return err
 	}
 	var output strings.Builder

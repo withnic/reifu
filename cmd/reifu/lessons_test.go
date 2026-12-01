@@ -248,10 +248,35 @@ func TestLessonsExtractGuardsCLI(t *testing.T) {
 	}
 }
 
+func TestLessonsExtractWithoutAgentCLI(t *testing.T) {
+	for _, mode := range []string{"normal", "--dry-run"} {
+		t.Run(mode, func(t *testing.T) {
+			root := t.TempDir()
+			s := cliTest{t: t, root: root, workDir: root, homeDir: t.TempDir(), cacheDir: t.TempDir()}
+			s.addLessonHistory()
+			args := []string{"lessons", "extract"}
+			if mode == "--dry-run" {
+				args = append(args, mode)
+			}
+			_, stderr := s.run(model.ExitGeneral, args...)
+			contains(t, stderr, "missing lessons agent")
+			contains(t, stderr, "--agent")
+			contains(t, stderr, "runner.agent")
+			missing(t, filepath.Join(root, "docs"))
+		})
+	}
+}
+
 func TestLessonsExtractWithoutHistoryCLI(t *testing.T) {
 	root := t.TempDir()
 	s := cliTest{t: t, root: root, workDir: root}
-	out, _ := s.run(model.ExitOK, "lessons", "extract", "--agent", "unused")
-	contains(t, out, "No review history")
+	out, _ := s.run(model.ExitOK, "lessons", "extract")
+	contains(t, out, "抽出対象のレビュー履歴がありません\n")
+	out, _ = s.run(model.ExitOK, "lessons", "extract", "--json")
+	var report model.LessonsExtractReport
+	parseCLIJSON(t, out, &report)
+	if report.CodeReports != 0 || report.SpecReports != 0 || report.Agent != "" || len(report.UpdatedFiles) != 0 {
+		t.Fatalf("unexpected empty extract report: %+v", report)
+	}
 	missing(t, filepath.Join(root, "docs"))
 }

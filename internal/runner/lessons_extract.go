@@ -100,6 +100,9 @@ func ExtractLessons(ctx context.Context, opts LessonsExtractOptions) (model.Less
 		if len(jobs) == 0 {
 			return nil
 		}
+		if result.Agent == "" {
+			return errors.New("missing lessons agent; specify --agent or set runner.agent in .reifu.jsonc")
+		}
 		agent, err := ResolveAgent(opts.Config, result.Agent)
 		if err != nil {
 			return err
