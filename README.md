@@ -64,7 +64,6 @@ git add -A && git commit -m "docs: add design and phases"
 
 # 3. 実装担当とレビュー担当を指定し、全フェーズを自動完走（実装 → コミット → レビュー＆修正 → コミット）
 #    対応エージェント: claude / codex / gemini / agy（antigravity）
-#    agy は人が始めるときだけ使う（ほかの AI からは設定で止める。HOWTO を参照）
 #    ※ --reviewer は省略可（省略時は --implementer と同一エージェントの新規セッションでレビュー、--no-review で省略可）
 #    ※ --notify（完了・停止時）または --notify=phase（フェーズ完了ごと）でサウンド・デスクトップ通知
 reifu run --implementer claude --notify                         # 1 ツールだけで実装＋別セッションレビュー

@@ -62,8 +62,6 @@ type Options struct {
 	// GateApproved returns the approved gate for Root. A nil func approves
 	// nothing, so a configured gate refuses the run (ADR-017).
 	GateApproved func() (model.Gate, bool, error)
-	// Getenv reads the environment for the agy caller check (spec 021). Nil uses os.Getenv.
-	Getenv func(string) string
 }
 
 type Plan = model.RunPlan
@@ -190,7 +188,6 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		}
 		e.checkCodexTrust()
 		e.checkAgentTrust()
-		e.checkAgyCaller()
 		plan := &Plan{Implementer: e.implementer, State: e.run, CodexTrust: e.codexTrust, Trust: e.trust, StepTimeout: e.stepTimeout(), Gate: e.gatePtr()}
 		if e.reviewer.Name != "" {
 			plan.Reviewer = &e.reviewer
@@ -223,7 +220,6 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		}
 		e.checkCodexTrust()
 		e.checkAgentTrust()
-		e.checkAgyCaller()
 		if err := e.preflight(ctx); err != nil {
 			return err
 		}

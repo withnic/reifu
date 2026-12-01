@@ -420,27 +420,24 @@ func TestSyncCodexRulesLifecycleAndDrift(t *testing.T) {
 		t.Fatalf("force sync did not restore rules:\n%s", got)
 	}
 
-	// Emptying deny_commands drops those rules from reifu.rules, but the agy
-	// guard (spec 021) stays, and custom.rules is kept intact.
+	// Emptying deny_commands cleans up reifu.rules while keeping custom.rules intact.
 	const withoutDeny = `{"version":1,"project":{"preset":"minimal"},"agents":{"targets":["codex"]},"permissions":{"allow_commands":["*"],"deny_commands":[]}}`
 	writeFixture(t, root, MasterPath, withoutDeny+"\n")
 	res, err = Sync(root, Options{})
 	if err != nil || !slices.Contains(res.ChangedPaths, CodexRulesPath) {
 		t.Fatalf("cleanup sync: %+v (%v)", res, err)
 	}
-	guardOnly := string(readFixture(t, root, CodexRulesPath))
-	if strings.Contains(guardOnly, `"push"`) || !strings.Contains(guardOnly, `pattern = ["agy"]`) ||
-		!strings.Contains(guardOnly, `pattern = ["reifu", "run", "--implementer", "agy"]`) {
-		t.Fatalf("expected only the agy guard in %s:\n%s", CodexRulesPath, guardOnly)
+	if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(CodexRulesPath))); !os.IsNotExist(err) {
+		t.Fatalf("expected %s removed, stat err = %v", CodexRulesPath, err)
 	}
 	if got := string(readFixture(t, root, ".codex/rules/custom.rules")); got != "# keep custom\n" {
 		t.Fatalf("custom rules lost during cleanup: %q", got)
 	}
 }
 
-// A project synced before spec 021 gets the agy guard on the next sync even
-// though .reifu.jsonc did not change.
-func TestSyncAddsTheAgyGuardWithoutAMasterChange(t *testing.T) {
+// A project synced while reifu added the agy guard (spec 021, removed later)
+// loses those deny rules on the next sync even though .reifu.jsonc did not change.
+func TestSyncDropsTheRemovedAgyGuardWithoutAMasterChange(t *testing.T) {
 	root := t.TempDir()
 	writeFixture(t, root, MasterPath, `{"version":1,"project":{"preset":"minimal"},"agents":{"targets":["gemini"]},"permissions":{"allow_commands":["*"],"deny_commands":["git push *"]}}`+"\n")
 	opts := Options{TargetOS: "windows", Create: true}
@@ -449,12 +446,12 @@ func TestSyncAddsTheAgyGuardWithoutAMasterChange(t *testing.T) {
 	}
 	gemini := targetPaths[model.AgentGemini]
 
-	// Rewind the settings and the state to what an older reifu wrote.
+	// Rewind the settings and the state to what the reifu with the guard wrote.
 	var settings map[string]any
 	if err := json.Unmarshal(readFixture(t, root, gemini), &settings); err != nil {
 		t.Fatal(err)
 	}
-	settings["tools"].(map[string]any)["exclude"] = []string{"run_shell_command(git push *)"}
+	settings["tools"].(map[string]any)["exclude"] = []string{"run_shell_command(git push *)", "run_shell_command(agy)", "run_shell_command(agy *)"}
 	old, err := json.MarshalIndent(settings, "", "  ")
 	if err != nil {
 		t.Fatal(err)
@@ -465,7 +462,7 @@ func TestSyncAddsTheAgyGuardWithoutAMasterChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := state.Targets[model.AgentGemini]
-	target.AppliedDenyCommands = []string{"git push *"}
+	target.AppliedDenyCommands = []string{"git push *", "agy", "agy *"}
 	target.FileSHA256 = SHA256(readFixture(t, root, gemini))
 	state.Targets[model.AgentGemini] = target
 	data, err := json.Marshal(state)
@@ -478,8 +475,8 @@ func TestSyncAddsTheAgyGuardWithoutAMasterChange(t *testing.T) {
 	if err != nil || !slices.Contains(res.ChangedPaths, gemini) {
 		t.Fatalf("sync did not update %s: %+v (%v)", gemini, res, err)
 	}
-	if got := string(readFixture(t, root, gemini)); !strings.Contains(got, "run_shell_command(agy)") || !strings.Contains(got, "run_shell_command(git push *)") {
-		t.Fatalf("agy guard missing:\n%s", got)
+	if got := string(readFixture(t, root, gemini)); strings.Contains(got, "agy") || !strings.Contains(got, "run_shell_command(git push *)") {
+		t.Fatalf("agy guard left or deny rule lost:\n%s", got)
 	}
 	if res, err := Sync(root, Options{TargetOS: "windows"}); err != nil || len(res.ChangedPaths) != 0 {
 		t.Fatalf("third sync is not a no-op: %+v (%v)", res, err)

@@ -407,6 +407,11 @@ Windows では、状態ファイル（`.reifu.run.json` / `run.json`）のアト
 * 上限で止まったフェーズは普通の失敗と同じ扱い（Exit 1・同じ手順から再開）にし、ほかのエージェントへの自動の切り替えはしない。始めるときに断るのは、同じところで止まるのが分かっているため。
 * エージェントに解除させないため、全プリセットの `deny_commands` に `reifu limits clear*` を入れる。
 
+### ADR-024 — ほかの AI から agy を動かす防止をやめる（2026-12-01）
+
+* ADR-021 の防止（agy 以外の設定への deny、既定の担当が agy のときの `reifu run` の deny、`AGENTS.md` の「agy を動かさない」、ほかの AI の中から agy を使うランを始めたときの警告）は、Antigravity の規約が変わり、ほかのエージェントからの起動が禁止でなくなったので取り除いた。残すと、要らない deny と警告が各プロジェクトに残り続けるため。
+* 既存のプロジェクトの設定に書かれた deny は、新しい reifu で `reifu sync` すると消える（適用した deny が変わると設定を書き直す）。`AGENTS.md` の決まりは reifu が上書きしないので、要らなければ手で消す。
+
 ### ADR-023 — Claude は acceptEdits と stream-json で動かし、拒否で止める（2026-11-30）
 
 * `claude -p` だけでは、`.claude/settings.json` の許可が `Bash(*)` だけなので Edit・Write が拒否される。`workspace-write` は「作業ツリーを書いてよい」という意味なので、`--permission-mode acceptEdits` を付ける。`read-only` では付けない（編集は拒否され、ステップが失敗する）。
@@ -421,12 +426,6 @@ Windows では、状態ファイル（`.reifu.run.json` / `run.json`）のアト
 * 最後の行で決めるのは、Stop フックなどのあとの返答で判定を書き直せるようにするため。書き直さなかった返答は前の判定を消さない。文の途中の `REIFU_REVIEW:` は判定にしない。
 * 実装担当は、終わらなかったときだけ `REIFU_IMPLEMENT: incomplete` を書く（書かなければ今までどおり進み、ゲートと検査で止める）。実装は「終わった」を毎回書かせると、書き忘れで止まるランが増えるため。
 * 利用者が差し替えたコマンド（`runner.agents`）にも同じ指示を渡し、同じく判定を求める。プロジェクトの `prompts/review.md` は変えない（作ってあるプロジェクトも `reifu sync` なしで効く）。
-
-### ADR-021 — ほかの AI から agy を動かさせない（2026-11-30）
-
-* Antigravity の規約は、個人の Google ログインのまま、ほかの AI やツールの中から agy を動かすことを禁じている（違反はアカウントの停止の理由になる）。人が端末や shikiban から `reifu run` で agy を指定するのは、人が操作しているので止めない。
-* agy 以外（Claude・Codex・Gemini）の設定には、`ForAgent` が `agy` を動かすコマンドと、`reifu run` で agy を担当に指定する形の deny を必ず足す（`.reifu.jsonc` には書かず、`agents.overrides` でも消せない）。agy 自身が agy を動かすのは許す。既定の担当が agy のときは、`reifu run` そのものを止める。
-* Codex と Gemini の決まりは先頭から照らし合わせるので、オプションの順番が違う形（`reifu run --phase x --implementer agy`）は漏れる。そこで `AGENTS.md` にも決まりを書き、`reifu run` は、agy を使うランがほかの AI の中から始まったら（`CLAUDECODE`・`CODEX_THREAD_ID`・`CODEX_SANDBOX`・`GEMINI_CLI`。agy の中（`ANTIGRAVITY_CONVERSATION_ID`・`ANTIGRAVITY_AGENT`）なら出さない）、`GEMINI_API_KEY` がなければ警告し、あれば API キーで動くことを出す。止めないのは、API キーで動かすことは規約で許されているため。
 
 ### ADR-019 — ts-electron の起動とインストーラーをプリセットで決める（2026-11-30）
 

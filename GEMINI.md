@@ -53,10 +53,9 @@
 * **Go の標準のコマンドを使う**: `go test` などで回し、`make`・`just` などがある前提にしない。
 
 * **フォーマット / Lint**: `gofmt -s -w . && go vet ./...`  
-
+* **テスト実行**: `go test -v ./...`（CGO有効環境・CIでは `go test -v -race ./...` も実行）  
 * **ビルド検証**: `go build ./cmd/reifu`
 
 * **機密保護**: コミットの前に `reifu hook verify` が秘密情報と個人情報（ホームのパス・メールアドレス・API キー）を探す。例には `C:\Users\me`・`you@example.com` のような例示用の値を使う。
-* **agy（Antigravity）を動かさない**: agy 以外のエージェントは、`agy` をシェルから実行したり、`reifu run` で `agy`（`antigravity`）を実装・レビュー担当に指定したりしないこと。Antigravity の規約は、ほかの AI から個人のログインで agy を動かすことを禁じている（`reifu sync` が各エージェントの設定でも止める）。agy の担当が要るときは、人に頼むこと。
 
 ※権限ガードレール（`.env` 読み書き禁止、`git push` / `git reset --hard` / `rm -rf` 等の禁止）はグローバル設定およびプロジェクト設定で強制されている。

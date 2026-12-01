@@ -1,5 +1,7 @@
 # 021_agy_guard — ほかの AI から agy を動かさせない
 
+> **廃止（2026-12-01）**: Antigravity の規約が変わったため、`027_remove_agy_guard.md` で取り除いた。以下は当時の記録。
+
 ## 1. 背景・目的
 
 Antigravity（`agy`）の規約は、個人の Google ログインのまま、ほかの AI やツールの中から agy を動かすことを禁じている（違反はアカウントの停止の理由になる）。今は Claude・Codex・Gemini がシェルから `agy` を実行でき、`reifu run --implementer agy` のように reifu 経由で agy を担当に指定することもできる。agy 以外のエージェントの設定と `AGENTS.md` で、これを止める。人が自分で `reifu run` や shikiban から agy を指定すること、agy 自身が agy を動かすことは止めない。

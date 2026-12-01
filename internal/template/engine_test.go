@@ -117,8 +117,8 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 					t.Fatalf("AGENTS.md missing the test rule %q:\n%s", rule, files["AGENTS.md"])
 				}
 			}
-			if !bytes.Contains(files["AGENTS.md"], []byte("agy（Antigravity）を動かさない")) {
-				t.Fatalf("AGENTS.md missing the agy rule:\n%s", files["AGENTS.md"])
+			if bytes.Contains(files["AGENTS.md"], []byte("agy（Antigravity）を動かさない")) {
+				t.Fatalf("AGENTS.md still has the removed agy rule:\n%s", files["AGENTS.md"])
 			}
 			if !bytes.Contains(files["AGENTS.md"], []byte("## Development commands")) {
 				t.Fatalf("AGENTS.md missing development commands:\n%s", files["AGENTS.md"])
