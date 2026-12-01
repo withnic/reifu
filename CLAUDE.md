@@ -8,7 +8,8 @@
 * `docs/design/02_data_modeling.md`: データ構造（`.reifu.jsonc` / `.reifu.state.json`）・コンパイル＆3-wayマージ仕様・状態遷移・終了コード  
 * `docs/design/03_architecture.md`: アーキテクチャ・ディレクトリ構成・OS/WSL2差異吸収・リンク戦略・テスト戦略  
 * `docs/specs/`: 機能追加ごとの仕様書兼タスクチェックリスト  
-* `prompts/add_feature.md` / `prompts/review.md`: 機能追加・共通コードレビュー用プロンプト
+* `docs/lessons/`: 過去のコードレビュー・仕様レビューから抽出した再現性のある学び（`code_review.md` / `spec_review.md`）  
+* `prompts/add_feature.md` / `prompts/spec_review.md` / `prompts/review.md`: 機能追加・仕様/設計レビュー・コード実装レビュー用プロンプト
 
 **エージェント共通構成（Single Source of Truth）**: 本ファイル `AGENTS.md` をリポジトリルートの唯一のマスター定義とし、`CLAUDE.md` および `GEMINI.md` は本ファイルへのハードリンクとして配置する。そのため、特定エージェント固有のツール名・挙動に依存せず、Codex CLI / Antigravity / Gemini CLI / Claude Code（claude \-p ＋ ccw）のいずれでもそのまま機能する中立かつ自律的な行動規範を記述する。
 
@@ -35,7 +36,7 @@
 
 # **4\. コーディング規約・設計原則**
 
-* **reifu を用いた機能開発**: 機能開発には `reifu` を利用すること（`prompts/add_feature.md` に従って仕様書とフェーズを作成・コミットし、`reifu run` で実装とレビューを進める）。
+* **reifu を用いた機能開発**: 機能開発には `reifu` を利用すること（`reifu feature` または `prompts/add_feature.md` に従って仕様書とフェーズを作成・コミットし、`reifu run` で実装とレビューを進める）。
 * **仕様厳守（YAGNI）**: `docs/` に記載のない機能（グローバル設定ファイル `~/.claude/` 等への書き込み、TUI、ネットワーク通信等）や過剰な抽象化を独断で実装しないこと。  
 * **堅牢なエラー処理**: エラーを握りつぶさず、`fmt.Errorf("...: %w", err)` で原因と対象ファイルパスが特定できるエラーラップを行うこと。  
 * **アトミックI/Oと非破壊性**: すべてのファイル書き出しは同一ディレクトリ内の一時ファイル作成＋`Sync()`＋`os.Rename` によるアトミック書き込みで行い、失敗時の一時ファイル残骸を確実にクリーンアップすること。`init` / `sync` / `link` の書き込み系操作は `.reifu.lock`（タイムアウト 5 秒）で排他制御し、Windows の一時的なファイルハンドル競合（`ERROR_SHARING_VIOLATION` 等）に対するリトライを備えること。また `--json` 出力時は `stdout` に JSON 以外を一切混入させないこと。  
@@ -54,8 +55,8 @@
 * **Go の標準のコマンドを使う**: `go test` などで回し、`make`・`just` などがある前提にしない。
 
 * **フォーマット / Lint**: `gofmt -s -w . && go vet ./...`  
-* **テスト実行**: `go test -v ./...`（CGO有効環境・CIでは `go test -v -race ./...` も実行）  
-* **ビルド検証**: `go build ./cmd/reifu`
+* **テスト実行**: `go test ./...`（`-v` は付けない。並行処理を変えたときの仕上げ確認でのみ `go test -race ./...` を実行。すでに `reifu hook verify` で全体テストを実行する場合は同じ `go test ./...` を重ねて回さない）  
+* **ビルド検証**: `CGO_ENABLED=0 go build ./cmd/reifu`
 
 * **機密保護**: コミットの前に `reifu hook verify` が秘密情報と個人情報（ホームのパス・メールアドレス・API キー）を探す。例には `C:\Users\me`・`you@example.com` のような例示用の値を使う。
 

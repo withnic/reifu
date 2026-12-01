@@ -56,7 +56,7 @@
     "commands": [
       { "step": "Format",  "run": "gofmt -s -w ." },
       { "step": "Lint",    "run": "go vet ./..." },
-      { "step": "Test",    "run": "go test -v -race ./..." },
+      { "step": "Test",    "run": "go test ./..." },
       { "step": "Build",   "run": "CGO_ENABLED=0 go build ./cmd/reifu" },
       { "step": "Install", "run": "go install ./cmd/reifu" }
     ],
