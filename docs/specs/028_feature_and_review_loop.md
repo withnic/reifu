@@ -317,8 +317,8 @@ reifu feature [options] [request...]
 
 ### 4.3 `reifu feature` CLI・コンパニオン API・ドキュメント（Phase 33）
 
-- [ ] `reifu feature` が位置引数テキスト・`--file <path>`・対話入力（TTY）・標準入力（パイプ）のすべてから要件を受け取れる（併用エラー・サイズ上限 256 KiB・非通常ファイル・NUL バイト拒否のテスト含む）
-- [ ] 対話モードで `need_input` が返ったとき、ターミナル上で回答を入力してそのまま次ターンへ進み完了まで完走できる
-- [ ] `--json` / `--stream-json` / `--single-turn` で `need_input` が返ったとき、`status: "waiting_input"`（`pending_questions` / `feature_waiting_input` イベント）を返して Exit 0 で終了し、`--resume [--session <id>] --reply`（および `--reply-file`）で回答を渡して再開・完了できる
-- [ ] `--session` のパストラバーサル拒否、ホームディレクトリ拒否、`--json` と `--stream-json` 排他、`--cancel-on-stdin-eof` の動作が検証されている
-- [ ] `README.md`・`HOWTO.md`・`docs/design/01〜03` が最新仕様（`reifu feature`・`agent`/`reviewer`・`--fix`・差し戻しリトライ・ADR-025）と矛盾なく更新されている
+- [x] `reifu feature` が位置引数テキスト・`--file <path>`・対話入力（TTY）・標準入力（パイプ）のすべてから要件を受け取れる（併用エラー・サイズ上限 256 KiB・非通常ファイル・NUL バイト拒否のテスト含む）
+- [x] 対話モードで `need_input` が返ったとき、ターミナル上で回答を入力してそのまま次ターンへ進み完了まで完走できる
+- [x] `--json` / `--stream-json` / `--single-turn` で `need_input` が返ったとき、`status: "waiting_input"`（`pending_questions` / `feature_waiting_input` イベント）を返して Exit 0 で終了し、`--resume [--session <id>] --reply`（および `--reply-file`）で回答を渡して再開・完了できる
+- [x] `--session` のパストラバーサル拒否、ホームディレクトリ拒否、`--json` と `--stream-json` 排他、`--cancel-on-stdin-eof` の動作が検証されている
+- [x] `README.md`・`HOWTO.md`・`docs/design/01〜03` が最新仕様（`reifu feature`・`agent`/`reviewer`・`--fix`・差し戻しリトライ・ADR-025）と矛盾なく更新されている

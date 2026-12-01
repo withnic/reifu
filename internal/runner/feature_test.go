@@ -382,8 +382,8 @@ func TestFeatureInputFile(t *testing.T) {
 		valid      bool
 	}{
 		{"request", "仕様を追加\n", true},
-		{"max", strings.Repeat("a", maxFeatureInput), true},
-		{"too-large", strings.Repeat("a", maxFeatureInput+1), false},
+		{"max", strings.Repeat("a", MaxFeatureInput), true},
+		{"too-large", strings.Repeat("a", MaxFeatureInput+1), false},
 		{"empty", " \n", false},
 		{"nul", "text\x00", false},
 		{"invalid-utf8", "\xff", false},

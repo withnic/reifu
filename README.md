@@ -64,10 +64,10 @@ git add -A && git commit -m "docs: add design and phases"
 
 # 3. 実装担当とレビュー担当を指定し、全フェーズを自動完走（実装 → コミット → レビュー＆修正 → コミット）
 #    対応エージェント: claude / codex / gemini / agy（antigravity）
-#    ※ --reviewer は省略可（省略時は --implementer と同一エージェントの新規セッションでレビュー、--no-review で省略可）
+#    ※ --reviewer は省略可（省略時は --agent と同一エージェントの新規セッションでレビュー、--no-review で省略可）
 #    ※ --notify（完了・停止時）または --notify=phase（フェーズ完了ごと）でサウンド・デスクトップ通知
-reifu run --implementer claude --notify                         # 1 ツールだけで実装＋別セッションレビュー
-reifu run --implementer codex --reviewer claude --notify=phase  # 異種クロスレビュー＋フェーズごとに通知
+reifu run --agent claude --notify                         # 1 ツールだけで実装＋別セッションレビュー
+reifu run --agent codex --reviewer claude --notify=phase  # 異種クロスレビュー＋フェーズごとに通知
 
 # 4. 進捗やレビュー結果を読み取り専用コマンドで確認（別ターミナルからの追従も可）
 reifu logs             # 各フェーズの進捗とコミット一覧
@@ -78,7 +78,7 @@ reifu logs -f          # 実行中の実装ログを追従表示
 reifu run --resume --allow-dirty
 
 # 6. 機能追加でフェーズを足したら、未完了フェーズだけを実行・記録
-reifu run --skip-completed --implementer codex --reviewer claude
+reifu run --skip-completed --agent codex --reviewer claude
 
 # 7. .reifu.jsonc を編集したら各エージェント設定へ反映
 reifu sync
@@ -101,6 +101,7 @@ reifu sync
 | `reifu gate [approve]` | コミットの前に reifu が動かす検査（ゲート）と承認の状態を表示・承認（`--json` 対応） |
 | `reifu sync [dir]` | `.reifu.jsonc` を各エージェント設定へ非破壊コンパイル（`--import`, `--dry-run`, `--no-hooks` 対応） |
 | `reifu status [dir]` | 環境・リンク・同期状態を診断（`--json`, `--quiet` 対応） |
+| `reifu feature [request...]` | 要件から仕様書・設計書・実装フェーズを作成し、設計レビュー後にコミット（`--file`, `--resume`, `--stream-json` 対応） |
 | `reifu run [dir]` | フェーズを順番に実装・レビューし、ローカルにコミット（`--resume`, `--skip-completed` 対応） |
 | `reifu logs [dir]` | 実行履歴・実装ログ・レビューレポートを閲覧（`-f` で追従） |
 | `reifu phase list / mark / unmark` | プロジェクト全体のフェーズ完了状態・実装とレビューのコミット一覧、および台帳 `prompts/phases/completed.json` の手動更新（`--no-commit`, `--dry-run`, `--json` 対応） |
@@ -119,6 +120,21 @@ reifu sync
 `reifu run --on-finish '<command>'` はラン終了後に指定コマンドを 1 回実行します。CLI 指定がなければ `REIFU_ON_FINISH` を使い、`--on-finish=""` で無効にできます。コマンドはプロジェクトルートで起動し、結果の JSON を標準入力から受け取ります。PowerShell 通知と Slack 投稿の例は [HOWTO](HOWTO.md#終了コマンド) を参照してください。
 
 ---
+
+## 機能を追加する
+
+```sh
+reifu feature --agent codex --reviewer claude "キャッシュの有効期限を設定できるようにする"
+reifu feature --agent codex --file requirements.md
+reifu feature --agent codex
+reifu run --agent codex --reviewer claude --skip-completed
+```
+
+引数を省略すると端末で要件を入力でき、パイプからは標準入力を読みます。端末では設計エージェントの質問にその場で回答できます。複数行の入力は単独の `.`、空行 2 回、または EOF で確定します。設計・レビュー後は仕様書とフェーズがコミットされ、実装は `reifu run` で始めます。
+
+`reifu feature` の仕様・設計レビューには `prompts/spec_review.md`、`reifu run` のコードレビューには `prompts/review.md` を使います。各ファイルにプロジェクト固有の観点を追記できます。既定ではレビューワーが指摘を返し、担当エージェントが修正して再レビューを受けます。回数は `--review-retries`（既定 3、範囲 0〜9）で調整でき、`--fix` でレビューワーが直接修正します。
+
+主担当は両コマンドで `--agent` または `runner.agent` で設定します。`reifu run --implementer` と設定の `runner.implementer` は互換エイリアスです。**JSON の破壊的変更**として、出力の `implementer` と `implement_agent` は `agent` に変わりました。
 
 ## reifu 本体の更新
 
@@ -155,6 +171,13 @@ Claude は `--permission-mode acceptEdits`（`read-only` のときは付けま�
 ## コンパニオンアプリ・スクリプト連携
 
 ```sh
+reifu feature --dir ./my-app --agent codex --stream-json --file requirements.md
+reifu feature --dir ./my-app --stream-json --resume --reply "既定は 24 時間です"
+```
+
+`feature_waiting_input` は Exit 0 で終了します。質問への回答を集めてから再開し、対象を固定する場合はイベントの `session_id` を `--session` で指定します。回答は `--reply-file` からも渡せます。
+
+```sh
 reifu preset list --json
 reifu new my-app --preset go-cli --dry-run --json
 reifu init ./my-app --json
@@ -162,7 +185,7 @@ reifu sync ./my-app --dry-run --json
 reifu link ./my-app --check --json
 reifu status ./my-app --json
 reifu phase list ./my-app --json
-reifu run ./my-app --implementer codex --reviewer claude --stream-json --cancel-on-stdin-eof
+reifu run ./my-app --agent codex --reviewer claude --stream-json --cancel-on-stdin-eof
 ```
 
 操作コマンドは単一 JSON 値を標準出力に返す。`link --check` はリンクに問題があると JSON を出して Exit 3 になる。`status` の `runner` で Git、フェーズ、未完了フェーズ（`pending_phases`）、エージェント、最新ランを確認できる。`pending_phases` と `run --skip-completed` は、Git 管理されるフェーズ完了台帳 `prompts/phases/completed.json`（時刻 `at`）と、`.reifu.run.json`・`.reifu/runs/<run_id>/run.json` の全ラン履歴（同一 `run_id` はチェックポイント優先・`started_at` 降順・同値は `run_id` 降順で各フェーズを含む最も新しいラン）のうち新しい方で完了／未完了を判断する（大文字小文字非区別、同時刻は台帳優先、壊れた `run.json` は飛ばす）。`run --skip-completed` のラン記録と件数は実行対象のフェーズだけを含む。プロジェクト全体の完了状態とコミットは `reifu phase list --json` で確認し、手動切替には `reifu phase mark / unmark` を使う。同期とセットアップの警告は `warnings` に入る。

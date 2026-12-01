@@ -38,6 +38,7 @@ my-app/
 └── prompts/
     ├── README.md               # 【人間用】実行ガイド・ヘッドレス連続実行コマンド例
     ├── phase0.md               # 【AI用・対話】全体設計＋prompts/phases/01〜NN 生成
+    ├── spec_review.md          # 仕様・設計・実装フェーズのレビュー
     ├── add_feature.md          # 【AI用・対話】docs/specs/NNN_xxx.md 作成 → design 更新 → 追加フェーズ生成
     ├── review.md               # 【AI用】共通レビュー＋ドメイン知見を docs/design/ へ還元
     └── phases/                 # 【自動実行キュー】実装フェーズ（01_xxx.md ...）専用
@@ -47,8 +48,8 @@ my-app/
 その後、好きな AI エージェントに `prompts/phase0.md` を渡して以下を進めます：
 1. 対話による要件整理と `docs/design/01〜03`・`docs/specs/001_initial_mvp.md` の作成
 2. 規模に応じた最適なフェーズ数（`prompts/phases/01_*.md` 〜 `NN_*.md`）の協議・生成
-3. 設計・フェーズファイルをコミット後、**`reifu run --implementer codex --reviewer claude`** で全フェーズの **実装 → コミット → `prompts/review.md` でレビュー＆修正 → コミット** を最後まで一気に自動実行（進捗・台帳・レビュー内容は **`reifu phase list` / `reifu logs` / `reifu logs --review` / `reifu logs -f`** で確認。詳細は「[6. フェーズの自動実行・台帳管理・ログ閲覧](#6-フェーズの自動実行台帳管理ログ閲覧reifu-run--reifu-phase--reifu-logs)」参照）
-4. MVP 完了後の機能追加は **`prompts/add_feature.md`** で追加フェーズを作成し、同じ `reifu run` サイクルで継続
+3. 設計・フェーズファイルをコミット後、**`reifu run --agent codex --reviewer claude`** で全フェーズの **実装 → コミット → `prompts/review.md` でレビュー＆修正 → コミット** を最後まで一気に自動実行（進捗・台帳・レビュー内容は **`reifu phase list` / `reifu logs` / `reifu logs --review` / `reifu logs -f`** で確認。詳細は「[6. フェーズの自動実行・台帳管理・ログ閲覧](#6-フェーズの自動実行台帳管理ログ閲覧reifu-run--reifu-phase--reifu-logs)」参照）
+4. MVP 完了後は **`reifu feature`** で仕様と追加フェーズを作成し、`reifu run` で実装を継続
 
 ### パターン B: 自前の仕様書ファイルから始める（`--spec`）
 
@@ -91,33 +92,21 @@ reifu init --preset ts-web
 
 ## 2. 日常開発と設定ドリフト運用
 
-### 機能を追加・仕様変更する（`prompts/add_feature.md` → `reifu run`）
+### 機能を追加・仕様変更する（`reifu feature` → `reifu run`）
 
-MVP 完了後に新しい機能を追加したり既存仕様を変更したりする場合は、以下のサイクルで進めます。
+```sh
+reifu feature --agent codex --reviewer claude "キャッシュの有効期限を設定できるようにする"
+reifu feature --agent codex --file requirements.md
+reifu feature --agent codex
+```
 
-1. **対話セッションで仕様とフェーズを作る**
-   好きな AI エージェントに `prompts/add_feature.md` を渡して要件を伝えると、以下が自動生成されます：
-   * 機能仕様書兼チェックリスト `docs/specs/NNN_<feature>.md`
-   * 影響箇所のみの `docs/design/01〜03` 更新
-   * 追加実装フェーズ `prompts/phases/10_<feature>.md`（複数段階の場合は連番）
-2. **設計・仕様・フェーズファイルを先にコミットする**
-   ```sh
-   git add -A && git commit -m "docs(spec): add <feature> spec and phases"
-   ```
-3. **追加したフェーズだけ `reifu run` で自動実装＆レビューする**
-   `prompts/phases/` に過去の完了済みフェーズが残っている場合は、`--phase`（単一）または `--from`（指定フェーズ以降）を付けて追加分だけを実行します（過去の完了済みフェーズを削除してから `reifu run` しても構いません）。
-   ```sh
-   # 追加フェーズが 1 件のとき
-   reifu run --implementer codex --reviewer claude --phase 10_<feature>
+位置引数・`--file`・標準入力のいずれかで要件を渡します。端末で要件を省略すると入力案内が出ます。質問にも続けて回答でき、単独の `.`、空行 2 回、または EOF で複数行の入力を確定します。回答前に終了したときは `reifu feature --resume` で質問に戻れます。要件・回答ファイルは 256 KiB 以下の UTF-8 テキストを使用してください。`--dir` で別のプロジェクトを指定しても、ファイルの相対パスは呼び出し元のディレクトリを基準に解決します。
 
-   # 追加フェーズが複数（10_〜11_ 等）のとき
-   reifu run --implementer codex --reviewer claude --from 10_<feature>_part1
-   ```
-4. **レビュー内容と仕様チェックリストを確認する**
-   ```sh
-   reifu logs             # 進捗とコミット一覧
-   reifu logs --review    # レビュアーの指摘・修正内容を確認
-   ```
+設計担当は `prompts/add_feature.md` をもとに `docs/specs/` の仕様書、`docs/design/` の更新、`prompts/phases/` の実装フェーズを作成します。`prompts/spec_review.md` に仕様・設計の観点を、`prompts/review.md` に実装コードの観点を追記できます。既定ではレビューの指摘が設計担当または実装担当へ差し戻されます。`--review-retries` で回数を指定でき、`--fix` を付けるとレビューワーが直接修正します。
+
+`reifu feature` は設計レビュー合格後に成果物をコミットします（手動でコミットする場合は `--no-commit`）。作成したフェーズは `reifu run --agent codex --reviewer claude --skip-completed` で実装します。`--phase` で 1 件、`--from` で指定フェーズ以降を選べます。進捗やコードレビューの結果は `reifu logs` と `reifu logs --review` で確認できます。
+
+主担当の設定は `--agent` / `runner.agent` に統一されています。`reifu run --implementer` と `runner.implementer` は互換エイリアスです。それぞれ新旧の名前を同時に指定するとエラーになります。**JSON の破壊的変更**として、従来の `implementer` / `implement_agent` は `agent` に置き換わりました。
 
 ### 設定を変更して全エージェントへ反映する
 `.reifu.jsonc` を編集してから `reifu sync` を実行します。
@@ -182,7 +171,7 @@ Claude Code 専用スキルは、共有スキルとは別の名前で `.claude/s
 
 1. `minimal` の Phase 0 では、エージェントが技術の方針に合う組み込みプリセット（`go-cli`・`rust-cli`・`ts-web`・`ts-electron`）を勧め、決めた名前を `docs/design/01_project_overview.md` に `<!-- reifu:preset=<name> -->` として記録します。エージェントはプリセットを切り替えません。
 2. `reifu status` に「Phase 0 で勧めたプリセット」が出たら、`reifu preset apply <name> --dry-run` で変わるファイルとキーを確認します。
-3. `reifu preset apply <name>` で切り替えます。プリセットで決まる設定（`project.preset`、許可コマンド、`hooks`、`workflow`）が新しくなり、`deny_commands` は今の設定と新しいプリセットを合わせたものになります。`AGENTS.md` は `## Development commands` の節だけを置き換え、`.gitignore` には足りない行だけを足します。`prompts/add_feature.md`・`prompts/README.md` は生成したときのままなら描き直し、直してあれば残して注意を出します。元の `.reifu.jsonc` は `.reifu.jsonc.bak` に保存されます。
+3. `reifu preset apply <name>` で切り替えます。プリセットで決まる設定（`project.preset`、許可コマンド、`hooks`、`workflow`）が新しくなり、`deny_commands` は今の設定と新しいプリセットを合わせたものになります。`AGENTS.md` は `## Development commands` の節だけを置き換え、`.gitignore` には足りない行だけを足します。`prompts/add_feature.md`・`prompts/spec_review.md`・`prompts/README.md` は生成したときのままなら描き直し、直してあれば残して注意を出します。元の `.reifu.jsonc` は `.reifu.jsonc.bak` に保存されます。
 4. 変更を確認して、設計と一緒にコミットします。
 
 合うプリセットがない場合（Python など）は `minimal` のまま進め、必要なら `.reifu.jsonc` の `workflow.verify_steps` を自分で設定してください。
@@ -233,7 +222,7 @@ Claude Code 専用スキルは、共有スキルとは別の名前で `.claude/s
 reifu はレビュー担当に、返答の最後の行へ `REIFU_REVIEW: pass` か `REIFU_REVIEW: fail` を書かせます。
 
 * `pass` のときだけ、そのフェーズを完了にしてレビューの変更をコミットし、次のフェーズへ進みます。
-* `fail` のとき・判定の行がないときは、コミットせずに止まります（`review_failed`）。理由は `reifu logs` のレビューレポートと、ランのエラーに出ます。直してから `reifu run --resume --allow-dirty` で、レビューからやり直します（判定を飛ばしてコミットすることはありません）。
+* `fail` のときや判定行がないときは、既定では担当エージェントへ差し戻し、修正と再レビューを行います。上限（既定 3 回、`--review-retries 0..9` または `runner.review_retries` で指定）に達すると、コミットせずに止まります（`review_failed`）。`--fix` または `runner.review_fix: true` の場合はレビュー担当が直接修正し、不合格ならその場で停止します。理由は `reifu logs` のレビューレポートと、ランのエラーに出ます。直してから `reifu run --resume --allow-dirty` で、レビューからやり直します（判定を飛ばしてコミットすることはありません）。
 * 実装担当が「最後まで実装できなかった」として `REIFU_IMPLEMENT: incomplete` を書いたときも、実装のコミットの前で止まります（`implement_incomplete`）。
 * `runner.agents` で差し替えたコマンドでも、レビューには判定の行が要ります。
 
@@ -410,20 +399,20 @@ winget や Homebrew で入れた場合は、そのパッケージマネージャ
 
 プロジェクトルートの `prompts/phases/` に `01_foundation.md` のような実装プロンプトを置き、指示を `prompts/review.md` に用意します。自動実行では原則 reifu がコミットするため、フェーズプロンプトにコミット指示を書かないでください。エージェント自身がコミットした場合も、ステップ開始時のコミットを基準に差分と SHA を記録します。
 
-実装・レビュー担当は `claude`、`codex`、`gemini`、`agy`（別名 `antigravity`）から指定できます。起動する CLI を事前にインストールしてください。**1 種類のエージェントだけでも利用できます**（`--reviewer` を省略すると `--implementer` と同じエージェントが毎回新規セッションでレビューを実行します。レビュー自体を省く場合は `--no-review` を付けます）。
+実装・レビュー担当は `claude`、`codex`、`gemini`、`agy`（別名 `antigravity`）から指定できます。起動する CLI を事前にインストールしてください。**1 種類のエージェントだけでも利用できます**（`--reviewer` を省略すると `--agent` と同じエージェントが毎回新規セッションでレビューを実行します。レビュー自体を省く場合は `--no-review` を付けます）。
 
 ```sh
-reifu run --implementer claude                        # 1 ツールのみ（同一ツールの別セッションでレビュー）
-reifu run --implementer codex --reviewer claude --dry-run
-reifu run --implementer codex --reviewer claude       # 異種ツールでのクロスレビュー
-reifu run --implementer agy --reviewer gemini
+reifu run --agent claude                        # 1 ツールのみ（同一ツールの別セッションでレビュー）
+reifu run --agent codex --reviewer claude --dry-run
+reifu run --agent codex --reviewer claude       # 異種ツールでのクロスレビュー
+reifu run --agent agy --reviewer gemini
 ```
 
 担当を固定する場合は、既存の `.reifu.jsonc` のトップレベルに次の `runner` を追加します。CLI の担当指定で上書きできます。任意の `agents` は起動コマンドと引数の配列（シェル非経由で直接実行）で、実行前にコマンドが標準エラーに表示されます。信頼できるプロジェクトの設定とプロンプトで実行してください。
 
 ```jsonc
 "runner": {
-  "implementer": "codex",
+  "agent": "codex",
   "reviewer": "claude",
   "notify": "end",
   "agents": {
@@ -562,8 +551,17 @@ Codex の信頼状態には `status --json` の `codex.trust` とランイベン
 1. `reifu preset list --json` でプリセットを選ぶ。`reifu new <dir> --dry-run --json` または `reifu init <dir> --dry-run --json` で予定を表示し、適用時に `--dry-run` を外す。
 2. `reifu status <dir> --json` で設定とランナーの状態を読む。`reifu sync <dir> --dry-run --json` は変更予定と警告を返し、`reifu sync <dir> --json` で適用する。
 3. `reifu link <dir> --check --json` は Exit 3 でも結果を取得できる。リンクを作成・修復するには `reifu link <dir> --json` を使う。
-4. `reifu run <dir> --implementer codex --reviewer claude --stream-json --cancel-on-stdin-eof` を stdin パイプ付きで起動する。イベントは stdout から 1 行ずつ JSON として読み、stderr も並行して読む。中断するには親側の stdin 書き込みパイプを閉じ、終端イベントと終了コードを受け取る。`--dry-run --stream-json` では `run_plan` が 1 行返る。
+4. `reifu run <dir> --agent codex --reviewer claude --stream-json --cancel-on-stdin-eof` を stdin パイプ付きで起動する。イベントは stdout から 1 行ずつ JSON として読み、stderr も並行して読む。中断するには親側の stdin 書き込みパイプを閉じ、終端イベントと終了コードを受け取る。`--dry-run --stream-json` では `run_plan` が 1 行返る。
 5. 機能追加でフェーズを足した後は、`status --json` の `runner.pending_phases` を見る。Git 管理の台帳 `prompts/phases/completed.json`（時刻 `at`）と、`.reifu.run.json`・`.reifu/runs/<run_id>/run.json` の全ラン履歴（同一 `run_id` はチェックポイント優先、`started_at` 降順・同値は `run_id` 降順で各フェーズを含む最も新しいラン）のうち新しい方で判定し（同時刻は台帳優先）、未完了の名前が昇順で並ぶ。読めない・壊れた `run.json` や破損した台帳は警告を出さずに飛ばし、全完了なら `[]`、台帳も読めるラン記録もなければ `runner.phases` と同じになる。残りを実行するには手順 4 のコマンドに `--skip-completed` を付ける。開始・終端イベントの `state.phases`、フェーズイベントの `phase_index` / `phase_total`、終了フックの件数はそのランの実行対象だけを数える。プロジェクト全体の完了状態、決め手（`ledger` / `run` / `none`）、コミット（`implement_commit` / `review_commit`）、`orphans` の一覧には `reifu phase list <dir> --json`、手動での完了・未完了切替には `reifu phase mark / unmark <name>... --dir <dir> --json` を使う。
+
+機能追加は `reifu feature --dir ./my-app --agent codex --stream-json --file requirements.md` で開始します。stdout の各行を JSON イベントとして読み、stderr の診断も並行して読みます。`feature_waiting_input`（Exit 0）を受け取ったら `questions` と `message` を表示し、回答後に次のプロセスを起動します。
+
+```sh
+reifu feature --dir ./my-app --stream-json --resume --reply "既定は 24 時間です"
+reifu feature --dir ./my-app --stream-json --resume --reply-file answers.md
+```
+
+特定のセッションを再開するには `--session` にイベントの `session_id` を渡します。終了イベントは `feature_plan`（dry-run）、`feature_waiting_input`、`feature_completed`、`feature_failed` です。`--json` では計画または最終セッション状態を 1 個の JSON で受け取れます。非対話でキャンセルも扱う場合は、要件を引数か `--file` で渡し、`--cancel-on-stdin-eof` を付けて stdin の書き込み側を必要な間だけ開いておきます。
 
 ランの最終結果だけ必要なら `run --json`、保存済みのサマリ一覧には `logs --list --json` を使う。
 

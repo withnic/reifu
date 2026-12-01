@@ -25,7 +25,7 @@ import (
 const (
 	featureDir          = ".reifu/features"
 	featureLatest       = featureDir + "/latest.json"
-	maxFeatureInput     = 256 << 10
+	MaxFeatureInput     = 256 << 10
 	maxFeatureQuestions = 10
 	featureCommitPrefix = "docs(feature): add "
 )
@@ -166,12 +166,12 @@ func readFeatureInput(root, name string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("open input %q: %w", name, err)
 	}
-	data, err := io.ReadAll(io.LimitReader(file, maxFeatureInput+1))
+	data, err := io.ReadAll(io.LimitReader(file, MaxFeatureInput+1))
 	if err := errors.Join(err, file.Close()); err != nil {
 		return "", fmt.Errorf("read input %q: %w", name, err)
 	}
 	value := string(data)
-	if err := validateFeatureInput(value); err != nil {
+	if err := ValidateFeatureInput(value); err != nil {
 		return "", fmt.Errorf("input %q: %w", name, err)
 	}
 	if strings.TrimSpace(value) == "" {
@@ -180,8 +180,8 @@ func readFeatureInput(root, name string) (string, error) {
 	return value, nil
 }
 
-func validateFeatureInput(value string) error {
-	if len(value) > maxFeatureInput || !utf8.ValidString(value) || strings.ContainsRune(value, 0) {
+func ValidateFeatureInput(value string) error {
+	if len(value) > MaxFeatureInput || !utf8.ValidString(value) || strings.ContainsRune(value, 0) {
 		return fmt.Errorf("input must be valid UTF-8 without NUL bytes and at most 256 KiB")
 	}
 	return nil
@@ -265,7 +265,7 @@ func (f *featureExecution) prepare(ctx context.Context) error {
 				return err
 			}
 		}
-		if err := validateFeatureInput(f.session.Request); err != nil {
+		if err := ValidateFeatureInput(f.session.Request); err != nil {
 			return err
 		}
 		if !o.DryRun && strings.TrimSpace(f.session.Request) == "" {
@@ -281,7 +281,7 @@ func (f *featureExecution) prepare(ctx context.Context) error {
 			return err
 		}
 	}
-	if err := validateFeatureInput(f.opts.Reply); err != nil {
+	if err := ValidateFeatureInput(f.opts.Reply); err != nil {
 		return err
 	}
 	if o.ReviewFixSet || o.ReviewFix {
@@ -631,7 +631,7 @@ func (f *featureExecution) design(ctx context.Context) error {
 				}
 				reply = answer
 			}
-			if err := validateFeatureInput(reply); err != nil {
+			if err := ValidateFeatureInput(reply); err != nil {
 				return err
 			}
 			last := s.Turns[len(s.Turns)-1].Number
