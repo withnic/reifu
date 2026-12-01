@@ -304,16 +304,16 @@ reifu feature [options] [request...]
 
 ### 4.2 `reifu feature` コアエンジン（Phase 32）
 
-- [ ] `prompts/add_feature.md`（未存在時は内蔵フォールバック）と初期要件・既存 specs/phases 一覧から設計プロンプトを組み立てて設計エージェントを実行できる
-- [ ] 設計エージェントが `REIFU_FEATURE: need_input` を返したとき、質問リストを抽出して `.reifu/features/` に `waiting_input` セッションをアトミック保存できる
-- [ ] 保存済み `waiting_input` セッションへ回答を追加して再開すると、過去の Q&A 履歴がプロンプトに含まれて次ターンが実行される
-- [ ] 設計エージェントが `REIFU_FEATURE: ready` を返し成果物差分があるとき、`prompts/spec_review.md`（未存在時は内蔵フォールバック）を使ってレビュー（既定は読み取り専用＋差し戻し最大 3 回、`--fix` で直接修正、`--no-review` で省略）→ 機密スキャン → 自動コミット（`--no-commit` で省略）まで完走し `completed` になる
-- [ ] `prompts/spec_review.md` に利用者が追記した独自観点がそのまま設計レビューワーのプロンプトに渡り、`prompts/review.md`（コードレビュー用）とは独立して機能する
-- [ ] `reifu new` / `reifu init` で `prompts/spec_review.md` が生成され、`reifu preset apply` では未編集時のみ更新される
-- [ ] `REIFU_FEATURE: ready` でも成果物差分が空の場合は `failed`（Exit 2）で停止する
-- [ ] 機密スキャンでエラーが出た場合はコミットせず `secret_scan_failed`（Exit 2）で停止し、秘密情報の実値をイベントに出さない
-- [ ] 利用上限・プロジェクト信頼・`BLOCKED_REPORT.md`・dirty チェック（`--allow-dirty`）・ステップタイムアウト・排他ロック（`.reifu/run.lock`）が `reifu run` と同等に機能する
-- [ ] すべての自動テストが実時間待機（長い sleep 等）なしで高速に完了する
+- [x] `prompts/add_feature.md`（未存在時は内蔵フォールバック）と初期要件・既存 specs/phases 一覧から設計プロンプトを組み立てて設計エージェントを実行できる
+- [x] 設計エージェントが `REIFU_FEATURE: need_input` を返したとき、質問リストを抽出して `.reifu/features/` に `waiting_input` セッションをアトミック保存できる
+- [x] 保存済み `waiting_input` セッションへ回答を追加して再開すると、過去の Q&A 履歴がプロンプトに含まれて次ターンが実行される
+- [x] 設計エージェントが `REIFU_FEATURE: ready` を返し成果物差分があるとき、`prompts/spec_review.md`（未存在時は内蔵フォールバック）を使ってレビュー（既定は読み取り専用＋差し戻し最大 3 回、`--fix` で直接修正、`--no-review` で省略）→ 機密スキャン → 自動コミット（`--no-commit` で省略）まで完走し `completed` になる
+- [x] `prompts/spec_review.md` に利用者が追記した独自観点がそのまま設計レビューワーのプロンプトに渡り、`prompts/review.md`（コードレビュー用）とは独立して機能する
+- [x] `reifu new` / `reifu init` で `prompts/spec_review.md` が生成され、`reifu preset apply` では未編集時のみ更新される
+- [x] `REIFU_FEATURE: ready` でも成果物差分が空の場合は `failed`（Exit 2）で停止する
+- [x] 機密スキャンでエラーが出た場合はコミットせず `secret_scan_failed`（Exit 2）で停止し、秘密情報の実値をイベントに出さない
+- [x] 利用上限・プロジェクト信頼・`BLOCKED_REPORT.md`・dirty チェック（`--allow-dirty`）・ステップタイムアウト・排他ロック（`.reifu/run.lock`）が `reifu run` と同等に機能する
+- [x] すべての自動テストが実時間待機（長い sleep 等）なしで高速に完了する
 
 ### 4.3 `reifu feature` CLI・コンパニオン API・ドキュメント（Phase 33）
 

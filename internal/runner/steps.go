@@ -497,17 +497,22 @@ func (e *execution) banner(i int, p *model.PhaseRunRecord, step string, a AgentC
 }
 
 func (e *execution) agent(ctx context.Context, i int, p *model.PhaseRunRecord, step string, a AgentCommand, executable, path string, prompt []byte, log io.Writer) (bool, error) {
+	instruction := ""
+	if step == reviewStep {
+		instruction = reviewReadOnlyInstruction
+		if e.run.ReviewFix {
+			instruction = reviewVerdictInstruction
+		}
+	}
+	return e.agentWithInstruction(ctx, i, p, step, a, executable, path, prompt, log, instruction, reviewAttempt(p, step))
+}
+
+func (e *execution) agentWithInstruction(ctx context.Context, i int, p *model.PhaseRunRecord, step string, a AgentCommand, executable, path string, prompt []byte, log io.Writer, instruction string, attempt int) (bool, error) {
 	prompt = bytes.TrimPrefix(prompt, []byte{0xef, 0xbb, 0xbf})
 	if !a.IsCustom {
 		prompt = withPromptAddition(prompt, a.Name, e.promptAdditions[a.Name])
 	}
-	if step == reviewStep {
-		instruction := reviewReadOnlyInstruction
-		if e.run.ReviewFix {
-			instruction = reviewVerdictInstruction
-		}
-		prompt = append(prompt, instruction...)
-	}
+	prompt = append(prompt, instruction...)
 	var cmdArgs []string
 	var stdin io.Reader
 	if usesPromptArg(a.Argv) {
@@ -528,7 +533,6 @@ func (e *execution) agent(ctx context.Context, i int, p *model.PhaseRunRecord, s
 	}
 	event := e.phaseEvent(model.EventStepStarted, i, p)
 	event.Step, event.Agent, event.Path = step, a.Name, path
-	attempt := reviewAttempt(p, step)
 	event.Attempt = attempt
 	if a.IsCustom {
 		event.Warning = fmt.Sprintf("executing custom agent %q: %q", a.Name, a.Argv)

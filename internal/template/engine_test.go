@@ -36,7 +36,7 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 				"AGENTS.md", ".gitattributes", ".gitignore", ".reifu.jsonc",
 				"docs/design/01_project_overview.md", "docs/design/02_data_modeling.md",
 				"docs/design/03_architecture.md", "docs/design/04_architecture_rules.md", "docs/specs/README.md",
-				"prompts/README.md", "prompts/phase0.md", "prompts/add_feature.md", "prompts/review.md",
+				"prompts/README.md", "prompts/phase0.md", "prompts/add_feature.md", "prompts/spec_review.md", "prompts/review.md",
 			} {
 				if len(files[required]) == 0 {
 					t.Errorf("missing rendered file %s", required)
@@ -360,5 +360,34 @@ func TestPhase0PresetRecommendationTemplate(t *testing.T) {
 				t.Error("backup file should be ignored by generated projects")
 			}
 		})
+	}
+}
+
+func TestFeatureSpecReviewTemplate(t *testing.T) {
+	_, cfg, err := (Presets{}).Load("go-cli")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Project.Name = "Example Project"
+	cfg.Workflow.StepTimeout = "47m"
+	cfg.Workflow.GateSteps = [][]string{{"go", "test", "./..."}}
+	const review = "prompts/spec_review.md"
+	for _, docs := range []bool{true, false} {
+		files, err := Render(cfg, docs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		content, exists := files[review]
+		if exists != docs {
+			t.Fatalf("docs=%t: review template present=%t", docs, exists)
+		}
+		if !docs {
+			continue
+		}
+		for _, want := range []string{"Example Project", "47m", "go", "プロジェクト固有の確認観点"} {
+			if !bytes.Contains(content, []byte(want)) {
+				t.Errorf("template missing %q: %s", want, content)
+			}
+		}
 	}
 }

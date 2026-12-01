@@ -188,6 +188,26 @@ func TestPresetApply(t *testing.T) {
 	s.run(0, "status", "--quiet")
 }
 
+func TestPresetApplySpecReview(t *testing.T) {
+	const review = "prompts/spec_review.md"
+	t.Run("refresh generated prompt", func(t *testing.T) {
+		s := newMinimalPresetProject(t)
+		contains(t, s.read(review), "30m")
+		s.run(0, "preset", "apply", "ts-electron")
+		contains(t, s.read(review), "60m")
+	})
+	t.Run("preserve project additions", func(t *testing.T) {
+		s := newMinimalPresetProject(t)
+		custom := s.read(review) + "\n- Check deployment compatibility.\n"
+		s.write(review, custom)
+		out, _ := s.run(0, "preset", "apply", "ts-electron", "--json")
+		contains(t, out, `"skipped":["prompts/spec_review.md"]`)
+		if got := s.read(review); got != custom {
+			t.Fatalf("preset apply replaced the customized prompt: %q", got)
+		}
+	})
+}
+
 func TestPresetApplyNoWrites(t *testing.T) {
 	for _, tc := range []struct {
 		name        string

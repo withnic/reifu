@@ -1,0 +1,395 @@
+package runner
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/withnic/reifu/internal/fsx"
+	"github.com/withnic/reifu/internal/limits"
+	"github.com/withnic/reifu/internal/model"
+)
+
+const testFeatureSpec = "docs/specs/007_feature.md"
+
+func TestHelperFeatureAgent(t *testing.T) {
+	if os.Getenv("REIFU_FEATURE_HELPER") != "1" {
+		return
+	}
+	input, err := io.ReadAll(os.Stdin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prompt := string(input)
+	mode := os.Getenv("REIFU_FEATURE_MODE")
+	switch {
+	case strings.Contains(prompt, "## 差し戻し修正"):
+		if !strings.Contains(prompt, "Please revise the spec.") {
+			t.Fatal("review feedback missing")
+		}
+		put(t, ".", "docs/design/updated.md", "Revised design\n")
+		fmt.Println("REIFU_FEATURE: ready")
+	case strings.Contains(prompt, "REIFU_REVIEW: pass"):
+		if !strings.Contains(prompt, "test feature request") || !strings.Contains(prompt, testFeatureSpec) {
+			t.Fatalf("review context missing: %s", prompt)
+		}
+		switch mode {
+		case "always-fail":
+			fmt.Println("Please revise the spec.\nREIFU_REVIEW: fail")
+		case "return":
+			if !strings.Contains(prompt, "docs/design/updated.md") {
+				fmt.Println("Please revise the spec.\nREIFU_REVIEW: fail")
+			} else {
+				fmt.Println("REIFU_REVIEW: pass")
+			}
+		case "direct":
+			if strings.Contains(prompt, "今回は指摘のみ") || strings.Contains(prompt, "## 指摘のみモード") {
+				t.Fatal("direct reviewer got read-only instructions")
+			}
+			put(t, ".", "docs/design/updated.md", "Direct design revision\n")
+			fmt.Println("REIFU_REVIEW: pass")
+		case "qa":
+			requireContains(t, prompt, "Custom specification criterion", "first reply", "First question?", "## 指摘のみモード")
+			if t.Failed() || strings.Contains(prompt, "review instructions") {
+				t.Fatal("incorrect review guide or context")
+			}
+			fmt.Println("REIFU_REVIEW: pass")
+		default:
+			requireContains(t, prompt, "仕様・設計レビュー", "実時間待機", "## 指摘のみモード")
+			if t.Failed() || strings.Contains(prompt, "review instructions") {
+				t.Fatal("incorrect fallback guide")
+			}
+			fmt.Println("REIFU_REVIEW: pass")
+		}
+	default:
+		if !strings.Contains(prompt, "test feature request") || !strings.HasSuffix(strings.TrimSpace(prompt), "REIFU_FEATURE: incomplete と書いてください。") {
+			t.Fatalf("design prompt is missing requirements or final instructions: %s", prompt)
+		}
+		if mode == "qa" {
+			requireContains(t, prompt, "Custom design guide", "006_existing.md", "次の連番: 007", "次の連番: 03")
+			if t.Failed() {
+				t.Fatal("design guide or inventory is missing")
+			}
+		}
+		switch {
+		case (mode == "qa" || mode == "interactive") && !strings.Contains(prompt, "first reply"):
+			fmt.Println("Please choose.\n- First question?\n2. Second question?\nREIFU_FEATURE: need_input")
+		case mode == "interactive" && !strings.Contains(prompt, "second reply"):
+			fmt.Println("Can you clarify?\n\nWhat else matters?\nREIFU_FEATURE: need_input")
+		case mode == "repeat":
+			fmt.Println("- Another question?\nREIFU_FEATURE: need_input")
+		case mode == "empty":
+			fmt.Println("REIFU_FEATURE: ready")
+		case mode == "incomplete":
+			fmt.Println("REIFU_FEATURE: incomplete")
+		case mode == "missing":
+			fmt.Println("No marker")
+		default:
+			body := "Feature specification\n"
+			if mode == "secret" {
+				body = "token = " + testFeatureSecret() + "\n"
+			}
+			put(t, ".", testFeatureSpec, body)
+			put(t, ".", "prompts/phases/03_feature.md", "Feature phase\n")
+			fmt.Println("REIFU_FEATURE: ready")
+		}
+	}
+	os.Exit(0)
+}
+
+func testFeatureSecret() string { return "ghp_" + strings.Repeat("A1", 18) }
+
+func featureFixture(t *testing.T, mode string) FeatureOptions {
+	t.Helper()
+	base, _ := fixture(t, true)
+	t.Setenv("REIFU_FEATURE_HELPER", "1")
+	t.Setenv("REIFU_FEATURE_MODE", mode)
+	for name, argv := range base.Config.Runner.Agents {
+		base.Config.Runner.Agents[name] = []string{argv[0], "-test.run=^TestHelperFeatureAgent$"}
+	}
+	if mode == "qa" {
+		put(t, base.Root, addFeaturePrompt, "Custom design guide\n")
+		put(t, base.Root, specReviewPrompt, "Custom specification criterion\n")
+		put(t, base.Root, "docs/specs/006_existing.md", "Existing spec\n")
+		gitOK(t, base.Root, "add", "docs", "prompts")
+		gitOK(t, base.Root, "commit", "-m", "add feature fixtures")
+	}
+	return FeatureOptions{Root: base.Root, Config: base.Config, Request: "test feature request", Timeout: base.Timeout, Progress: io.Discard}
+}
+
+func runTestFeature(t *testing.T, opts FeatureOptions, status model.FeatureStatus, exit model.ExitCode) *model.FeatureSession {
+	t.Helper()
+	res, err := RunFeature(context.Background(), opts)
+	if model.ExitCodeOf(err) != exit || res.Session == nil || res.Session.Status != status {
+		t.Fatalf("want %s, exit %v; got %+v (%v)", status, exit, res.Session, err)
+	}
+	saved, err := loadFeatureSession(opts.Root, res.Session.SessionID)
+	if err != nil || saved.Status != status {
+		t.Fatalf("saved state: %+v (%v)", saved, err)
+	}
+	return res.Session
+}
+
+func TestFeatureResumeAndCommit(t *testing.T) {
+	opts := featureFixture(t, "qa")
+	opts.SingleTurn = true
+	var events []model.FeatureEvent
+	opts.EventSink = func(e model.FeatureEvent) { events = append(events, e) }
+	wait := runTestFeature(t, opts, model.FeatureWaitingInput, model.ExitOK)
+	if events[len(events)-1].Type != model.EventFeatureWaitingInput || !slices.Equal(wait.PendingQuestions, []string{"First question?", "Second question?"}) {
+		t.Fatalf("pending session: %+v", wait)
+	}
+	latest, err := readText(opts.Root, featureLatest)
+	var checkpoint model.FeatureSession
+	if err != nil || json.Unmarshal(latest, &checkpoint) != nil || checkpoint.SessionID != wait.SessionID {
+		t.Fatalf("latest = %s (%v)", latest, err)
+	}
+	opts.Request, opts.Reply, opts.SessionID = "", "first reply", wait.SessionID
+	done := runTestFeature(t, opts, model.FeatureCompleted, model.ExitOK)
+	if done.SessionID != wait.SessionID || len(done.Turns) != 3 || done.ReviewVerdict != VerdictPass || done.Commit == "" ||
+		!slices.Equal(done.SpecFiles, []string{testFeatureSpec}) || !slices.Equal(done.PhaseFiles, []string{"prompts/phases/03_feature.md"}) {
+		t.Fatalf("completed session: %+v", done)
+	}
+	if got := gitOK(t, opts.Root, "log", "-1", "--format=%s"); got != "docs(feature): add 007_feature" {
+		t.Fatal(got)
+	}
+	if got := gitOK(t, opts.Root, "ls-files", ".reifu"); got != "" {
+		t.Fatal(got)
+	}
+	if events[len(events)-1].Type != model.EventFeatureCompleted {
+		t.Fatal("missing completion event")
+	}
+}
+
+func TestFeatureInteractive(t *testing.T) {
+	for _, mode := range []string{"complete", "empty", "EOF", "limit"} {
+		t.Run(mode, func(t *testing.T) {
+			helperMode := "interactive"
+			if mode == "limit" {
+				helperMode = "repeat"
+			}
+			opts := featureFixture(t, helperMode)
+			opts.NoReview, opts.NoCommit = true, true
+			calls := 0
+			opts.PromptUser = func(_ context.Context, questions []string, message string) (string, error) {
+				calls++
+				if len(questions) == 0 || message == "" {
+					t.Fatal("missing questions or message")
+				}
+				switch mode {
+				case "empty":
+					return "  ", nil
+				case "EOF":
+					return "", io.EOF
+				case "limit":
+					return "continue", nil
+				}
+				if calls == 1 {
+					return "first reply", nil
+				}
+				if !slices.Equal(questions, []string{"Can you clarify?", "What else matters?"}) {
+					t.Fatal(questions)
+				}
+				return "second reply", nil
+			}
+			if mode == "complete" {
+				state := runTestFeature(t, opts, model.FeatureCompleted, model.ExitOK)
+				if calls != 2 || len(state.Turns) != 5 || state.Commit != "" || state.ReviewReport != "" {
+					t.Fatalf("calls %d; %+v", calls, state)
+				}
+			} else {
+				state := runTestFeature(t, opts, model.FeatureWaitingInput, model.ExitOK)
+				want := 1
+				if mode == "limit" {
+					want = maxFeatureQuestions
+				}
+				if len(state.Turns) != 2*want-1 {
+					t.Fatalf("turn count: %d", len(state.Turns))
+				}
+			}
+		})
+	}
+}
+
+func TestFeatureReview(t *testing.T) {
+	for _, tc := range []struct {
+		mode              string
+		retries, attempts int
+		direct, fails     bool
+	}{
+		{mode: "fallback"}, {mode: "return", retries: 3, attempts: 1}, {mode: "always-fail", retries: 1, attempts: 1, fails: true},
+		{mode: "always-fail", fails: true}, {mode: "direct", direct: true},
+	} {
+		t.Run(fmt.Sprintf("%s-%d", tc.mode, tc.retries), func(t *testing.T) {
+			opts := featureFixture(t, tc.mode)
+			opts.ReviewRetries, opts.ReviewRetriesSet, opts.ReviewFix = tc.retries, true, tc.direct
+			if tc.fails {
+				state := runTestFeature(t, opts, model.FeatureFailed, model.ExitDrift)
+				if state.FailureKind != model.FailureReviewFailed || state.ReviewAttempts != tc.attempts || state.Commit != "" {
+					t.Fatalf("%+v", state)
+				}
+				opts.Request, opts.Resume, opts.AllowDirty, opts.ReviewRetriesSet = "", true, true, false
+				opts.ReviewRetries = 0
+				t.Setenv("REIFU_FEATURE_MODE", "fallback")
+				done := runTestFeature(t, opts, model.FeatureCompleted, model.ExitOK)
+				if done.ReviewRetries != tc.retries || done.ReviewAttempts != tc.attempts || done.ReviewReport == state.ReviewReport {
+					t.Fatalf("%+v", done)
+				}
+			} else {
+				done := runTestFeature(t, opts, model.FeatureCompleted, model.ExitOK)
+				if done.ReviewAttempts != tc.attempts || done.ReviewVerdict != VerdictPass {
+					t.Fatalf("%+v", done)
+				}
+				if tc.direct || tc.attempts > 0 {
+					requireContains(t, gitOK(t, opts.Root, "show", "HEAD:docs/design/updated.md"), "design")
+				}
+			}
+		})
+	}
+}
+
+func TestFeatureFailureAndSecretScan(t *testing.T) {
+	for mode, kind := range map[string]string{"empty": "feature_empty", "incomplete": "feature_incomplete", "missing": "feature_failed", "secret": "secret_scan_failed"} {
+		t.Run(mode, func(t *testing.T) {
+			opts := featureFixture(t, mode)
+			opts.NoReview = true
+			var scanEvent model.FeatureEvent
+			opts.EventSink = func(ev model.FeatureEvent) {
+				if ev.Type == model.EventFeatureSecretScanFailed {
+					scanEvent = ev
+				}
+			}
+			head := gitOK(t, opts.Root, "rev-parse", "HEAD")
+			state := runTestFeature(t, opts, model.FeatureFailed, model.ExitDrift)
+			if state.FailureKind != kind || gitOK(t, opts.Root, "rev-parse", "HEAD") != head {
+				t.Fatalf("%+v", state)
+			}
+			if mode == "secret" {
+				payload, err := json.Marshal(scanEvent)
+				if err != nil || scanEvent.Errors == 0 || strings.Contains(string(payload), testFeatureSecret()) || strings.Contains(string(payload), testFeatureSpec) {
+					t.Fatalf("scan event: %s (%v)", payload, err)
+				}
+			}
+		})
+	}
+}
+
+func TestFeaturePreflight(t *testing.T) {
+	ctx := context.Background()
+	t.Run("dirty and no commit", func(t *testing.T) {
+		opts := featureFixture(t, "fallback")
+		put(t, opts.Root, "dirty.txt", "dirty\n")
+		if _, err := RunFeature(ctx, opts); model.ExitCodeOf(err) != model.ExitGeneral {
+			t.Fatal(err)
+		}
+		opts.AllowDirty, opts.NoCommit, opts.NoReview = true, true, true
+		state := runTestFeature(t, opts, model.FeatureCompleted, model.ExitOK)
+		if state.Commit != "" || !slices.Contains(state.ChangedFiles, "dirty.txt") {
+			t.Fatalf("%+v", state)
+		}
+	})
+	t.Run("dry run", func(t *testing.T) {
+		opts := featureFixture(t, "fallback")
+		opts.DryRun, opts.Request = true, ""
+		opts.Agent, opts.Reviewer = "codex", "gemini"
+		opts.CodexTrust = func(string) string { return "untrusted" }
+		opts.AgentTrust = func(agent, root string) string {
+			if root != opts.Root {
+				t.Fatalf("unexpected trust root %q", root)
+			}
+			return "untrusted"
+		}
+		res, err := RunFeature(ctx, opts)
+		if err != nil || res.Plan == nil || res.Session != nil || res.Plan.StepTimeout != "5s" ||
+			res.Plan.CodexTrust != "untrusted" || res.Plan.Trust["gemini"] != "untrusted" {
+			t.Fatalf("%+v (%v)", res, err)
+		}
+		if _, err := os.Stat(filepath.Join(opts.Root, ".reifu")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("dry run created runtime files: %v", err)
+		}
+	})
+	t.Run("blocked", func(t *testing.T) {
+		opts := featureFixture(t, "fallback")
+		put(t, opts.Root, blockedReport, "blocked\n")
+		if _, err := RunFeature(ctx, opts); model.ExitCodeOf(err) != model.ExitDrift {
+			t.Fatal(err)
+		}
+	})
+	t.Run("session traversal", func(t *testing.T) {
+		opts := featureFixture(t, "fallback")
+		opts.SessionID = "../bad"
+		if _, err := RunFeature(ctx, opts); model.ExitCodeOf(err) != model.ExitGeneral || !strings.Contains(err.Error(), "invalid run ID") {
+			t.Fatal(err)
+		}
+	})
+	t.Run("active limit", func(t *testing.T) {
+		opts := featureFixture(t, "fallback")
+		opts.Agent, opts.LimitsDir = "codex", t.TempDir()
+		until := time.Now().Add(time.Hour)
+		if err := (limits.Store{Dir: opts.LimitsDir}).Record("codex", model.AgentLimit{DetectedAt: time.Now(), Until: &until}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := RunFeature(ctx, opts); !errors.As(err, new(*ActiveLimitError)) || model.ExitCodeOf(err) != model.ExitGeneral {
+			t.Fatal(err)
+		}
+	})
+	t.Run("shared lock", func(t *testing.T) {
+		opts := featureFixture(t, "fallback")
+		opts.NoReview, opts.NoCommit = true, true
+		opts.EventSink = func(e model.FeatureEvent) {
+			if e.Type == model.EventFeatureStarted {
+				ran := false
+				err := fsx.WithNamedFileLockTimeout(opts.Root, runLock, 0, func() error { ran = true; return nil })
+				if err == nil || ran {
+					t.Fatalf("feature did not hold run lock: %v", err)
+				}
+			}
+		}
+		runTestFeature(t, opts, model.FeatureCompleted, model.ExitOK)
+	})
+}
+
+func TestFeatureInputFile(t *testing.T) {
+	root := t.TempDir()
+	for _, tc := range []struct {
+		name, body string
+		valid      bool
+	}{
+		{"request", "仕様を追加\n", true},
+		{"max", strings.Repeat("a", maxFeatureInput), true},
+		{"too-large", strings.Repeat("a", maxFeatureInput+1), false},
+		{"empty", " \n", false},
+		{"nul", "text\x00", false},
+		{"invalid-utf8", "\xff", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			put(t, root, tc.name, tc.body)
+			got, err := readFeatureInput(root, tc.name)
+			if tc.valid && (err != nil || got != tc.body) || !tc.valid && err == nil {
+				t.Fatalf("read %s returned %d bytes (%v)", tc.name, len(got), err)
+			}
+		})
+	}
+	if _, err := readFeatureInput(root, "."); err == nil {
+		t.Fatal("accepted directory as input file")
+	}
+}
+
+func TestFeatureProtocolNormalization(t *testing.T) {
+	marker, message, questions := parseFeatureOutput("Intro\r\n * First?\r\n  2) Second?\r\n> **REIFU_feature: NEED_INPUT.**\r\nfooter")
+	if marker != "need_input" || message != "Intro\n * First?\n  2) Second?" || !slices.Equal(questions, []string{"First?", "Second?"}) {
+		t.Fatalf("got %q, %q, %q", marker, message, questions)
+	}
+	marker, _, _ = parseFeatureOutput("REIFU_FEATURE: ready\nREIFU_FEATURE: typo")
+	if marker != "" {
+		t.Fatalf("accepted older marker %q", marker)
+	}
+}

@@ -26,6 +26,11 @@ func git(ctx context.Context, root string, args ...string) (string, error) {
 }
 
 func gitWithStdin(ctx context.Context, root string, stdin []byte, args ...string) (string, error) {
+	out, err := gitOutput(ctx, root, stdin, args...)
+	return strings.TrimSpace(out), err
+}
+
+func gitOutput(ctx context.Context, root string, stdin []byte, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = root
 	if stdin != nil {
@@ -37,7 +42,7 @@ func gitWithStdin(ctx context.Context, root string, stdin []byte, args ...string
 	if err != nil {
 		return "", fmt.Errorf("git %q in %q: %w %s", args, root, errors.Join(err, ctx.Err()), strings.TrimSpace(stderr.String()))
 	}
-	return strings.TrimSpace(string(out)), nil
+	return string(out), nil
 }
 
 // stageChanges stages unstaged modifications, deletions, and untracked files

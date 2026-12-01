@@ -159,25 +159,11 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	if opts.Timeout < 0 {
 		return Result{}, fmt.Errorf("timeout must be nonnegative")
 	}
-	root, err := filepath.Abs(opts.Root)
+	root, err := runnerRoot(opts.Root)
 	if err != nil {
 		return Result{}, err
 	}
 	opts.Root = root
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return Result{}, fmt.Errorf("locate home directory: %w", err)
-	}
-	rootInfo, err := os.Stat(root)
-	if err != nil {
-		return Result{}, err
-	}
-	if !rootInfo.IsDir() {
-		return Result{}, fmt.Errorf("project root %q is not a directory", root)
-	}
-	if homeInfo, err := os.Stat(home); err == nil && os.SameFile(rootInfo, homeInfo) {
-		return Result{}, fmt.Errorf("refusing to run in home directory %q", root)
-	}
 	if opts.Progress == nil {
 		opts.Progress = os.Stderr
 	}
@@ -482,23 +468,8 @@ func (e *execution) prepare() error {
 	if err := e.loadPromptAdditions(); err != nil {
 		return err
 	}
-	needsAgyImpl := !e.implementer.IsCustom && e.implementer.Name == "agy"
-	needsAgyRev := !e.run.NoReview && !e.reviewer.IsCustom && e.reviewer.Name == "agy"
-	if needsAgyImpl || needsAgyRev {
-		data, ok, err := compiler.CompileAgySettings(e.Config.ForAgent(model.AgentAgy))
-		if err != nil {
-			return err
-		}
-		if ok {
-			e.agySettingsRel = e.run.RunDir + "/agy-settings.json"
-			e.agySettingsData = data
-			if needsAgyImpl {
-				e.implementer = withAgySettings(e.implementer, e.agySettingsRel)
-			}
-			if needsAgyRev {
-				e.reviewer = withAgySettings(e.reviewer, e.agySettingsRel)
-			}
-		}
+	if err := e.prepareAgySettings(); err != nil {
+		return err
 	}
 	pathsToCheck := []string{checkpoint, e.run.RunDir + "/run.json", e.run.RunDir + "/summary.md", ".reifu/run.lock"}
 	if e.agySettingsRel != "" {
@@ -782,4 +753,48 @@ func (e *execution) fail(i int, phase *model.PhaseRunRecord, err error) error {
 	event.DeniedCommands = slices.Clone(phase.DeniedCommands)
 	e.emit(event)
 	return &model.ExitError{Code: model.ExitDrift, Field: phase.Name, Err: errors.Join(err, saveErr)}
+}
+
+func runnerRoot(dir string) (string, error) {
+	root, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("locate home directory: %w", err)
+	}
+	rootInfo, err := os.Stat(root)
+	if err != nil {
+		return "", err
+	}
+	if !rootInfo.IsDir() {
+		return "", fmt.Errorf("project root %q is not a directory", root)
+	}
+	if homeInfo, err := os.Stat(home); err == nil && os.SameFile(rootInfo, homeInfo) {
+		return "", fmt.Errorf("refusing to run in home directory %q", root)
+	}
+	return root, nil
+}
+
+func (e *execution) prepareAgySettings() error {
+	needsAgyImpl := !e.implementer.IsCustom && e.implementer.Name == "agy"
+	needsAgyRev := !e.run.NoReview && !e.reviewer.IsCustom && e.reviewer.Name == "agy"
+	if needsAgyImpl || needsAgyRev {
+		data, ok, err := compiler.CompileAgySettings(e.Config.ForAgent(model.AgentAgy))
+		if err != nil {
+			return err
+		}
+		if ok {
+			e.agySettingsRel = e.run.RunDir + "/agy-settings.json"
+			e.agySettingsData = data
+			if needsAgyImpl {
+				e.implementer = withAgySettings(e.implementer, e.agySettingsRel)
+			}
+			if needsAgyRev {
+				e.reviewer = withAgySettings(e.reviewer, e.agySettingsRel)
+			}
+		}
+	}
+	return nil
 }

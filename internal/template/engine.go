@@ -97,24 +97,41 @@ func RenderWithOptions(cfg model.ReifuConfig, opts RenderOptions) (map[string][]
 	}
 	result := make(map[string][]byte, len(files))
 	for target, source := range files {
-		raw, err := embedded.ReadFile("embedded/" + source)
+		out, err := renderEmbedded(source, data)
 		if err != nil {
 			return nil, err
 		}
-		tmpl, err := template.New(source).Delims("[[", "]]").Option("missingkey=error").Funcs(template.FuncMap{
-			"json": jsonText,
-			"join": strings.Join,
-		}).Parse(string(raw))
-		if err != nil {
-			return nil, fmt.Errorf("parse template %s: %w", source, err)
-		}
-		var out bytes.Buffer
-		if err := tmpl.Execute(&out, data); err != nil {
-			return nil, fmt.Errorf("render %s: %w", source, err)
-		}
-		result[target] = out.Bytes()
+		result[target] = out
 	}
 	return result, nil
+}
+
+// FeatureGuide renders one of the standard feature prompts for an older project.
+func FeatureGuide(cfg model.ReifuConfig, review bool) ([]byte, error) {
+	source := "prompts/add_feature.md.tmpl"
+	if review {
+		source = "prompts/spec_review.md.tmpl"
+	}
+	return renderEmbedded(source, TemplateData{ProjectName: cfg.Project.Name, Preset: cfg.Project.Preset, Config: cfg})
+}
+
+func renderEmbedded(source string, data TemplateData) ([]byte, error) {
+	raw, err := embedded.ReadFile("embedded/" + source)
+	if err != nil {
+		return nil, err
+	}
+	tmpl, err := template.New(source).Delims("[[", "]]").Option("missingkey=error").Funcs(template.FuncMap{
+		"json": jsonText,
+		"join": strings.Join,
+	}).Parse(string(raw))
+	if err != nil {
+		return nil, fmt.Errorf("parse template %s: %w", source, err)
+	}
+	var out bytes.Buffer
+	if err := tmpl.Execute(&out, data); err != nil {
+		return nil, fmt.Errorf("render %s: %w", source, err)
+	}
+	return out.Bytes(), nil
 }
 
 func jsonText(value any) (string, error) {

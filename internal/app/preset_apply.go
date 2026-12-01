@@ -21,7 +21,7 @@ import (
 
 const presetBackup = ".reifu.jsonc.bak"
 
-var presetPrompts = []string{"prompts/add_feature.md", "prompts/README.md"}
+var presetPrompts = []string{"prompts/add_feature.md", "prompts/spec_review.md", "prompts/README.md"}
 
 type presetApplyReport struct {
 	Preset     string   `json:"preset"`
