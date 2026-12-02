@@ -59,6 +59,7 @@ type Options struct {
 	Notify          model.NotifyMode
 	Notifier        func(sysenv.Notification)
 	EventSink       func(model.RunEvent)
+	OnProgress      func(string)
 	OnFinish        sysenv.CommandFactory
 	OnFinishTimeout time.Duration
 	// LimitsDir holds agent-limits.json; empty disables usage limit records.
@@ -99,6 +100,11 @@ type execution struct {
 }
 
 func (e *execution) emit(ev model.RunEvent) {
+	if e.OnProgress != nil {
+		if summary := formatRunProgress(ev); summary != "" {
+			e.OnProgress(summary)
+		}
+	}
 	if e.EventSink == nil {
 		return
 	}
@@ -110,6 +116,46 @@ func (e *execution) emit(ev model.RunEvent) {
 		ev.RunID = e.run.RunID
 	}
 	e.EventSink(ev)
+}
+
+func formatRunProgress(ev model.RunEvent) string {
+	prefix := ev.Phase
+	if ev.PhaseIndex > 0 && ev.PhaseTotal > 0 {
+		prefix = fmt.Sprintf("%d/%d %s", ev.PhaseIndex, ev.PhaseTotal, ev.Phase)
+	}
+	switch ev.Type {
+	case model.EventPhaseStarted:
+		return prefix
+	case model.EventStepStarted:
+		step := formatStepAttempt(ev.Step, ev.Attempt)
+		if prefix != "" && step != "" {
+			return fmt.Sprintf("%s (%s)", prefix, step)
+		}
+		if step != "" {
+			return step
+		}
+		return prefix
+	case model.EventCommit:
+		if prefix != "" {
+			return fmt.Sprintf("%s (commit)", prefix)
+		}
+		return "commit"
+	case model.EventPhaseCompleted:
+		if prefix != "" {
+			return fmt.Sprintf("%s (done)", prefix)
+		}
+	}
+	return ""
+}
+
+func formatStepAttempt(step string, attempt int) string {
+	if step == "" {
+		return ""
+	}
+	if attempt > 1 {
+		return fmt.Sprintf("%s #%d", step, attempt)
+	}
+	return step
 }
 
 func (e *execution) snapshot() *model.RunState {

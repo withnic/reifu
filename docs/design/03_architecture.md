@@ -10,8 +10,9 @@
 
 ```text
 cmd/reifu/main.go               # CLIエントリーポイント・フラグ解析・終了コード制御
-  └── internal/app/             # サブコマンド別ユースケース（new / init / link / sync / status / preset / hook / scan / feature / run / logs / lessons / phase / version）
+  └── internal/app/             # サブコマンド別ユースケース（new / init / link / sync / status / preset / hook / scan / feature / run / ps / cancel / logs / lessons / phase / version）
         ├── internal/model/     # ドメインモデル・定数・バリデーション・構造化エラー型（依存なし）
+        ├── internal/proc/      # 実行中プロセスレジストリ・一覧・協調キャンセル監視（ユーザーキャッシュ配下）
         ├── internal/jsonc/     # ゼロ依存 JSONC ストリッパー・パーサー・コメント保持編集
         ├── internal/compiler/  # .reifu.jsonc <-> Claude JSON / Codex TOML / Gemini JSON 変換・3wayマージ
         ├── internal/codextrust/ # Codex 利用者設定の信頼確認・明示的な登録
@@ -69,6 +70,7 @@ reifu/
 │   │   ├── spec_cmd.go                 # `reifu spec review` の CLI（引数・JSON/NDJSON 出力・シグナル）
 │   │   ├── subagent_cmd.go
 │   │   ├── run_cmd.go
+│   │   ├── proc_cmd.go                 # `reifu ps` / `reifu cancel` の CLI と長時間コマンドのプロセス登録
 │   │   ├── logs_cmd.go
 │   │   ├── lessons_cmd.go
 │   │   ├── phase_cmd.go
@@ -97,6 +99,9 @@ reifu/
 │   │   ├── phase_ledger.go             # PhaseLedger / PhaseListReport / PhaseMarkReport
 │   │   ├── errors.go
 │   │   └── model_test.go
+│   ├── proc/
+│   │   ├── store.go                    # 実行中プロセス登録・生存確認・stale 掃除・協調キャンセル・`--wait`/`--force`
+│   │   └── store_test.go
 │   ├── jsonc/
 │   │   ├── strip.go
 │   │   ├── edit.go                     # コメント保持配列要素挿入＋Unmarshal 自己検証

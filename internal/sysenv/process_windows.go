@@ -101,3 +101,75 @@ func processCreationTime(process syscall.Handle) (int64, error) {
 	}
 	return created.Nanoseconds(), nil
 }
+
+// ProcessStartTime reports whether pid is currently running along with a
+// creation timestamp that distinguishes it from a later process reusing the PID.
+func ProcessStartTime(pid int) (int64, bool) {
+	if pid <= 0 {
+		return 0, false
+	}
+	const queryLimitedInformation = 0x1000
+	handle, err := syscall.OpenProcess(queryLimitedInformation, false, uint32(pid))
+	if err != nil {
+		if errors.Is(err, syscall.ERROR_ACCESS_DENIED) {
+			return 0, true
+		}
+		return 0, false
+	}
+	defer syscall.CloseHandle(handle)
+	var created, exited, kernel, user syscall.Filetime
+	if err := syscall.GetProcessTimes(handle, &created, &exited, &kernel, &user); err != nil {
+		return 0, true
+	}
+	if exited.LowDateTime != 0 || exited.HighDateTime != 0 {
+		return 0, false
+	}
+	return created.Nanoseconds(), true
+}
+
+// ProcessAlive reports whether pid is running and, when both timestamps are
+// available, matches expectedStart to guard against PID reuse.
+func ProcessAlive(pid int, expectedStart int64) bool {
+	start, alive := ProcessStartTime(pid)
+	if !alive {
+		return false
+	}
+	if expectedStart != 0 && start != 0 && start != expectedStart {
+		return false
+	}
+	return true
+}
+
+// KillProcessTree forcibly terminates pid and its descendants when the process
+// is still alive and matches expectedStart.
+func KillProcessTree(pid int, expectedStart int64) error {
+	if pid <= 0 || !ProcessAlive(pid, expectedStart) {
+		return nil
+	}
+	systemRoot := os.Getenv("SystemRoot")
+	if systemRoot == "" {
+		systemRoot = `C:\Windows`
+	}
+	taskkill := filepath.Join(systemRoot, "System32", "taskkill.exe")
+	kill := exec.Command(taskkill, "/T", "/F", "/PID", strconv.Itoa(pid))
+	if err := kill.Run(); err == nil {
+		return nil
+	}
+	if !ProcessAlive(pid, expectedStart) {
+		return nil
+	}
+	childrenErr := killDescendants(uint32(pid))
+	handle, err := syscall.OpenProcess(syscall.PROCESS_TERMINATE, false, uint32(pid))
+	if err != nil {
+		if !ProcessAlive(pid, expectedStart) {
+			return childrenErr
+		}
+		return errors.Join(childrenErr, fmt.Errorf("open process %d: %w", pid, err))
+	}
+	defer syscall.CloseHandle(handle)
+	termErr := syscall.TerminateProcess(handle, 1)
+	if termErr != nil && !ProcessAlive(pid, expectedStart) {
+		termErr = nil
+	}
+	return errors.Join(childrenErr, termErr)
+}

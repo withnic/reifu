@@ -134,6 +134,9 @@ func (c CLI) specReview(args []string) (runErr error) {
 			}
 		}()
 	}
+	procHandle := c.registerProcess(ctx, cancel, "spec review", root, opts.DryRun, collectFlagOptions(f), "starting")
+	defer procHandle.Close()
+	opts.OnProgress = procHandle.UpdateProgress
 	result, err := runner.RunSpecReview(ctx, opts)
 	if err != nil && ctx.Err() != nil && result.Record == nil && model.ExitCodeOf(err) != model.ExitDrift {
 		err = &model.ExitError{Code: model.ExitDrift, Err: ctx.Err()}

@@ -51,6 +51,7 @@ type FeatureOptions struct {
 	Notify                                                     model.NotifyMode
 	Notifier                                                   func(sysenv.Notification)
 	EventSink                                                  func(model.FeatureEvent)
+	OnProgress                                                 func(string)
 	// PromptUser receives the persisted questions and message. An empty
 	// answer or io.EOF leaves the session ready to resume.
 	PromptUser func(context.Context, []string, string) (string, error)
@@ -472,6 +473,18 @@ func (f *featureExecution) snapshotFeature() *model.FeatureSession {
 }
 
 func (f *featureExecution) emit(ev model.FeatureEvent) {
+	if f.opts.OnProgress != nil {
+		switch ev.Type {
+		case model.EventFeatureStepStarted:
+			if step := formatStepAttempt(ev.Step, ev.Attempt); step != "" {
+				f.opts.OnProgress(step)
+			}
+		case model.EventFeatureWaitingInput:
+			f.opts.OnProgress("waiting_input")
+		case model.EventFeatureCommit:
+			f.opts.OnProgress("commit")
+		}
+	}
 	if f.opts.EventSink == nil {
 		return
 	}

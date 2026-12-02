@@ -106,6 +106,8 @@ reifu sync
 | `reifu feature [request...]` | 要件から仕様書・設計書・実装フェーズを作成し、設計レビュー後にコミット（`--file`, `--resume`, `--stream-json` 対応） |
 | `reifu spec review [dir]` | 未完了フェーズに紐づく仕様書と設計書をレビュー（`--phase`, `--spec`, `--fix`, `--dry-run` 対応） |
 | `reifu run [dir]` | フェーズを順番に実装・レビューし、ローカルにコミット（`--resume`, `--skip-completed` 対応） |
+| `reifu ps [dir]` | 実行中の `reifu` プロセス一覧（ID・PID・コマンド・経過時間・状態・進捗・オプション・ディレクトリ）を表示（`--json` 対応） |
+| `reifu cancel [id\|pid\|dir]` | 実行中の `reifu` プロセスを別端末から安全にキャンセル（`--all`, `--force`, `--wait`, `--timeout`, `--json` 対応） |
 | `reifu logs [dir]` | 実行履歴・実装ログ・レビューレポートを閲覧（`-f` で追従） |
 | `reifu lessons [show] [dir] [--json]` | レビュー知見の本文・項目数・履歴件数を表示 |
 | `reifu lessons extract [dir]` | 過去のレビュー履歴から再発防止ルールを抽出・整理 |

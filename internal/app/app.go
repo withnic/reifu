@@ -48,6 +48,8 @@ Commands:
   hook           Run cross-platform agent hooks (verify)
   scan [dir]     Check changes or unpushed commits for secrets and personal information
   run [dir]      Execute and review phases (--on-finish, REIFU_ON_FINISH)
+  ps [dir]       List currently running reifu processes (--json)
+  cancel [id]    Cancel a running reifu process ([id|pid|dir], --all, --force, --wait)
   feature        Design a feature, review its spec, and create implementation phases
   spec           Review specifications and designs for pending phases (review [dir])
   logs [dir]     Show phase run history, logs, and reviews
@@ -57,7 +59,7 @@ Commands:
   update         Install the latest release (--dry-run, --json)
   help [cmd]     Show help for reifu or a specific command
 
-JSON output is also available for new, init, link, sync, sandbox network, codex trust, trust, limits, gate, preset list, preset apply, subagent init, spec review, and phase.`
+JSON output is also available for new, init, link, sync, sandbox network, codex trust, trust, limits, gate, preset list, preset apply, subagent init, spec review, ps, cancel, and phase.`
 
 func jsonEncoder(w io.Writer) *json.Encoder {
 	encoder := json.NewEncoder(w)
@@ -127,6 +129,10 @@ func (c CLI) run(args []string) error {
 		return c.scanChanges(args[1:])
 	case "run":
 		return c.runPhases(args[1:])
+	case "ps":
+		return c.ps(args[1:])
+	case "cancel":
+		return c.cancel(args[1:])
 	case "feature":
 		return c.feature(args[1:])
 	case "spec":
@@ -158,7 +164,7 @@ func (c CLI) help(args []string) error {
 		default:
 			return fmt.Errorf("unknown lessons command %q", args[1])
 		}
-	case "new", "init", "link", "sync", "status", "version", "update", "run", "feature", "logs", "scan", "limits", "gate", "trust":
+	case "new", "init", "link", "sync", "status", "version", "update", "run", "ps", "cancel", "feature", "logs", "scan", "limits", "gate", "trust":
 		return c.run([]string{args[0], "--help"})
 	case "preset", "subagent", "hook", "phase", "sandbox", "codex", "spec":
 		if len(args) >= 2 {

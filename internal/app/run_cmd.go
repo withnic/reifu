@@ -228,6 +228,9 @@ func (c CLI) runPhases(args []string) (runErr error) {
 			}
 		}()
 	}
+	procHandle := c.registerProcess(ctx, cancel, "run", root, opts.DryRun, collectFlagOptions(f), "starting")
+	defer procHandle.Close()
+	opts.OnProgress = procHandle.UpdateProgress
 	result, err = runner.Run(ctx, opts)
 	switch {
 	case *streamJSON:

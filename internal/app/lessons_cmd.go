@@ -121,8 +121,12 @@ func (c CLI) lessonsExtract(args []string) error {
 			return err
 		}
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	signals, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	ctx, cancel := context.WithCancel(signals)
+	defer cancel()
+	procHandle := c.registerProcess(ctx, cancel, "lessons extract", root, opts.DryRun, collectFlagOptions(f), "extracting")
+	defer procHandle.Close()
 	report, err := runner.ExtractLessons(ctx, opts)
 	if err != nil && ctx.Err() != nil && model.ExitCodeOf(err) != model.ExitDrift {
 		err = &model.ExitError{Code: model.ExitDrift, Err: err}

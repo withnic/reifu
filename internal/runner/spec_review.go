@@ -46,6 +46,7 @@ type SpecReviewOptions struct {
 	Notify                       model.NotifyMode
 	Notifier                     func(sysenv.Notification)
 	EventSink                    func(model.SpecReviewEvent)
+	OnProgress                   func(string)
 }
 
 type SpecReviewResult struct {
@@ -380,6 +381,16 @@ func (s *specReviewExecution) snapshot() *model.SpecReviewRecord {
 }
 
 func (s *specReviewExecution) publish(event model.SpecReviewEvent) {
+	if s.opts.OnProgress != nil {
+		switch event.Type {
+		case model.EventSpecReviewStepStarted:
+			if step := formatStepAttempt(event.Step, event.Attempt); step != "" {
+				s.opts.OnProgress(step)
+			}
+		case model.EventSpecReviewCommit:
+			s.opts.OnProgress("commit")
+		}
+	}
 	if s.opts.EventSink != nil {
 		event.SchemaVersion, event.Timestamp, event.ReviewID = 1, time.Now().UTC(), s.record.ReviewID
 		s.opts.EventSink(event)

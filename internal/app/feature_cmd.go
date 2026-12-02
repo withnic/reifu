@@ -245,6 +245,9 @@ func (c CLI) feature(args []string) (runErr error) {
 			}
 		}()
 	}
+	procHandle := c.registerProcess(ctx, cancel, "feature", opts.Root, opts.DryRun, collectFlagOptions(f), "starting")
+	defer procHandle.Close()
+	opts.OnProgress = procHandle.UpdateProgress
 	result, err = runner.RunFeature(ctx, opts)
 	if err != nil && ctx.Err() != nil && result.Session == nil && model.ExitCodeOf(err) != model.ExitDrift {
 		err = &model.ExitError{Code: model.ExitDrift, Err: ctx.Err()}
