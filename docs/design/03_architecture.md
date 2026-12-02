@@ -66,6 +66,8 @@ reifu/
 │   │   ├── preset_cmd.go
 │   │   ├── hook_cmd.go
 │   │   ├── feature_cmd.go
+│   │   ├── spec_cmd.go
+│   │   ├── subagent_cmd.go
 │   │   ├── run_cmd.go
 │   │   ├── logs_cmd.go
 │   │   ├── lessons_cmd.go
@@ -74,6 +76,7 @@ reifu/
 │   ├── runner/
 │   │   ├── runner.go                   # フェーズ実行→レビュー（差し戻し/--fix）→コミット自動ループ・中断再開・レポート生成
 │   │   ├── feature.go                  # `reifu feature` 設計Q&A→仕様/フェーズ生成→設計レビュー→スキャン→コミット
+│   │   ├── spec_review.go              # `reifu spec review` 未完了フェーズ紐づき仕様・設計の単独レビュー＆差し戻し修正
 │   │   ├── lessons.go                  # レビュー知見の読み込み・自動注入・履歴収集
 │   │   ├── lessons_extract.go          # 過去レビューからの知見抽出・検証・コミット
 │   │   ├── steps.go                    # 実装・レビュー各ステップ、子プロセス起動・ストリーミング・ハートビート
@@ -90,6 +93,7 @@ reifu/
 │   │   ├── state.go
 │   │   ├── run_state.go                # RunnerConfig / RunState / PhaseRunRecord / ValidateRunID
 │   │   ├── feature_state.go            # FeatureSession / FeaturePlan / FeatureEvent / FeatureTurn
+│   │   ├── spec_review_state.go        # SpecReviewPlan / SpecReviewRecord / SpecReviewEvent
 │   │   ├── phase_ledger.go             # PhaseLedger / PhaseListReport / PhaseMarkReport
 │   │   ├── errors.go
 │   │   └── model_test.go
