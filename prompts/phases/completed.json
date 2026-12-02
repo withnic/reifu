@@ -199,6 +199,12 @@
       "at": "2026-12-02T15:27:48Z",
       "source": "run",
       "run_id": "20261202T143355Z-a199b3aec02ca0d4"
+    },
+    "37_spec_review_cli_and_docs": {
+      "status": "completed",
+      "at": "2026-12-02T16:09:49Z",
+      "source": "run",
+      "run_id": "20261202T143355Z-a199b3aec02ca0d4"
     }
   }
 }

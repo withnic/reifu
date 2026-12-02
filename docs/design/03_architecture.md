@@ -66,8 +66,7 @@ reifu/
 │   │   ├── preset_cmd.go
 │   │   ├── hook_cmd.go
 │   │   ├── feature_cmd.go
-│   │   ├── spec_cmd.go
-│   │   ├── spec_cmd.go
+│   │   ├── spec_cmd.go                 # `reifu spec review` の CLI（引数・JSON/NDJSON 出力・シグナル）
 │   │   ├── subagent_cmd.go
 │   │   ├── run_cmd.go
 │   │   ├── logs_cmd.go
