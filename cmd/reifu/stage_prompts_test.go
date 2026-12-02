@@ -38,10 +38,16 @@ func TestNewAndInitGenerateEscalationStagePrompts(t *testing.T) {
 			t.Fatalf("read AGENTS.md: %v", err)
 		}
 		agents := string(agentsBytes)
-		for _, want := range []string{"起点探索（Start-From-Target）", "FAIL_REASON: <試した方針> | <失敗の直接原因>"} {
+		for _, want := range []string{
+			"起点探索（Start-From-Target）",
+			"FAIL_REASON: <試した方針> | <失敗の直接原因>",
+		} {
 			if !strings.Contains(agents, want) {
 				t.Errorf("AGENTS.md missing %q", want)
 			}
+		}
+		if _, err := os.Stat(filepath.Join(root, ".agents", "agents", "neon-specialist.md")); !os.IsNotExist(err) {
+			t.Errorf(".agents/agents/neon-specialist.md should be opt-in and absent by default (err=%v)", err)
 		}
 		for rel, wants := range stages {
 			data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
@@ -78,4 +84,51 @@ func TestNewAndInitGenerateEscalationStagePrompts(t *testing.T) {
 		s.run(0, "init", "--preset", "go-cli")
 		verify(t, target)
 	})
+}
+
+func TestSubagentInitCommand(t *testing.T) {
+	base := t.TempDir()
+	target := filepath.Join(base, "my-go-app")
+	s := cliTest{t: t, root: target, presets: filepath.Join(base, "presets"), workDir: base}
+	s.run(0, "new", "my-go-app", "--preset", "go-cli")
+	s.workDir = target
+
+	// Dry-run previews without creating the file.
+	out, _ := s.run(0, "subagent", "init", "--dry-run", "--json")
+	contains(t, out, `"dry_run":true`)
+	contains(t, out, `"changed":true`)
+	contains(t, out, `".agents/agents/neon-specialist.md"`)
+	contains(t, out, `"AGENTS.md"`)
+	if _, err := os.Stat(filepath.Join(target, ".agents", "agents", "neon-specialist.md")); !os.IsNotExist(err) {
+		t.Fatalf("dry-run should not create subagent file: %v", err)
+	}
+
+	// Real init creates subagent with model: pro and appends delegation rules to AGENTS.md.
+	out, _ = s.run(0, "subagent", "init", "--json")
+	contains(t, out, `"changed":true`)
+	contains(t, out, `"model":"pro"`)
+	contains(t, out, `"effort":"medium"`)
+	subagent := s.read(".agents/agents/neon-specialist.md")
+	contains(t, subagent, "model: pro")
+	contains(t, subagent, "effort: medium")
+	contains(t, subagent, "Go における")
+	agents := s.read("AGENTS.md")
+	contains(t, agents, "## サブエージェント自動委譲ルール（Orchestrator 運用）")
+	contains(t, agents, "go test -race")
+	contains(t, agents, "利用枠・レート制限・モデル未対応等でサブエージェントを起動できない場合")
+	s.run(0, "link", "--check")
+
+	// Second run is idempotent.
+	out, _ = s.run(0, "subagent", "init", "--json")
+	contains(t, out, `"changed":false`)
+
+	// Changing model without --force fails; with --force updates cleanly.
+	s.run(1, "subagent", "init", "--model", "gemini-4-neon")
+	s.run(0, "subagent", "init", "--model", "gemini-4-neon", "--effort", "high", "--force")
+	contains(t, s.read(".agents/agents/neon-specialist.md"), "model: gemini-4-neon")
+	contains(t, s.read(".agents/agents/neon-specialist.md"), "effort: high")
+
+	// Reject invalid model / effort values.
+	s.run(1, "subagent", "init", "--model", "bad\nmodel")
+	s.run(1, "subagent", "init", "--effort", "extreme")
 }

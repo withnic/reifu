@@ -43,6 +43,9 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 					t.Errorf("missing rendered file %s", required)
 				}
 			}
+			if _, exists := files[SubagentPath]; exists {
+				t.Errorf("%s should be opt-in and omitted from default Render", SubagentPath)
+			}
 			for _, attr := range []string{"* text=auto eol=lf\n", "*.bat text eol=crlf\n", "*.cmd text eol=crlf\n"} {
 				if !bytes.Contains(files[".gitattributes"], []byte(attr)) {
 					t.Errorf(".gitattributes missing %q:\n%s", attr, files[".gitattributes"])
@@ -474,4 +477,113 @@ func TestEscalationPromptsAndAgentsRules(t *testing.T) {
 			t.Errorf("%s should be omitted when docs=false", target)
 		}
 	}
+}
+
+func TestRenderNeonSpecialistSubagent(t *testing.T) {
+	presets := Presets{Dir: filepath.Join(t.TempDir(), "presets")}
+	cases := []struct {
+		preset string
+		wants  []string
+		forbid []string
+	}{
+		{
+			preset: "go-cli",
+			wants:  []string{"name: neon-specialist", "model: pro", "effort: medium", "subagent: true", "Go における", "go test -race", "goroutine", "全体テスト（`go test ./...`）"},
+			forbid: []string{"TypeScript", "Promise", "Electron", "Rust", "cargo test"},
+		},
+		{
+			preset: "ts-web",
+			wants:  []string{"name: neon-specialist", "model: pro", "effort: medium", "subagent: true", "TypeScript（Web / Node.js）", "Promise", "ジェネリクス", "全体テスト（`npm test`）"},
+			forbid: []string{"goroutine", "`go test", "Electron", "Rust", "cargo test"},
+		},
+		{
+			preset: "ts-electron",
+			wants:  []string{"name: neon-specialist", "model: pro", "effort: medium", "subagent: true", "TypeScript / Electron", "IPC", "contextIsolation: true", "workflow.gate_steps"},
+			forbid: []string{"goroutine", "`go test", "Rust", "cargo test"},
+		},
+		{
+			preset: "rust-cli",
+			wants:  []string{"name: neon-specialist", "model: pro", "effort: medium", "subagent: true", "Rust における", "Send` / `Sync`", "cargo test <target>", "clippy"},
+			forbid: []string{"goroutine", "`go test", "TypeScript", "Promise", "Electron"},
+		},
+		{
+			preset: "minimal",
+			wants:  []string{"name: neon-specialist", "model: pro", "effort: medium", "subagent: true", "並行・非同期処理", "対象プロジェクトの"},
+			forbid: []string{"goroutine", "`go test", "TypeScript", "Electron", "cargo test"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.preset, func(t *testing.T) {
+			_, cfg, err := presets.Load(tc.preset)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg.Project.Name = "sample"
+			raw, err := RenderSubagent(cfg, "", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if bytes.Contains(raw, []byte("\r\n")) {
+				t.Error("subagent file contains CRLF")
+			}
+			text := string(raw)
+			for _, want := range append(tc.wants, "FAIL_REASON:", "BLOCKED_REPORT.md", "**原因**", "**変更内容**", "**次アクション**") {
+				if !strings.Contains(text, want) {
+					t.Errorf("%s subagent missing %q:\n%s", tc.preset, want, text)
+				}
+			}
+			for _, bad := range tc.forbid {
+				if strings.Contains(text, bad) {
+					t.Errorf("%s subagent leaked %q:\n%s", tc.preset, bad, text)
+				}
+			}
+
+			rulesRaw, err := RenderSubagentRules(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rules := string(rulesRaw)
+			for _, want := range []string{
+				SubagentRulesHeading,
+				"### 委譲トリガー",
+				"2回連続で失敗",
+				"### 委譲時のコンテキスト圧縮プロトコル",
+				"**タスク目的**",
+				"**対象ファイル**",
+				"**エラー要点**",
+				"**試行済みアプローチ（NG 履歴）**",
+				"### 完了後の復帰フロー",
+				"利用枠・レート制限・モデル未対応等でサブエージェントを起動できない場合",
+			} {
+				if !strings.Contains(rules, want) {
+					t.Errorf("%s subagent rules missing %q", tc.preset, want)
+				}
+			}
+			for _, bad := range tc.forbid {
+				if strings.Contains(rules, bad) {
+					t.Errorf("%s subagent rules leaked %q:\n%s", tc.preset, bad, rules)
+				}
+			}
+		})
+	}
+
+	t.Run("custom preset stack and model override", func(t *testing.T) {
+		_, cfg, err := presets.Load("minimal")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.Project.Name = "py-app"
+		cfg.Project.Preset = "python-api"
+		cfg.Workflow.Stack = "Python 3.12 / FastAPI"
+		raw, err := RenderSubagent(cfg, "gemini-4-neon", "high")
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(raw)
+		for _, want := range []string{"model: gemini-4-neon", "effort: high", "Python 3.12 / FastAPI における"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("custom subagent missing %q:\n%s", want, text)
+			}
+		}
+	})
 }

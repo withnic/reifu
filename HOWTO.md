@@ -193,7 +193,7 @@ Claude Code 専用スキルは、共有スキルとは別の名前で `.claude/s
 
 1. `minimal` の Phase 0 では、エージェントが技術の方針に合う組み込みプリセット（`go-cli`・`rust-cli`・`ts-web`・`ts-electron`）を勧め、決めた名前を `docs/design/01_project_overview.md` に `<!-- reifu:preset=<name> -->` として記録します。エージェントはプリセットを切り替えません。
 2. `reifu status` に「Phase 0 で勧めたプリセット」が出たら、`reifu preset apply <name> --dry-run` で変わるファイルとキーを確認します。
-3. `reifu preset apply <name>` で切り替えます。プリセットで決まる設定（`project.preset`、許可コマンド、`hooks`、`workflow`）が新しくなり、`deny_commands` は今の設定と新しいプリセットを合わせたものになります。`AGENTS.md` は `## Development commands` の節だけを置き換え、`.gitignore` には足りない行だけを足します。`prompts/add_feature.md`・`prompts/spec_review.md`・`prompts/README.md` は生成したときのままなら描き直し、直してあれば残して注意を出します。元の `.reifu.jsonc` は `.reifu.jsonc.bak` に保存されます。
+3. `reifu preset apply <name>` で切り替えます。プリセットで決まる設定（`project.preset`、許可コマンド、`hooks`、`workflow`）が新しくなり、`deny_commands` は今の設定と新しいプリセットを合わせたものになります。`AGENTS.md` は `## Development commands` の節だけを置き換え、`.gitignore` には足りない行だけを足します。`prompts/add_feature.md`・`prompts/spec_review.md`・`prompts/README.md`（および `reifu subagent init` で導入済みの `.agents/agents/neon-specialist.md`・委譲ルール）は生成したときのままなら描き直し、直してあれば残して注意を出します。元の `.reifu.jsonc` は `.reifu.jsonc.bak` に保存されます。
 4. 変更を確認して、設計と一緒にコミットします。
 
 合うプリセットがない場合（Python など）は `minimal` のまま進め、必要なら `.reifu.jsonc` の `workflow.verify_steps` を自分で設定してください。

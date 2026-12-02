@@ -208,6 +208,42 @@ func TestPresetApplySpecReview(t *testing.T) {
 	})
 }
 
+func TestPresetApplyNeonSpecialist(t *testing.T) {
+	const subagent = ".agents/agents/neon-specialist.md"
+	t.Run("ignored when not opted in", func(t *testing.T) {
+		s := newMinimalPresetProject(t)
+		out, _ := s.run(0, "preset", "apply", "go-cli", "--json")
+		if strings.Contains(out, subagent) {
+			t.Fatalf("preset apply should ignore opt-in subagent when absent: %s", out)
+		}
+		if _, err := os.Stat(filepath.Join(s.root, filepath.FromSlash(subagent))); !os.IsNotExist(err) {
+			t.Fatalf("preset apply should not create %s when not opted in", subagent)
+		}
+	})
+	t.Run("refresh generated subagent language after opt-in", func(t *testing.T) {
+		s := newMinimalPresetProject(t)
+		s.run(0, "subagent", "init")
+		contains(t, s.read(subagent), "対象プロジェクトの")
+		s.run(0, "preset", "apply", "go-cli")
+		got := s.read(subagent)
+		contains(t, got, "model: pro")
+		contains(t, got, "Go における")
+		contains(t, got, "go test -race")
+		contains(t, s.read("AGENTS.md"), "go test -race")
+	})
+	t.Run("preserve customized subagent", func(t *testing.T) {
+		s := newMinimalPresetProject(t)
+		s.run(0, "subagent", "init")
+		custom := s.read(subagent) + "\n- Custom local rule.\n"
+		s.write(subagent, custom)
+		out, _ := s.run(0, "preset", "apply", "ts-electron", "--json")
+		contains(t, out, `"skipped":[".agents/agents/neon-specialist.md"]`)
+		if got := s.read(subagent); got != custom {
+			t.Fatalf("preset apply replaced the customized subagent: %q", got)
+		}
+	})
+}
+
 func TestPresetApplyNoWrites(t *testing.T) {
 	for _, tc := range []struct {
 		name        string

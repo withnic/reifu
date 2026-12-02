@@ -303,7 +303,7 @@ func switchPresetConfig(raw []byte, current, preset model.ReifuConfig) ([]byte, 
 }
 
 func (c CLI) planPresetFiles(root string, current, updated model.ReifuConfig) (map[string][]byte, []string, error) {
-	reserved := append(slices.Clone(protectedLinkPaths), presetPrompts...)
+	reserved := append(append(slices.Clone(protectedLinkPaths), presetPrompts...), template.SubagentPath)
 	if err := fsx.ValidateLinkPaths(root, reserved, current.Links.Targets); err != nil {
 		return nil, nil, err
 	}
@@ -376,6 +376,53 @@ func (c CLI) planPresetFiles(root string, current, updated model.ReifuConfig) (m
 			writes[file] = next[file]
 		default:
 			skipped = append(skipped, file)
+		}
+	}
+	// Opt-in Antigravity subagent: only update if already initialized in the project.
+	if subagentData, err := readRegular(root, template.SubagentPath); err != nil {
+		return nil, nil, err
+	} else if subagentData != nil {
+		prevSubagent, err := template.RenderSubagent(current, "", "")
+		if err != nil {
+			return nil, nil, err
+		}
+		nextSubagent, err := template.RenderSubagent(updated, "", "")
+		if err != nil {
+			return nil, nil, err
+		}
+		switch {
+		case bytes.Equal(subagentData, nextSubagent):
+		case bytes.Equal(subagentData, prevSubagent):
+			writes[template.SubagentPath] = nextSubagent
+		default:
+			skipped = append(skipped, template.SubagentPath)
+		}
+	}
+	if currentAgents := writes[linkSource]; len(currentAgents) > 0 || len(agents) > 0 {
+		baseAgents := agents
+		if len(currentAgents) > 0 {
+			baseAgents = currentAgents
+		}
+		if sStart, sEnd := subagentRulesSection(baseAgents); sStart >= 0 {
+			prevRules, err := template.RenderSubagentRules(current)
+			if err != nil {
+				return nil, nil, err
+			}
+			nextRules, err := template.RenderSubagentRules(updated)
+			if err != nil {
+				return nil, nil, err
+			}
+			existing := bytes.TrimRight(baseAgents[sStart:sEnd], "\r\n")
+			if bytes.Equal(existing, bytes.TrimRight(prevRules, "\r\n")) {
+				replacement := nextRules
+				if sEnd < len(baseAgents) && !bytes.HasSuffix(replacement, []byte("\n\n")) {
+					replacement = append(slices.Clone(replacement), '\n')
+				}
+				proposed := slices.Concat(baseAgents[:sStart], replacement, baseAgents[sEnd:])
+				if !bytes.Equal(agents, proposed) {
+					writes[linkSource] = proposed
+				}
+			}
 		}
 	}
 	return writes, skipped, nil

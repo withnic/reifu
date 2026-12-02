@@ -23,6 +23,8 @@ type TemplateData struct {
 	Commands            []model.CommandStep
 	Gitignore           []string
 	HasSourceSpec       bool
+	SubagentModel       string
+	SubagentEffort      string
 }
 
 type RenderOptions struct {
@@ -133,6 +135,39 @@ func FeatureGuide(cfg model.ReifuConfig, review bool) ([]byte, error) {
 		source = "prompts/spec_review.md.tmpl"
 	}
 	return renderEmbedded(source, TemplateData{ProjectName: cfg.Project.Name, Preset: cfg.Project.Preset, Config: cfg})
+}
+
+const (
+	SubagentPath          = ".agents/agents/neon-specialist.md"
+	DefaultSubagentModel  = "pro"
+	DefaultSubagentEffort = "medium"
+	SubagentRulesHeading  = "## サブエージェント自動委譲ルール（Orchestrator 運用）"
+)
+
+// RenderSubagent renders the opt-in Antigravity subagent definition for cfg's preset.
+func RenderSubagent(cfg model.ReifuConfig, modelName, effort string) ([]byte, error) {
+	if modelName == "" {
+		modelName = DefaultSubagentModel
+	}
+	if effort == "" {
+		effort = DefaultSubagentEffort
+	}
+	return renderEmbedded("common/neon-specialist.md.tmpl", TemplateData{
+		ProjectName:    cfg.Project.Name,
+		Preset:         cfg.Project.Preset,
+		Config:         cfg,
+		SubagentModel:  modelName,
+		SubagentEffort: effort,
+	})
+}
+
+// RenderSubagentRules renders the Orchestrator delegation rules section for AGENTS.md.
+func RenderSubagentRules(cfg model.ReifuConfig) ([]byte, error) {
+	return renderEmbedded("common/subagent_rules.md.tmpl", TemplateData{
+		ProjectName: cfg.Project.Name,
+		Preset:      cfg.Project.Preset,
+		Config:      cfg,
+	})
 }
 
 // StagePrompt returns the raw Markdown escalation template for Level 1..3.

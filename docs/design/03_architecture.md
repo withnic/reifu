@@ -38,6 +38,9 @@ reifu/
 ├── AGENTS.md                           # 【単一ソース】全AIエージェント共通行動規範
 ├── CLAUDE.md                           # AGENTS.md へのハードリンク
 ├── GEMINI.md                           # AGENTS.md へのハードリンク
+├── .agents/
+│   └── agents/
+│       └── neon-specialist.md          # Antigravity 用専門サブエージェント（Go / reifu 向け）
 ├── .claude/
 │   └── settings.json                   # Claude Code 用設定（Stopフック・権限ガードレール）
 ├── .codex/
@@ -112,6 +115,8 @@ reifu/
 │   │   └── embedded/                   # go:embed 対象テンプレート群
 │   │       ├── common/
 │   │       │   ├── AGENTS.md.tmpl
+│   │       │   ├── neon-specialist.md.tmpl
+│   │       │   ├── subagent_rules.md.tmpl
 │   │       │   ├── gitattributes.tmpl
 │   │       │   ├── reifu.jsonc.tmpl
 │   │       │   └── gitignore.tmpl

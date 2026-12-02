@@ -20,6 +20,7 @@
 3. 内蔵テンプレート（またはユーザーカスタムプリセット）を展開し、以下を生成する:
    * `AGENTS.md`（行動規範の正本）＋ `CLAUDE.md` / `GEMINI.md`（ハードリンクまたは環境最適リンク）
    * `.agents/skills/`（存在する場合、Skills の正本として `.claude/skills/<name>` へスキル単位リンク同期）
+   * （オプトイン）`reifu subagent init [dir]` 実行時、`.agents/agents/neon-specialist.md`（プリセット別・既定 `model: pro`）と `AGENTS.md` の委譲ルールを配置・追記
    * `.reifu.jsonc`（プロジェクトローカル設定マスター）
    * `.claude/settings.json`、`.codex/config.toml`（＋`.codex/rules/reifu.rules`）、`.gemini/settings.json`（`.reifu.jsonc` からコンパイル生成）
    * `.reifu.state.json`（同期状態スナップショット：`.gitignore` に自動追加）

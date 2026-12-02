@@ -10,6 +10,7 @@
 * `docs/design/04_architecture_rules.md`: 共通アーキテクチャ規約（言語標準レイアウト × 3 層。全プロジェクト共通の決まりなので書き換えない）
 * `docs/specs/`: 機能追加ごとの仕様書兼タスクチェックリスト（`001_xxx.md` 等）
 * `docs/lessons/`: 過去のコードレビュー・仕様レビューから抽出した再現性のある学び（`code_review.md` / `spec_review.md`）
+* `docs/prompts/`: 段階的エスカレーション修復用プロンプト（`stage1_local.md` / `stage2_expand.md` / `stage3_pivot.md`）
 * `prompts/phase0.md` / `prompts/add_feature.md` / `prompts/spec_review.md` / `prompts/review.md`: 初回設計・機能追加・仕様/設計レビュー・コード実装レビュー用プロンプト
 
 > **単一ソース（SSOT）**: 本ファイル `AGENTS.md` を行動規範の正本とし、`CLAUDE.md` / `GEMINI.md` は `reifu link` で同期する。各エージェントの設定は `.reifu.jsonc` を編集して `reifu sync` で反映すること。

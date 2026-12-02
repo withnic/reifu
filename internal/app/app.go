@@ -44,6 +44,7 @@ Commands:
   gate           Show the gate commands or approve them (approve)
   status [dir]   Show environment, link, and sync status (--json, --quiet)
   preset         List, export, or apply presets (apply <name> [dir] [--dry-run] [--json])
+  subagent       Configure opt-in Antigravity subagent and AGENTS.md delegation rules (init [dir])
   hook           Run cross-platform agent hooks (verify)
   scan [dir]     Check changes or unpushed commits for secrets and personal information
   run [dir]      Execute and review phases (--on-finish, REIFU_ON_FINISH)
@@ -55,7 +56,7 @@ Commands:
   update         Install the latest release (--dry-run, --json)
   help [cmd]     Show help for reifu or a specific command
 
-JSON output is also available for new, init, link, sync, sandbox network, codex trust, trust, limits, gate, preset list, preset apply, and phase.`
+JSON output is also available for new, init, link, sync, sandbox network, codex trust, trust, limits, gate, preset list, preset apply, subagent init, and phase.`
 
 func jsonEncoder(w io.Writer) *json.Encoder {
 	encoder := json.NewEncoder(w)
@@ -117,6 +118,8 @@ func (c CLI) run(args []string) error {
 		return c.status(args[1:])
 	case "preset":
 		return c.preset(args[1:])
+	case "subagent":
+		return c.subagent(args[1:])
 	case "hook":
 		return c.hook(args[1:])
 	case "scan":
@@ -154,7 +157,7 @@ func (c CLI) help(args []string) error {
 		}
 	case "new", "init", "link", "sync", "status", "version", "update", "run", "feature", "logs", "scan", "limits", "gate", "trust":
 		return c.run([]string{args[0], "--help"})
-	case "preset", "hook", "phase", "sandbox", "codex":
+	case "preset", "subagent", "hook", "phase", "sandbox", "codex":
 		if len(args) >= 2 {
 			return c.run([]string{args[0], args[1], "--help"})
 		}
