@@ -147,8 +147,8 @@ Usage: reifu spec review [dir] [flags]
 - [x] すべてのテストが実時間待機なしで高速に完了する
 
 ### 4.2 CLI・ドキュメント・E2E テスト（`internal/app`, `cmd/reifu`, `docs/`, `README.md`, `HOWTO.md`）
-- [ ] `reifu spec review [dir]` が `internal/app/spec_cmd.go`・`internal/app/app.go` に実装され、`reifu help` / `reifu help spec` / `reifu help spec review` で案内される
-- [ ] `--dry-run`・`--json`・`--stream-json`・`--phase`・`--spec`・`--agent`・`--reviewer`・`--fix`・`--review-retries`・`--no-commit`・`--allow-dirty`・`--timeout`・`--notify`・`--cancel-on-stdin-eof` が動作し、`--json` と `--stream-json` の併用・ホームディレクトリ実行が拒否される（E2E テスト）
-- [ ] `cmd/reifu/spec_review_test.go` で、初回開発（全フェーズ未完了）および機能追加後（一部フェーズのみ未完了）の双方に対する `reifu spec review` の E2E 動作、`stdout` 純粋 JSON / NDJSON 出力、エラー時終了コードが検証されている
-- [ ] `docs/design/01〜03`、`README.md`、`HOWTO.md`、`prompts/README.md`、`internal/template/embedded/prompts/README.md.tmpl` が最新仕様と一致している
-- [ ] `gofmt -s -w .`、`go vet ./...`、`go test ./...`、`CGO_ENABLED=0 go build ./cmd/reifu`、`reifu scan` がすべて通過する
+- [x] `reifu spec review [dir]` が `internal/app/spec_cmd.go`・`internal/app/app.go` に実装され、`reifu help` / `reifu help spec` / `reifu help spec review` で案内される
+- [x] `--dry-run`・`--json`・`--stream-json`・`--phase`・`--spec`・`--agent`・`--reviewer`・`--fix`・`--review-retries`・`--no-commit`・`--allow-dirty`・`--timeout`・`--notify`・`--cancel-on-stdin-eof` が動作し、`--json` と `--stream-json` の併用・ホームディレクトリ実行が拒否される（E2E テスト）
+- [x] `cmd/reifu/spec_review_test.go` で、初回開発（全フェーズ未完了）および機能追加後（一部フェーズのみ未完了）の双方に対する `reifu spec review` の E2E 動作、`stdout` 純粋 JSON / NDJSON 出力、エラー時終了コードが検証されている
+- [x] `docs/design/01〜03`、`README.md`、`HOWTO.md`、`prompts/README.md`、`internal/template/embedded/prompts/README.md.tmpl` が最新仕様と一致している
+- [x] `gofmt -s -w .`、`go vet ./...`、`go test ./...`、`CGO_ENABLED=0 go build ./cmd/reifu`、`reifu scan` がすべて通過する

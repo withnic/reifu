@@ -67,6 +67,7 @@ reifu/
 │   │   ├── hook_cmd.go
 │   │   ├── feature_cmd.go
 │   │   ├── spec_cmd.go
+│   │   ├── spec_cmd.go
 │   │   ├── subagent_cmd.go
 │   │   ├── run_cmd.go
 │   │   ├── logs_cmd.go

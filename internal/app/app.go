@@ -49,6 +49,7 @@ Commands:
   scan [dir]     Check changes or unpushed commits for secrets and personal information
   run [dir]      Execute and review phases (--on-finish, REIFU_ON_FINISH)
   feature        Design a feature, review its spec, and create implementation phases
+  spec           Review specifications and designs for pending phases (review [dir])
   logs [dir]     Show phase run history, logs, and reviews
   lessons        Show review lessons or extract them from review history (show, extract)
   phase          List project-wide phase status and commits or mark phases completed/pending (list, mark, unmark)
@@ -56,7 +57,7 @@ Commands:
   update         Install the latest release (--dry-run, --json)
   help [cmd]     Show help for reifu or a specific command
 
-JSON output is also available for new, init, link, sync, sandbox network, codex trust, trust, limits, gate, preset list, preset apply, subagent init, and phase.`
+JSON output is also available for new, init, link, sync, sandbox network, codex trust, trust, limits, gate, preset list, preset apply, subagent init, spec review, and phase.`
 
 func jsonEncoder(w io.Writer) *json.Encoder {
 	encoder := json.NewEncoder(w)
@@ -128,6 +129,8 @@ func (c CLI) run(args []string) error {
 		return c.runPhases(args[1:])
 	case "feature":
 		return c.feature(args[1:])
+	case "spec":
+		return c.spec(args[1:])
 	case "logs":
 		return c.logs(args[1:])
 	case "lessons":
@@ -157,7 +160,7 @@ func (c CLI) help(args []string) error {
 		}
 	case "new", "init", "link", "sync", "status", "version", "update", "run", "feature", "logs", "scan", "limits", "gate", "trust":
 		return c.run([]string{args[0], "--help"})
-	case "preset", "subagent", "hook", "phase", "sandbox", "codex":
+	case "preset", "subagent", "hook", "phase", "sandbox", "codex", "spec":
 		if len(args) >= 2 {
 			return c.run([]string{args[0], args[1], "--help"})
 		}

@@ -53,8 +53,9 @@ my-app/
 その後、好きな AI エージェントに `prompts/phase0.md` を渡して以下を進めます：
 1. 対話による要件整理と `docs/design/01〜03`・`docs/specs/001_initial_mvp.md` の作成
 2. 規模に応じた最適なフェーズ数（`prompts/phases/01_*.md` 〜 `NN_*.md`）の協議・生成
-3. 設計・フェーズファイルをコミット後、**`reifu run --agent codex --reviewer claude`** で全フェーズの **実装 → コミット → `prompts/review.md` でレビュー（既定は指摘のみ＆差し戻し、`--fix` で直接修正）→ コミット** を最後まで一気に自動実行（進捗・台帳・レビュー内容は **`reifu phase list` / `reifu logs` / `reifu logs --review` / `reifu logs -f`** で確認。詳細は「[6. フェーズの自動実行・台帳管理・ログ閲覧](#6-フェーズの自動実行台帳管理ログ閲覧reifu-run--reifu-phase--reifu-logs)」参照）
-4. MVP 完了後は **`reifu feature`** で仕様と追加フェーズを作成し、`reifu run` で実装を継続
+3. 設計・フェーズファイルをコミットし、`reifu spec review --agent codex --reviewer claude` で初回の仕様・設計レビューを実行
+4. `reifu run --agent codex --reviewer claude` で各フェーズの実装・コミット・コードレビューを実行。進捗や結果の確認は「[6. フェーズの自動実行・台帳管理・ログ閲覧](#6-フェーズの自動実行台帳管理ログ閲覧reifu-run--reifu-phase--reifu-logs)」を参照
+5. MVP 完了後は `reifu feature` で仕様と追加フェーズを作成し、`reifu run` で実装を継続
 
 ### パターン B: 自前の仕様書ファイルから始める（`--spec`）
 
@@ -112,6 +113,20 @@ reifu feature --agent codex
 `reifu feature` は設計レビュー合格後に成果物をコミットします（手動でコミットする場合は `--no-commit`）。作成したフェーズは `reifu run --agent codex --reviewer claude --skip-completed` で実装します。`--phase` で 1 件、`--from` で指定フェーズ以降を選べます。進捗やコードレビューの結果は `reifu logs` と `reifu logs --review` で確認できます。
 
 主担当の設定は `--agent` / `runner.agent` に統一されています。`reifu run --implementer` と `runner.implementer` は互換エイリアスです。それぞれ新旧の名前を同時に指定するとエラーになります。**JSON の破壊的変更**として、従来の `implementer` / `implement_agent` は `agent` に置き換わりました。
+
+### 仕様・設計を単独でレビューする
+
+Phase 0 で設計書・仕様書・実装フェーズを作成してコミットしたら、実装前に `reifu spec review` を実行します。手動での仕様追加や `reifu feature --no-review` の後にも使えます。既定では未完了フェーズと、その本文から参照される仕様書が対象です。設計書もレビューの資料に含まれます。
+
+```sh
+reifu spec review --agent codex --reviewer claude --dry-run
+reifu spec review --agent codex --reviewer claude
+reifu spec review --reviewer claude --phase 02_cache --spec docs/specs/002_cache.md --fix
+```
+
+`--dry-run` はエージェントを起動せず計画を表示します。`--phase` では完了済みフェーズも明示でき、`--spec` は自動抽出した仕様書一覧を置き換えます。どちらも繰り返し指定とカンマ区切りに対応します。`--fix` を付けるとレビューワーが直接修正します。既定では指摘を担当エージェントへ差し戻し、修正後に再レビューします。
+
+合格時に変更があれば機密スキャンを行い、`--no-commit` の指定がなければコミットします。レポートは `.reifu/spec-reviews/<review-id>/review.md` に保存します。`--json` は計画または結果を単一の JSON で、`--stream-json` は進捗を NDJSON で出力します。
 
 ### レビュー知見を確認し過去の履歴から抽出する
 

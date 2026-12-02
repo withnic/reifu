@@ -61,6 +61,7 @@ cd my-app && git init
 # 2. 生成された prompts/phase0.md を AI エージェントへ渡して設計書と prompts/phases/01_*.md〜 を作成
 #    設計・フェーズが揃ったらコミット
 git add -A && git commit -m "docs: add design and phases"
+reifu spec review --agent codex --reviewer claude
 
 # 3. 実装担当とレビュー担当を指定し、全フェーズを自動完走（実装 → コミット → レビュー＆差し戻し → コミット）
 #    対応エージェント: claude / codex / gemini / agy（antigravity）
@@ -103,6 +104,7 @@ reifu sync
 | `reifu sync [dir]` | `.reifu.jsonc` を各エージェント設定へ非破壊コンパイル（`--import`, `--dry-run`, `--no-hooks` 対応） |
 | `reifu status [dir]` | 環境・リンク・同期状態を診断（`--json`, `--quiet` 対応） |
 | `reifu feature [request...]` | 要件から仕様書・設計書・実装フェーズを作成し、設計レビュー後にコミット（`--file`, `--resume`, `--stream-json` 対応） |
+| `reifu spec review [dir]` | 未完了フェーズに紐づく仕様書と設計書をレビュー（`--phase`, `--spec`, `--fix`, `--dry-run` 対応） |
 | `reifu run [dir]` | フェーズを順番に実装・レビューし、ローカルにコミット（`--resume`, `--skip-completed` 対応） |
 | `reifu logs [dir]` | 実行履歴・実装ログ・レビューレポートを閲覧（`-f` で追従） |
 | `reifu lessons [show] [dir] [--json]` | レビュー知見の本文・項目数・履歴件数を表示 |
@@ -139,6 +141,18 @@ reifu run --agent codex --reviewer claude --skip-completed
 `reifu feature` の仕様・設計レビューには `prompts/spec_review.md`、`reifu run` のコードレビューには `prompts/review.md` を使います。各ファイルにプロジェクト固有の観点を追記できます。既定ではレビューワーが指摘を返し、担当エージェントが修正して再レビューを受けます。回数は `--review-retries`（既定 3、範囲 0〜9）で調整でき、`--fix` でレビューワーが直接修正します。
 
 主担当は両コマンドで `--agent` または `runner.agent` で設定します。`reifu run --implementer` と設定の `runner.implementer` は互換エイリアスです。**JSON の破壊的変更**として、出力の `implementer` と `implement_agent` は `agent` に変わりました。
+
+## 仕様・設計を単独でレビューする
+
+Phase 0 で設計書・仕様書・実装フェーズを作成してコミットしたら、実装前に `reifu spec review` を実行します。手動での仕様追加や `reifu feature --no-review` の後にも使えます。既定では未完了フェーズと、その本文から参照される仕様書が対象です。設計書もレビューの資料に含まれます。
+
+```sh
+reifu spec review --agent codex --reviewer claude --dry-run
+reifu spec review --agent codex --reviewer claude
+reifu spec review --reviewer claude --phase 02_cache --spec docs/specs/002_cache.md --fix
+```
+
+`--dry-run` はエージェントを起動せず計画を表示します。`--phase` では完了済みフェーズも明示でき、`--spec` は自動抽出した仕様書一覧を置き換えます。どちらも繰り返し指定とカンマ区切りに対応します。`--fix` を付けるとレビューワーが直接修正します。既定では指摘を担当エージェントへ差し戻し、修正後に再レビューします。
 
 ## レビュー知見を引き継ぐ
 

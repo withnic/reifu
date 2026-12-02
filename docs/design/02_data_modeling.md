@@ -15,6 +15,8 @@
   * `CLAUDE.md`、`GEMINI.md`（`AGENTS.md` へのハードリンク／シンボリックリンク／コピー）
 * **フェーズ完了台帳（Git 管理対象）**:
   * `prompts/phases/completed.json`（完了・未完了の判定を環境横断で共有する軽量 JSON 台帳）
+* **単独の仕様レビュー履歴**:
+  * `.reifu/spec-reviews/<review-id>/review.json` に最終結果、`review.md` に各ラウンドの判定とレビュー本文、`fix_01.log` 以降に差し戻し修正のログを保存する。`--dry-run` は計画を返す。JSON と NDJSON の形式は [仕様 030](../specs/030_spec_review.md#34-データ型json--ndjson-出力終了コード) を参照。
 
 `.reifu.state.json` の任意フィールド `managed_skills` は、同期先ディレクトリをキーに管理済みスキル名の配列を保持する。削除済みの正本に対応するリンクのクリーンアップに使用する。検査対象がある場合に限り、`status --json` は `skills` にリンク状態を出力する。親エージェントディレクトリ（例: `.claude/`）がなく `agents.create_missing: false` の宛先は、`sync` がスキップするため `status` でも検査対象外とする（`link --check` は `link` が作成するので検査する）。
 
