@@ -137,14 +137,14 @@ Usage: reifu spec review [dir] [flags]
 ## 4. 受け入れ基準チェックリスト
 
 ### 4.1 コアモデル・対象解決・レビュー実行エンジン（`internal/model`, `internal/runner`）
-- [ ] `internal/model/spec_review_state.go` に `SpecReviewPlan`・`SpecReviewRecord`・`SpecReviewEvent` が定義されている
-- [ ] 未完了フェーズ（`decidePhases` の `pending`）が自動抽出され、本文から参照されている実在 `docs/specs/*.md`（`README.md` 除外）と `docs/design/*.md` が重複なく昇順で解決される（テスト）
-- [ ] `--phase` / `--spec` 指定時の絞り込み、完了済みフェーズ明示指定、未存在・パストラバーサル・外部シンボリックリンク拒否がテストで検証されている
-- [ ] 未完了フェーズ 0 件かつ `--spec` 未指定時に Exit 1 相当のエラーを返す（テスト）
-- [ ] 既定の読み取り専用レビュー → 不合格時の `--agent` 差し戻し修正 → 再レビュー `pass` → 機密スキャン → 自動コミットの一連フローがテストで検証されている
-- [ ] 初回 `pass`（差分なし）でコミットせず正常完了すること、`--review-retries` 超過で `ReviewFailedError`（Exit 2）、`--fix` 直接修正、`--no-commit`、`--dry-run` がテストで検証されている
-- [ ] `prompts/spec_review.md`（未存在時フォールバック含む）と `docs/lessons/spec_review.md` の注入、`BLOCKED_REPORT.md` 検出、dirty 作業ツリー拒否・`--allow-dirty`、機密スキャン検出（秘密値非露出）がテストで検証されている
-- [ ] すべてのテストが実時間待機なしで高速に完了する
+- [x] `internal/model/spec_review_state.go` に `SpecReviewPlan`・`SpecReviewRecord`・`SpecReviewEvent` が定義されている
+- [x] 未完了フェーズ（`decidePhases` の `pending`）が自動抽出され、本文から参照されている実在 `docs/specs/*.md`（`README.md` 除外）と `docs/design/*.md` が重複なく昇順で解決される（テスト）
+- [x] `--phase` / `--spec` 指定時の絞り込み、完了済みフェーズ明示指定、未存在・パストラバーサル・外部シンボリックリンク拒否がテストで検証されている
+- [x] 未完了フェーズ 0 件かつ `--spec` 未指定時に Exit 1 相当のエラーを返す（テスト）
+- [x] 既定の読み取り専用レビュー → 不合格時の `--agent` 差し戻し修正 → 再レビュー `pass` → 機密スキャン → 自動コミットの一連フローがテストで検証されている
+- [x] 初回 `pass`（差分なし）でコミットせず正常完了すること、`--review-retries` 超過で `ReviewFailedError`（Exit 2）、`--fix` 直接修正、`--no-commit`、`--dry-run` がテストで検証されている
+- [x] `prompts/spec_review.md`（未存在時フォールバック含む）と `docs/lessons/spec_review.md` の注入、`BLOCKED_REPORT.md` 検出、dirty 作業ツリー拒否・`--allow-dirty`、機密スキャン検出（秘密値非露出）がテストで検証されている
+- [x] すべてのテストが実時間待機なしで高速に完了する
 
 ### 4.2 CLI・ドキュメント・E2E テスト（`internal/app`, `cmd/reifu`, `docs/`, `README.md`, `HOWTO.md`）
 - [ ] `reifu spec review [dir]` が `internal/app/spec_cmd.go`・`internal/app/app.go` に実装され、`reifu help` / `reifu help spec` / `reifu help spec review` で案内される
