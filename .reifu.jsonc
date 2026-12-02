@@ -42,7 +42,7 @@
   "sandbox": {
     "mode": "workspace-write",
     "approval_policy": "never",
-    "network_access": true
+    "network_access": false
   },
   "hooks": {
     // Run reifu's own verify hook via `go run` so contributors do not need reifu preinstalled.
