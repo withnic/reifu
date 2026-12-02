@@ -575,12 +575,12 @@ func (s *specReviewExecution) commit(ctx context.Context) error {
 		return nil
 	}
 	report, err := scan.Scan(ctx, s.Root, scan.Options{GuardConfig: true, Identity: s.ScanIdentity})
-	if err != nil || report.Errors > 0 {
+	if err != nil {
+		return fmt.Errorf("scan before specification review commit: %w", err)
+	}
+	if report.Errors > 0 {
 		r.FailureKind = "secret_scan_failed"
-		message := "specification review stopped because the secret scan could not finish"
-		if report.Errors > 0 {
-			message = fmt.Sprintf("specification review stopped by secret scan (%d errors, %d warnings)", report.Errors, report.Warnings)
-		}
+		message := fmt.Sprintf("specification review stopped by secret scan (%d errors, %d warnings)", report.Errors, report.Warnings)
 		// Reviewer output and diff summaries might mention the rejected contents.
 		writeErr := fsx.WriteFileAtomic(s.Root, r.ReviewReport, []byte(message+"\n"))
 		s.publish(model.SpecReviewEvent{Type: model.EventSpecReviewSecretScanFailed, FailureKind: r.FailureKind, Error: message})

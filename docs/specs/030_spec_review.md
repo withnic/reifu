@@ -22,7 +22,7 @@
     * 既定（`!review_fix`）: レビューワー（`--reviewer`）を読み取り専用で起動し、指摘のみを返却。不合格なら担当エージェント（`--agent`）へ差し戻して最大 `--review-retries` 回（既定 `3`、`0..9`）まで修正・再レビューする。
     * `--fix`: レビューワー自身が直接修正する（差し戻しなし）。
   * `prompts/spec_review.md`（未存在時は内蔵テンプレートへフォールバック）および `docs/lessons/spec_review.md`（差し戻し修正・`--fix` 時の知見追記指示を含む）を再利用する。
-  * 合格後、作業ツリーに修正差分があれば機密スキャン（`scan.ScanWorktree`）を実行し、`--no-commit` が未指定なら自動コミットする（修正差分がなければコミットせず正常完了）。
+  * 合格後、作業ツリーに修正差分があれば機密スキャン（`scan.Scan`）を実行し、`--no-commit` が未指定なら自動コミットする（修正差分がなければコミットせず正常完了）。
   * ログ・レポート永続化（`.reifu/spec-reviews/<review-id>/`）と `--dry-run` / `--json` / `--stream-json` / `--notify` / `--timeout` / `--allow-dirty` / `--no-commit` / `--cancel-on-stdin-eof` 対応。
 * `docs/design/01〜03`、`README.md`、`HOWTO.md`、`prompts/README.md`（および `internal/template/embedded/prompts/README.md.tmpl`）の更新。
 
@@ -107,7 +107,7 @@ Usage: reifu spec review [dir] [flags]
    * 判定は既存の `parseReviewVerdict` を使用し、`pass` でループ終了。`review_retries` 超過または `--fix` 時の不合格は `ReviewFailedError`（Exit 2）とする。
 4. **機密スキャン・自動コミット**:
    * レビュー合格後、Git 作業ツリーに変更がある場合：
-     * `scan.ScanWorktree` を実行し、検出時はコミットせず `secret_scan_failed`（Exit 2、イベントやレポートに秘密値・ファイル名を露出しない）で停止する。
+     * `scan.Scan`（`GuardConfig: true`）を実行し、検出時はコミットせず `secret_scan_failed`（Exit 2、イベントやレポートに秘密値・ファイル名を露出しない）で停止する。スキャン自体のエラーで停止した場合は、原因と既存のレビュー記録を保持する。
      * `--no-commit` が未指定なら `CommitAll` でコミットする（メッセージ: `docs(spec): address spec review`、対象仕様書が 1 件のみなら `docs(spec): address review for <spec-stem>`）。
    * 作業ツリーに変更がない場合（指摘ゼロで初回 `pass` 等）はコミットをスキップして正常完了（`commit: ""`・Exit 0）とする。
 

@@ -337,6 +337,42 @@ func TestRunSpecReview(t *testing.T) {
 	}
 }
 
+func TestSpecReviewScanErrorPreservesReport(t *testing.T) {
+	opts := specReviewFixture(t)
+	opts.ReviewFix = true
+	t.Setenv("REIFU_SPEC_REVIEW_MODE", "direct")
+	put(t, opts.Root, SpecLessonsPath, "Do not use wall-clock delays.\n")
+	put(t, opts.Root, ".reifu.jsonc", "{\"scan\": []}\n")
+	gitOK(t, opts.Root, "add", ".reifu.jsonc", SpecLessonsPath)
+	gitOK(t, opts.Root, "commit", "-m", "add invalid scan configuration")
+	head := gitOK(t, opts.Root, "rev-parse", "HEAD")
+
+	var events []model.SpecReviewEvent
+	opts.EventSink = func(ev model.SpecReviewEvent) { events = append(events, ev) }
+	result, err := RunSpecReview(context.Background(), opts)
+	if err == nil || result.Record == nil {
+		t.Fatalf("expected a scan error and review record, got %+v (%v)", result, err)
+	}
+	requireContains(t, err.Error(), "scan before specification review commit: invalid scan section")
+	r := result.Record
+	if r.Status != model.SpecReviewFailed || r.FailureKind != "" || r.Commit != "" {
+		t.Fatalf("unexpected review record: %+v", r)
+	}
+	for _, ev := range events {
+		if ev.Type == model.EventSpecReviewSecretScanFailed || ev.FailureKind == "secret_scan_failed" {
+			t.Fatalf("scan execution error reported as a finding: %+v", ev)
+		}
+	}
+	report, err := readText(opts.Root, r.ReviewReport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireContains(t, string(report), "Review 1", "REIFU_REVIEW: pass")
+	if got := gitOK(t, opts.Root, "rev-parse", "HEAD"); got != head {
+		t.Fatalf("unexpected commit %s", got)
+	}
+}
+
 func TestSpecReviewDryRunAndPreflight(t *testing.T) {
 	opts := specReviewFixture(t)
 	ctx := context.Background()
