@@ -100,7 +100,23 @@ type AgentsConfig struct {
 	Targets       []AgentName                 `json:"targets"`
 	CreateMissing bool                        `json:"create_missing"`
 	Overrides     map[AgentName]AgentOverride `json:"overrides,omitempty"`
+	// GeminiContextFile is the file Gemini CLI reads as project instructions
+	// (context.fileName). Empty means DefaultGeminiContextFile.
+	GeminiContextFile string `json:"gemini_context_file,omitempty"`
 }
+
+// DefaultGeminiContextFile is what Gemini CLI reads when
+// agents.gemini_context_file is unset.
+const DefaultGeminiContextFile = "AGENTS.md"
+
+// EffectiveGeminiContextFile returns agents.gemini_context_file or its default.
+func (a AgentsConfig) EffectiveGeminiContextFile() string {
+	if a.GeminiContextFile == "" {
+		return DefaultGeminiContextFile
+	}
+	return a.GeminiContextFile
+}
+
 type LinksConfig struct {
 	Mode    LinkMode `json:"mode"`
 	Targets []string `json:"targets"`
@@ -224,6 +240,9 @@ func (c ReifuConfig) Validate() error {
 			return invalid(fmt.Sprintf("links.targets[%d]", i), fmt.Errorf("duplicate link target %q", target))
 		}
 		seenLinks[norm] = struct{}{}
+	}
+	if c.Agents.GeminiContextFile != "" && !validRelativePath(c.Agents.GeminiContextFile) {
+		return invalid("agents.gemini_context_file", fmt.Errorf("invalid relative path %q", c.Agents.GeminiContextFile))
 	}
 	seenAgents := make(map[AgentName]struct{}, len(c.Agents.Targets))
 	for i, agent := range c.Agents.Targets {

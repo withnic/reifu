@@ -34,6 +34,7 @@ func TestConfigValidation(t *testing.T) {
 		{"permissions.deny_paths[0]", func(c *ReifuConfig) { c.Permissions.DenyPaths = []string{"\t"} }},
 		{"agents.targets[1]", func(c *ReifuConfig) { c.Agents.Targets = []AgentName{AgentClaude, AgentClaude} }},
 		{"links.targets[1]", func(c *ReifuConfig) { c.Links.Targets = []string{"CLAUDE.md", "./claude.md"} }},
+		{"agents.gemini_context_file", func(c *ReifuConfig) { c.Agents.GeminiContextFile = "../GEMINI.md" }},
 		{"hooks.verify_command", func(c *ReifuConfig) { c.Hooks.VerifyCommand = "a\tb" }},
 		{"hooks.verify_command_windows", func(c *ReifuConfig) { c.Hooks.VerifyCommandWindows = "a\x7fb" }},
 		{"hooks.verify_command_unix", func(c *ReifuConfig) { c.Hooks.VerifyCommandUnix = "a\nb" }},

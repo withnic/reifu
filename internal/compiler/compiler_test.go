@@ -81,6 +81,32 @@ func TestJSONThreeWayMerge(t *testing.T) {
 	}
 }
 
+func TestGeminiContextFile(t *testing.T) {
+	for _, tc := range []struct{ setting, want string }{{"", "AGENTS.md"}, {"GEMINI.md", "GEMINI.md"}} {
+		cfg := model.ReifuConfig{Agents: model.AgentsConfig{GeminiContextFile: tc.setting}}
+		out, _, err := CompileGemini([]byte(`{"context":{"fileName":"OLD.md","extra":true}}`), cfg, model.TargetState{}, "windows", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc struct {
+			Context map[string]any `json:"context"`
+		}
+		if err := json.Unmarshal(out, &doc); err != nil {
+			t.Fatal(err)
+		}
+		if doc.Context["fileName"] != tc.want || doc.Context["extra"] != true {
+			t.Fatalf("setting %q: context = %v", tc.setting, doc.Context)
+		}
+	}
+	out, _, err := CompileClaude(nil, model.ReifuConfig{Agents: model.AgentsConfig{GeminiContextFile: "GEMINI.md"}}, model.TargetState{}, "windows", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(out, []byte("fileName")) {
+		t.Fatalf("claude settings got context.fileName: %s", out)
+	}
+}
+
 func TestResolveVerifyCommandFallback(t *testing.T) {
 	hooks := model.HooksModel{VerifyCommand: "common", VerifyCommandUnix: "unix"}
 	if got := ResolveVerifyCommand(hooks, "windows", false); got != "common" {

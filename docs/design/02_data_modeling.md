@@ -45,7 +45,9 @@
   "agents": {
     "targets": ["claude", "codex", "gemini"],
     // true の場合、エージェントディレクトリ（.claude 等）が未存在でも新規作成する
-    "create_missing": false
+    "create_missing": false,
+    // 任意: Gemini CLI が読む指示ファイル（.gemini/settings.json の context.fileName）。省略時は "AGENTS.md"
+    "gemini_context_file": "AGENTS.md"
   },
 
   // AGENTS.md のリンク方式設定
@@ -184,7 +186,7 @@ type ReifuConfig struct {
 1. **`version`**: `CurrentSchemaVersion`（`1`）以外はエラー。
 2. **`project.preset` / `--preset` / `preset export` 引数**: `^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$` に一致しない値（`/`、`\`、`..` を含む値など）はパストラバーサル防止のため拒否する。
 3. **`links.targets`**: プロジェクトルート配下の相対パスのみ許可する。空文字、絶対パス、`..` を含むパス、`AGENTS.md` 自身は拒否する。
-4. **`agents.targets`**: `claude` / `codex` / `gemini` 以外はエラー。
+4. **`agents.targets`**: `claude` / `codex` / `gemini` 以外はエラー。`agents.gemini_context_file` はプロジェクトルート配下の相対パスのみ許可する（絶対パス、`..` を含むパスは拒否）。
 5. **`links.mode`**: `auto` / `hard` / `symlink` / `copy` 以外はエラー（空時は `auto`）。
 6. **`sandbox.mode` / `sandbox.approval_policy`**:
    * `sandbox.mode` は `workspace-write` / `read-only` / `danger-full-access` 以外はエラー（空時は `workspace-write`）。
@@ -292,7 +294,7 @@ type ReifuConfig struct {
 
 ※ Antigravity CLI（`agy`）は `.gemini/settings.json` を読み込まないため、`reifu run` 実行時に `.reifu.jsonc` の `permissions` をセッション限定設定（`--settings`）として適用する（4.4 節参照）。
 
-* **コンテキストバインド**: `context.fileName` に `"AGENTS.md"` を設定する。
+* **コンテキストバインド**: `context.fileName` に `agents.gemini_context_file`（省略時は `"AGENTS.md"`）を設定する。`AGENTS.md` を Codex 専用にして、Gemini には別の `GEMINI.md` を読ませたいときに使う（その場合は `links.targets` から `GEMINI.md` を外す）。
 * **コマンド変換ルール**:
   * `permissions.allow_commands` の各要素 `<cmd>` を `"run_shell_command(<cmd>)"` に変換し、`tools.allowed` 配列へ 3-way diff マージする。
   * `permissions.deny_commands` の各要素 `<cmd>` を `"run_shell_command(<cmd>)"` に変換し、`tools.exclude` 配列へ 3-way diff マージする。

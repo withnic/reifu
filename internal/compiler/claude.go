@@ -100,7 +100,8 @@ func CompileClaude(existing []byte, cfg model.ReifuConfig, previous model.Target
 
 type jsonSettings struct {
 	section, allow, deny, tool, event string
-	context, claudeSandbox            bool
+	contextFile                       string // non-empty sets context.fileName
+	claudeSandbox                     bool
 	geminiSandbox                     bool
 	normalizeWriteDeny                bool
 }
@@ -150,12 +151,12 @@ func compileJSON(existing []byte, previous, applied model.TargetState, format js
 	if err := mergeRules(section, format.deny, deny(previous, true), deny(applied, false), normalizeDeny); err != nil {
 		return nil, model.TargetState{}, err
 	}
-	if format.context {
+	if format.contextFile != "" {
 		context, err := settingsObject(doc, "context")
 		if err != nil {
 			return nil, model.TargetState{}, err
 		}
-		context["fileName"] = "AGENTS.md"
+		context["fileName"] = format.contextFile
 	}
 	if format.claudeSandbox {
 		if err := mergeClaudeSandbox(doc, boolValue(previous.AppliedSandbox), boolValue(applied.AppliedSandbox)); err != nil {
