@@ -35,7 +35,7 @@ const usage = `Usage: reifu <command> [options]
 Commands:
   new <dir>      Create a new project directory from a preset
   init [dir]     Initialize reifu in an existing directory
-  link [dir]     Verify or rebuild AGENTS.md links (CLAUDE.md, GEMINI.md)
+  link [dir]     Verify or rebuild skill links and links.targets (legacy AGENTS.md links)
   sync [dir]     Compile .reifu.jsonc to agent configs and detect drift
   sandbox        Show or change agent network access (network [on|off])
   codex          Register project trust in Codex (trust [dir])
@@ -44,7 +44,7 @@ Commands:
   gate           Show the gate commands or approve them (approve)
   status [dir]   Show environment, link, and sync status (--json, --quiet)
   preset         List, export, or apply presets (apply <name> [dir] [--dry-run] [--json])
-  subagent       Configure opt-in Antigravity subagent and AGENTS.md delegation rules (init [dir])
+  subagent       Configure opt-in Antigravity subagent and delegation rules in CORE.md (AGENTS.md in older projects) (init [dir])
   hook           Run cross-platform agent hooks (verify)
   scan [dir]     Check changes or unpushed commits for secrets and personal information
   run [dir]      Execute and review phases (--on-finish, REIFU_ON_FINISH)

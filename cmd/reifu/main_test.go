@@ -1726,6 +1726,9 @@ func TestHelpAndSpecImport(t *testing.T) {
 	}
 	contains(t, out, "-spec")
 	s.run(1, "help", "nonexistent")
+	out, _ = s.run(0, "help")
+	contains(t, out, "Verify or rebuild skill links and links.targets (legacy AGENTS.md links)")
+	contains(t, out, "delegation rules in CORE.md (AGENTS.md in older projects)")
 
 	// Import existing spec file via --spec.
 	specFile := filepath.Join(tmp, "my-spec.md")
@@ -2325,5 +2328,51 @@ func TestRunAgentAndReviewFlags(t *testing.T) {
 	if !plan.ReviewFix || !plan.State.ReviewFix || plan.Reviewer == nil ||
 		!slices.Contains(plan.Reviewer.Argv, "workspace-write") {
 		t.Fatalf("incorrect editable review plan: %s", out)
+	}
+}
+
+func TestLinkCoreLayout(t *testing.T) {
+	root := t.TempDir()
+	s := cliTest{t: t, root: root, workDir: root, homeDir: t.TempDir(), presets: t.TempDir()}
+	s.run(model.ExitOK, "init", root)
+	cfg := s.read(".reifu.jsonc")
+	const emptyTargets = `"links": {"mode":"auto","targets":[]}`
+	contains(t, cfg, emptyTargets)
+	withTargets := func(target string) string {
+		return strings.Replace(cfg, emptyTargets, `"links": {"mode":"auto","targets":["`+target+`"]}`, 1)
+	}
+
+	// CORE.md layout: --check inspects only skill links, so no skills means Exit 0.
+	out, _ := s.run(model.ExitOK, "link", root, "--check", "--json")
+	contains(t, out, `"links":[]`)
+
+	// links.targets: [] rebuilds skill links without AGENTS.md.
+	const source = ".agents/skills/example"
+	const target = ".claude/skills/example"
+	if err := os.MkdirAll(filepath.Join(root, source), 0755); err != nil {
+		t.Fatal(err)
+	}
+	s.write(source+"/SKILL.md", "# Example\n")
+	s.remove("AGENTS.md")
+	s.run(model.ExitLinkIntegrity, "link", root, "--check")
+	s.run(model.ExitOK, "link", root)
+	if got := s.read(target + "/SKILL.md"); got != "# Example\n" {
+		t.Fatal(got)
+	}
+	s.run(model.ExitOK, "link", root, "--check")
+
+	// Legacy links.targets still require AGENTS.md.
+	s.write(".reifu.jsonc", withTargets("CLAUDE.md"))
+	_, stderr := s.run(model.ExitGeneral, "link", root)
+	contains(t, stderr, "AGENTS.md")
+
+	// CORE.md is a protected entry file and cannot be a link target.
+	s.write("AGENTS.md", "# Agents\n")
+	core := s.read("CORE.md")
+	s.write(".reifu.jsonc", withTargets("CORE.md"))
+	s.run(model.ExitGeneral, "link", root)
+	s.run(model.ExitGeneral, "link", root, "--check")
+	if got := s.read("CORE.md"); got != core {
+		t.Fatalf("CORE.md changed:\n%s", got)
 	}
 }

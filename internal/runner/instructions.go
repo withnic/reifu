@@ -37,7 +37,7 @@ func (e *execution) loadPromptAdditions() error {
 }
 
 // withPromptAddition appends the agent's own instructions after the phase
-// prompt so they apply on top of AGENTS.md.
+// prompt so they apply on top of CORE.md (AGENTS.md in older projects).
 func withPromptAddition(prompt []byte, agent string, addition []byte) []byte {
 	if len(addition) == 0 {
 		return prompt

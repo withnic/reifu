@@ -18,17 +18,21 @@ git init
 
 ```text
 my-app/
-├── AGENTS.md                   # 行動規範の正本
-├── CLAUDE.md                   # AGENTS.md へのハードリンク（環境に応じて自動選択）
-├── GEMINI.md                   # AGENTS.md へのハードリンク
+├── CORE.md                     # 全エージェント共通の行動規範の正本
+├── CLAUDE.md                   # Claude Code の入口（@CORE.md ＋ Claude Code だけへの指示）
+├── AGENTS.md                   # Codex CLI の入口（CORE.md を読む指示 ＋ Codex CLI だけへの指示）
+├── GEMINI.md                   # Gemini CLI の入口（@CORE.md ＋ Gemini CLI だけへの指示）
 ├── .reifu.jsonc                # 全エージェント設定の正本（SSOT）
 ├── .reifu.state.json           # 同期スナップショット（.gitignore 済み）
 ├── .gitattributes              # 改行コード LF 統一（既存リポジトリでは非破壊で保持）
 ├── .claude/settings.json       # Claude Code 設定
 ├── .codex/config.toml          # Codex CLI 設定
 ├── .codex/rules/reifu.rules    # Codex CLI 禁止コマンドルール（deny_commands から生成）
-├── .gemini/settings.json       # Gemini CLI 設定
+├── .gemini/settings.json       # Gemini CLI 設定（context.fileName は GEMINI.md）
+├── .agents/rules/reifu-agent.md # docs/agents/agy.md から書き出す Antigravity 用の指示
 ├── docs/
+│   ├── agents/
+│   │   └── agy.md              # Antigravity だけへの指示（reifu sync で書き出す）
 │   ├── design/                 # 【常に最新】全体設計（ファイル / DB / ADR 含む）
 │   │   ├── 01_project_overview.md
 │   │   ├── 02_data_modeling.md
@@ -165,17 +169,35 @@ reifu sync --import          # .reifu.jsonc のコメントを保持したまま
 **危険コマンドガード**: `*`、シェル起動系（`sh` / `bash` / `pwsh` / `cmd` 等）、`sudo` / `env` ラッパー、`rm -rf *`、`git push *`、`git reset --hard*`、`curl *` / `wget *`、および `deny_commands` と矛盾するパターンは `--import` 時に自動拒否されます（終了コード `2`）。
 
 ### `git clone` 後のリンク修復・ベースライン作成・フェーズ完了状態
-Git はハードリンクを保持しないため、別環境で `git clone` した直後は `CLAUDE.md` / `GEMINI.md` が独立コピーになります。また `.reifu.state.json` およびランの実行記録（`.reifu.run.json`・`.reifu/runs/`）は `.gitignore` 対象のため未存在です。
+CORE.md 構成（`links.targets: []`）では入口のファイルはそれぞれ独立したファイルなので、`git clone` してもそのまま使えます。`reifu link` が扱うのはスキルのリンク（`.agents/skills/` → `.claude/skills/`）だけです。古い構成（`links.targets: ["CLAUDE.md", "GEMINI.md"]`）では、Git はハードリンクを保持しないため、`git clone` した直後は `CLAUDE.md` / `GEMINI.md` が独立コピーになります。また `.reifu.state.json` およびランの実行記録（`.reifu.run.json`・`.reifu/runs/`）は `.gitignore` 対象のため未存在です。
 
 ```sh
-reifu link --check     # リンク切れを検知（Exit 3）
-reifu link --force     # AGENTS.md へのリンクを再構築
+reifu link --check     # リンク切れを検知（Exit 3。CORE.md 構成ではスキルのリンクだけ）
+reifu link --force     # スキルのリンクと、古い構成では AGENTS.md へのリンクを再構築
 reifu sync             # .reifu.state.json の初回ベースラインを作成
 reifu status --quiet   # 異常なし（Exit 0）を確認
 reifu phase list       # 台帳から引き継がれた完了状態を確認
 ```
 
 フェーズの完了状態は Git に含まれる台帳 `prompts/phases/completed.json` に記録されているため、`git clone` し直してランの記録が空になっても完了済みフェーズはそのまま維持されます。`reifu status --json` の `runner.pending_phases` や `reifu run --skip-completed` は未完了フェーズだけを対象にし、完了済みのフェーズは新しいランの記録から除外します。
+
+### ハードリンク構成の既存プロジェクトを CORE.md 構成へ移す
+
+`AGENTS.md` を `CLAUDE.md` / `GEMINI.md` へハードリンクする古い構成（`links.targets: ["CLAUDE.md", "GEMINI.md"]`、`CORE.md` なし）のプロジェクトは、そのまま `reifu sync`・`reifu link`・`reifu status`・`reifu preset apply`・`reifu subagent init`・`reifu run` で動き続けます。reifu は既存の `.reifu.jsonc` もファイルも書き換えません。エージェントごとに違う指示を書きたいときは、次の手順で手動で移します（`AGENTS.md` に書き足した内容の振り分けは機械では決められないため、自動移行のコマンドはありません）。
+
+1. `AGENTS.md` の中身を `CORE.md` に移し、エージェント固有の記述（フックでの自動検証など）を各入口のファイルへ移します。
+2. `CLAUDE.md`・`GEMINI.md`（ハードリンク）を消し、入口のファイルとして書き直します（`reifu new` で作った別のプロジェクトの雛形を参考にしてください）。`AGENTS.md` を Codex CLI 用の入口のファイルに書き直します。
+3. 必要なら `docs/agents/agy.md`（Antigravity だけへの指示）を作ります。
+4. `.reifu.jsonc` を次のようにして `reifu sync` を実行します。
+
+   ```jsonc
+   "agents": { "targets": ["claude", "codex", "gemini"], "gemini_context_file": "GEMINI.md" },
+   "links": { "mode": "auto", "targets": [] }
+   ```
+
+5. `reifu link --check` で確かめます（CORE.md 構成ではスキルのリンクだけを確かめます）。
+
+`links.targets` に `CORE.md` は書けません（`reifu link`・`init`・`preset apply`・`subagent init` が拒否します）。
 
 ---
 
@@ -208,20 +230,23 @@ Claude Code 専用スキルは、共有スキルとは別の名前で `.claude/s
 
 1. `minimal` の Phase 0 では、エージェントが技術の方針に合う組み込みプリセット（`go-cli`・`rust-cli`・`ts-web`・`ts-electron`）を勧め、決めた名前を `docs/design/01_project_overview.md` に `<!-- reifu:preset=<name> -->` として記録します。エージェントはプリセットを切り替えません。
 2. `reifu status` に「Phase 0 で勧めたプリセット」が出たら、`reifu preset apply <name> --dry-run` で変わるファイルとキーを確認します。
-3. `reifu preset apply <name>` で切り替えます。プリセットで決まる設定（`project.preset`、許可コマンド、`hooks`、`workflow`）が新しくなり、`deny_commands` は今の設定と新しいプリセットを合わせたものになります。`AGENTS.md` は `## Development commands` の節だけを置き換え、`.gitignore` には足りない行だけを足します。`prompts/add_feature.md`・`prompts/spec_review.md`・`prompts/README.md`（および `reifu subagent init` で導入済みの `.agents/agents/neon-specialist.md`・委譲ルール）は生成したときのままなら描き直し、直してあれば残して注意を出します。元の `.reifu.jsonc` は `.reifu.jsonc.bak` に保存されます。
+3. `reifu preset apply <name>` で切り替えます。プリセットで決まる設定（`project.preset`、許可コマンド、`hooks`、`workflow`）が新しくなり、`deny_commands` は今の設定と新しいプリセットを合わせたものになります。`CORE.md` は `## Development commands` の節だけを置き換え（`CORE.md` に節がない古い構成では `AGENTS.md` の節を置き換えて `links.targets` のリンクを張り直し）、入口のファイル（`CLAUDE.md`・`AGENTS.md`・`GEMINI.md`）は書き換えず、`.gitignore` には足りない行だけを足します。`prompts/add_feature.md`・`prompts/spec_review.md`・`prompts/README.md`（および `reifu subagent init` で導入済みの `.agents/agents/neon-specialist.md`・委譲ルール）は生成したときのままなら描き直し、直してあれば残して注意を出します。元の `.reifu.jsonc` は `.reifu.jsonc.bak` に保存されます。
 4. 変更を確認して、設計と一緒にコミットします。
 
 合うプリセットがない場合（Python など）は `minimal` のまま進め、必要なら `.reifu.jsonc` の `workflow.verify_steps` を自分で設定してください。
 
 ### エージェントごとに命令と制限を足す
 
-共通の決まりは `AGENTS.md` と `.reifu.jsonc` に書きます。エージェントの違い（サンドボックスの有無など）に合わせたいときは、そのエージェントだけへの追加を足します。
+共通の決まりは `CORE.md` と `.reifu.jsonc` に書きます。エージェントの違い（サンドボックスの有無など）に合わせたいときは、そのエージェントだけへの追加を足します。
 
-* **追加の命令**: `docs/agents/<agent>.md`（`claude`・`codex`・`gemini`・`agy`）に書いて `reifu sync` を実行します。
+* **入口のファイル**: `CLAUDE.md`（Claude Code）・`AGENTS.md`（Codex CLI）・`GEMINI.md`（Gemini CLI）は、`CORE.md` を読ませたうえでそのエージェントだけへの指示を書くファイルです。対話で起動したときも読まれます。`reifu new` / `reifu init` が作り、そのあとは reifu は書き換えません。
+* **検証の指示**: 入口のファイルと `docs/agents/agy.md` には、`.reifu.jsonc` の `hooks.verify_command` の検証コマンドがフックで自動で走るか、自分で回すかが書かれています。`hooks.verify_command` を変えたり空にしたり、`reifu sync` でフックを足したりしたときは、入口のファイルの検証の指示も自分で直してください（reifu は入口のファイルを書き換えません）。
+* **追加の命令**: `docs/agents/<agent>.md`（`claude`・`codex`・`gemini`・`agy`）に書いて `reifu sync` を実行します。`reifu new` / `reifu init` は `docs/agents/agy.md`（`CORE.md` を自分で読む・`AGENTS.md`/`GEMINI.md` の扱い・自分で検証する）を作ります。
   * Claude Code: `.claude/rules/reifu-agent.md` に書き出されます（`claude -p` でも読まれます）。
   * Antigravity: `.agents/rules/reifu-agent.md` に `trigger: always_on` 付きで書き出されます。
   * Codex・Gemini CLI: `reifu run` がプロンプトの最後に足します（Codex のプロジェクト設定は信頼が要り、Gemini CLI にはプロジェクトのルールの置き場がないため）。対話で起動したときには読まれません。
   * 書き出したファイルは直接直さず、`docs/agents/` を直してください。直接直すと `reifu status` にドリフトとして出て、`reifu sync` は `--force` まで止まります。`reifu init` は既存の `docs/agents/` を上書きしません。
+* **サブエージェントの委譲ルール**: `reifu subagent init` は `.agents/agents/neon-specialist.md` を置き、委譲ルール（`## サブエージェント自動委譲ルール（Orchestrator 運用）`）を `CORE.md` に追記します。`CORE.md` のない古い構成では `AGENTS.md` に追記して `links.targets` のリンクを張り直します。
 * **追加の制限**: `.reifu.jsonc` の `agents.overrides.<agent>` に書きます。
 
 ```jsonc
@@ -267,7 +292,7 @@ reifu はレビュー担当に、返答の最後の行へ `REIFU_REVIEW: pass` �
 
 Codex のサンドボックスの中では動かない検査（Electron の E2E など）は、`.reifu.jsonc` の `workflow.gate_steps` に書くと、`reifu run` が実装・レビューのあと、コミットの前にサンドボックスの外で動かします。`ts-electron` では `[["npm", "run", "test:e2e"]]` が入ります。
 
-* 失敗したら、プロジェクトの `docs/prompts/stage1_local.md`〜`stage3_pivot.md`（未存在時は内蔵テンプレートへフォールバック）へタスク仕様・変更ファイル一覧・過去の失敗履歴・ゲート出力を展開して、そのステップの担当にもう一度直させます。既定で 9 回（`AGENTS.md` の段階的エスカレーション修復と同じ 3 段階 × 最大 3 回）まで直させ、`workflow.gate_retries`（0〜9）で変えられます。エージェントが最終行に `FAIL_REASON:` を出力したか同一エラーが続いた場合は失敗履歴を引き継いで即座に次 Level へ昇格し、Level 3 で `FAIL_REASON:` が出た場合は早期打ち切りします。1 コマンドの制限時間は `workflow.gate_timeout`（既定 15 分）です。
+* 失敗したら、プロジェクトの `docs/prompts/stage1_local.md`〜`stage3_pivot.md`（未存在時は内蔵テンプレートへフォールバック）へタスク仕様・変更ファイル一覧・過去の失敗履歴・ゲート出力を展開して、そのステップの担当にもう一度直させます。既定で 9 回（`CORE.md`（古い構成では `AGENTS.md`）の段階的エスカレーション修復と同じ 3 段階 × 最大 3 回）まで直させ、`workflow.gate_retries`（0〜9）で変えられます。エージェントが最終行に `FAIL_REASON:` を出力したか同一エラーが続いた場合は失敗履歴を引き継いで即座に次 Level へ昇格し、Level 3 で `FAIL_REASON:` が出た場合は早期打ち切りします。1 コマンドの制限時間は `workflow.gate_timeout`（既定 15 分）です。
 * 直しきれなければ、そのフェーズは `gate_failed` で止まり、変更はコミットせずに残ります。直してから `reifu run --resume` で、ゲートからやり直せます。
 * ゲートはサンドボックスの外で動くので、エージェントが書き換えたゲートは動かしません。`reifu gate` で中身と承認の状態を確かめ、`reifu gate approve` で承認します。プリセットで入ったゲートは最初から承認済みです。承認は `%LOCALAPPDATA%\reifu\gate-approvals.json`（macOS・Linux はユーザーのキャッシュのフォルダーの `reifu/`）に残ります。
 * `reifu run --dry-run` と `reifu status` にもゲートが出ます。
@@ -340,8 +365,8 @@ Go コードの変更や再ビルドなしで、JSONC ファイルを 1 個置�
    {
      "version": 1,
      "project": { "name": "", "preset": "cpp-cmake" },
-     "agents": { "targets": ["claude", "codex", "gemini"], "create_missing": false },
-     "links": { "mode": "auto", "targets": ["CLAUDE.md", "GEMINI.md"] },
+     "agents": { "targets": ["claude", "codex", "gemini"], "create_missing": false, "gemini_context_file": "GEMINI.md" },
+     "links": { "mode": "auto", "targets": [] },
      "permissions": {
        "allow_commands": ["*"],
        "strict_allow_commands": ["cmake *", "ctest *"],
@@ -604,7 +629,7 @@ Codex の信頼状態には `status --json` の `codex.trust` とランイベン
 
 1. `reifu preset list --json` でプリセットを選ぶ。`reifu new <dir> --dry-run --json` または `reifu init <dir> --dry-run --json` で予定を表示し、適用時に `--dry-run` を外す。
 2. `reifu status <dir> --json` で設定とランナーの状態を読む。`reifu sync <dir> --dry-run --json` は変更予定と警告を返し、`reifu sync <dir> --json` で適用する。
-3. `reifu link <dir> --check --json` は Exit 3 でも結果を取得できる。リンクを作成・修復するには `reifu link <dir> --json` を使う。
+3. `reifu link <dir> --check --json` は Exit 3 でも結果を取得できる。CORE.md 構成（`links.targets: []`）では `links` は空で、`skills` だけを見る。リンクを作成・修復するには `reifu link <dir> --json` を使う。
 4. `reifu run <dir> --agent codex --reviewer claude --stream-json --cancel-on-stdin-eof` を stdin パイプ付きで起動する。イベントは stdout から 1 行ずつ JSON として読み、stderr も並行して読む。中断するには親側の stdin 書き込みパイプを閉じ、終端イベントと終了コードを受け取る。`--dry-run --stream-json` では `run_plan` が 1 行返る。
 5. 機能追加でフェーズを足した後は、`status --json` の `runner.pending_phases` を見る。Git 管理の台帳 `prompts/phases/completed.json`（時刻 `at`）と、`.reifu.run.json`・`.reifu/runs/<run_id>/run.json` の全ラン履歴（同一 `run_id` はチェックポイント優先、`started_at` 降順・同値は `run_id` 降順で各フェーズを含む最も新しいラン）のうち新しい方で判定し（同時刻は台帳優先）、未完了の名前が昇順で並ぶ。読めない・壊れた `run.json` や破損した台帳は警告を出さずに飛ばし、全完了なら `[]`、台帳も読めるラン記録もなければ `runner.phases` と同じになる。残りを実行するには手順 4 のコマンドに `--skip-completed` を付ける。開始・終端イベントの `state.phases`、フェーズイベントの `phase_index` / `phase_total`、終了フックの件数はそのランの実行対象だけを数える。プロジェクト全体の完了状態、決め手（`ledger` / `run` / `none`）、コミット（`implement_commit` / `review_commit`）、`orphans` の一覧には `reifu phase list <dir> --json`、手動での完了・未完了切替には `reifu phase mark / unmark <name>... --dir <dir> --json` を使う。
 

@@ -79,6 +79,9 @@ func (c CLI) link(args []string) error {
 		default:
 			return fmt.Errorf("invalid link mode %q", links.Mode)
 		}
+		if err := fsx.ValidateLinkPaths(root, protectedLinkPaths, links.Targets); err != nil {
+			return err
+		}
 		reports, err := inspectLinks(root, links)
 		if err != nil {
 			return err
@@ -116,15 +119,16 @@ func (c CLI) link(args []string) error {
 			}
 			return nil
 		}
-		source, err := readRegular(root, linkSource)
-		if err != nil {
-			return err
-		}
-		if source == nil {
-			return fmt.Errorf("read %s: %w", linkSource, os.ErrNotExist)
-		}
-		if err := fsx.ValidateLinkPaths(root, protectedLinkPaths, links.Targets); err != nil {
-			return err
+		// CORE.md projects (links.targets: []) only rebuild skill links, so AGENTS.md is
+		// required only when legacy links.targets point at it.
+		if len(links.Targets) > 0 {
+			source, err := readRegular(root, linkSource)
+			if err != nil {
+				return err
+			}
+			if source == nil {
+				return fmt.Errorf("read %s: %w", linkSource, os.ErrNotExist)
+			}
 		}
 		if err := preflightLinks(links, reports, *force); err != nil {
 			return err

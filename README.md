@@ -8,8 +8,8 @@
 
 > 複数 AI コーディングエージェント（Claude Code / Codex CLI / Gemini CLI / Antigravity）向けの、ローカル完結型ボイラープレート＆プロジェクト設定統合 CLI ツール
 
-- **Single Source of Truth（SSOT）**: 行動規範は `AGENTS.md`（`CLAUDE.md` / `GEMINI.md` へ自動リンク）、権限・サンドボックス・フック設定は `.reifu.jsonc` の 1 ファイルで一元管理。
-- **マルチエージェント Skills & Antigravity サブエージェント（オプトイン）**: `.agents/skills/` を正本として `.claude/skills/` へスキル単位でリンク（`reifu link` / `reifu sync` / `reifu status`）。必要なプロジェクトだけ `reifu subagent init` でプリセット別の `.agents/agents/neon-specialist.md`（既定 `model: pro`）と `AGENTS.md` の委譲ルールを導入可能。
+- **Single Source of Truth（SSOT）**: 全エージェント共通の行動規範は `CORE.md`、エージェントごとの指示は入口のファイル（`CLAUDE.md`・`AGENTS.md`・`GEMINI.md`・`docs/agents/agy.md`）、権限・サンドボックス・フック設定は `.reifu.jsonc` の 1 ファイルで一元管理。
+- **マルチエージェント Skills & Antigravity サブエージェント（オプトイン）**: `.agents/skills/` を正本として `.claude/skills/` へスキル単位でリンク（`reifu link` / `reifu sync` / `reifu status`）。必要なプロジェクトだけ `reifu subagent init` でプリセット別の `.agents/agents/neon-specialist.md`（既定 `model: pro`）と `CORE.md`（古い構成では `AGENTS.md`）の委譲ルールを導入可能。
 - **薄いグローバル・自己完結型ローカル**: `~/.claude/` 等のグローバル設定を一切書き換えず（ホームディレクトリ直下での実行も無条件で拒否）、プロジェクトローカルで完結。
 - **非破壊 3-way マージ＆ドリフト検知**: 外部ツールで追記された許可ルールを検知し、危険コマンドガード付きで `reifu sync --import` による逆取り込み・横展開が可能。
 - **クロスプラットフォーム検証フック（`reifu hook verify`）**: Windows（PowerShell / cmd / Git Bash）・WSL2・macOS・Linux で同一動作し、`stop_hook_active` 無限ループ防止と未初期化スキップを内蔵。
@@ -86,7 +86,7 @@ reifu run --skip-completed --agent codex --reviewer claude
 reifu sync
 ```
 
-既存リポジトリへの導入（`reifu init`）、仕様書取り込み（`--spec`）、ドリフト逆取り込み（`reifu sync --import`）、`git clone` 後のリンク修復（`reifu link --force`）、`reifu run` / `reifu logs` の詳細、カスタムプリセット作成は **[HOWTO.md](HOWTO.md)** を参照してください。
+既存リポジトリへの導入（`reifu init`）、仕様書取り込み（`--spec`）、ドリフト逆取り込み（`reifu sync --import`）、`git clone` 後のスキルのリンク修復（`reifu link --force`）、古い構成からの移行、`reifu run` / `reifu logs` の詳細、カスタムプリセット作成は **[HOWTO.md](HOWTO.md)** を参照してください。
 
 ---
 
@@ -112,10 +112,10 @@ reifu sync
 | `reifu lessons [show] [dir] [--json]` | レビュー知見の本文・項目数・履歴件数を表示 |
 | `reifu lessons extract [dir]` | 過去のレビュー履歴から再発防止ルールを抽出・整理 |
 | `reifu phase list / mark / unmark` | プロジェクト全体のフェーズ完了状態・実装とレビューのコミット一覧、および台帳 `prompts/phases/completed.json` の手動更新（`--no-commit`, `--dry-run`, `--json` 対応） |
-| `reifu link [dir]` | `AGENTS.md` リンクの検証（`--check`）および再構築（`--force`） |
+| `reifu link [dir]` | スキルのリンク（`.agents/skills/` → `.claude/skills/`）と、古い構成の `links.targets`（`AGENTS.md` からのリンク）の検証（`--check`）および再構築（`--force`） |
 | `reifu preset list / export` | 内蔵・カスタムプリセットの一覧表示および書き出し |
-| `reifu preset apply <name> [dir]` | プリセットで決まる設定・Development commands・`.gitignore` だけを切り替え（`--dry-run`、`--json` 対応） |
-| `reifu subagent init [dir]` | オプトインで Antigravity サブエージェント（`.agents/agents/neon-specialist.md`）配置と `AGENTS.md` への委譲ルール追記（`--model`, `--effort`, `--force`, `--dry-run`, `--json` 対応） |
+| `reifu preset apply <name> [dir]` | プリセットで決まる設定・`CORE.md`（古い構成では `AGENTS.md`）の Development commands・`.gitignore` だけを切り替え（`--dry-run`、`--json` 対応） |
+| `reifu subagent init [dir]` | オプトインで Antigravity サブエージェント（`.agents/agents/neon-specialist.md`）配置と `CORE.md`（古い構成では `AGENTS.md`）への委譲ルール追記（`--model`, `--effort`, `--force`, `--dry-run`, `--json` 対応） |
 | `reifu hook verify [dir]` | `.reifu.jsonc` の `workflow.verify_steps` をシェル非経由で検証実行 |
 | `reifu scan [dir]` | 作業ツリーや未 push のコミットの秘密情報・個人情報を検査（`--unpushed` / `--range` / `--json` / `--strict`） |
 | `reifu version` | バージョン・コミットハッシュ・ビルド情報を表示（`--json`、`-v` / `--version` 対応） |
@@ -184,7 +184,7 @@ Claude は `--permission-mode acceptEdits`（`read-only` のときは付けま�
 
 `.reifu.jsonc` の `workflow.gate_steps` に書いたコマンド（ゲート）は、実装・レビューのあと、コミットの前に reifu がサンドボックスの外で動かし、失敗したら `docs/prompts/stage1_local.md`〜`stage3_pivot.md` の段階的エスカレーションテンプレートと `FAIL_REASON:` 履歴を使って同じエージェントに直させます。`ts-electron` では `npm run test:e2e` が入ります。ゲートを変えたら、中身を確かめて `reifu gate approve` で承認してください。エージェントの 1 回の呼び出しの制限時間は `workflow.step_timeout` で、プリセットごとに決まっています（[HOWTO](HOWTO.md#コミットの前に-reifu-が検査するゲート)）。
 
-エージェントごとの違いに合わせたいときは、`docs/agents/<agent>.md` にそのエージェントだけへの命令を、`.reifu.jsonc` の `agents.overrides.<agent>` にそのエージェントだけの制限を書きます（[HOWTO](HOWTO.md#エージェントごとに命令と制限を足す)）。`ts-electron` では、Codex に Electron を起動させない設定が最初から入ります。`ts-electron` のコマンドは、開発者モードの `npm run dev`、起動の `npm start`、インストーラーを作る `npm run package`（electron-builder の NSIS で `release/` に作る）、アイコンは `build/icon.png` です。
+エージェントごとの違いに合わせたいときは、入口のファイル（`CLAUDE.md`・`AGENTS.md`・`GEMINI.md`）か `docs/agents/<agent>.md` にそのエージェントだけへの命令を、`.reifu.jsonc` の `agents.overrides.<agent>` にそのエージェントだけの制限を書きます（[HOWTO](HOWTO.md#エージェントごとに命令と制限を足す)）。`ts-electron` では、Codex に Electron を起動させない設定が最初から入ります。`ts-electron` のコマンドは、開発者モードの `npm run dev`、起動の `npm start`、インストーラーを作る `npm run package`（electron-builder の NSIS で `release/` に作る）、アイコンは `build/icon.png` です。
 
 何を作るかが決まっていないときは `minimal` で作ります。`minimal` の Phase 0 では、エージェントが技術の方針に合う組み込みプリセットを勧め、決めた名前を `docs/design/01_project_overview.md` に `<!-- reifu:preset=<name> -->` として記録します。`reifu status` に勧めのプリセットが表示されたら、内容を確認してから `reifu preset apply <name>` で切り替えます。名前・エージェント・リンク・`sandbox`・`scan`・`runner` は残り、元の設定は `.reifu.jsonc.bak` に保存されます。
 

@@ -326,7 +326,7 @@ func lastBytes(data []byte, n int) []byte {
 	return data
 }
 
-// gateLevel follows the three-stage repair loop in AGENTS.md: three
+// gateLevel follows the three-stage repair loop in CORE.md (AGENTS.md in older projects): three
 // attempts per level.
 func gateLevel(attempt int) int {
 	return min((attempt-1)/3+1, 3)

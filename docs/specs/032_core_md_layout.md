@@ -184,13 +184,13 @@ reifu リポジトリの `docs/agents/agy.md` と同じ趣旨の 3 項目を書�
 
 ### 4.3 `link`・ランナー・ドキュメント（Phase 39）
 
-- [ ] `links.targets: ["CORE.md"]` を `reifu link` が拒否する（Exit 1）。
-- [ ] CORE.md 構成で `reifu link --check` がスキルのリンクだけを確かめ、スキルがなければ Exit 0。
-- [ ] `links.targets: []` で `AGENTS.md` がないとき、`reifu link` が Exit 0 でスキルのリンクを再構築する。`links.targets` があって `AGENTS.md` がないときは今までどおりエラー。
-- [ ] `verdict.go` のレビュー指示に「`CORE.md`（ない場合は `AGENTS.md`）」、`lessons.go` の抽出指示に「`CORE.md`・`AGENTS.md` 等」が入る。
-- [ ] `reifu help` の `link`・`subagent` の説明が新しい位置づけになっている。
-- [ ] `README.md`・`HOWTO.md` のディレクトリ構成・SSOT の説明・`reifu link` の説明・`subagent init`・`preset apply` の説明が CORE.md 構成になり、`HOWTO.md` に既存プロジェクトの手動移行手順（§2.8）と、`hooks.verify_command` を変えたら入口のファイルの検証の指示も直すこと（§2.3）がある。例示値に実ユーザー名・個人情報を使わない。
-- [ ] 全テストが実時間を待たずに通る。
+- [x] `links.targets: ["CORE.md"]` を `reifu link` が拒否する（Exit 1）。
+- [x] CORE.md 構成で `reifu link --check` がスキルのリンクだけを確かめ、スキルがなければ Exit 0。
+- [x] `links.targets: []` で `AGENTS.md` がないとき、`reifu link` が Exit 0 でスキルのリンクを再構築する。`links.targets` があって `AGENTS.md` がないときは今までどおりエラー。
+- [x] `verdict.go` のレビュー指示に「`CORE.md`（ない場合は `AGENTS.md`）」、`lessons.go` の抽出指示に「`CORE.md`・`AGENTS.md` 等」が入る。
+- [x] `reifu help` の `link`・`subagent` の説明が新しい位置づけになっている。
+- [x] `README.md`・`HOWTO.md` のディレクトリ構成・SSOT の説明・`reifu link` の説明・`subagent init`・`preset apply` の説明が CORE.md 構成になり、`HOWTO.md` に既存プロジェクトの手動移行手順（§2.8）と、`hooks.verify_command` を変えたら入口のファイルの検証の指示も直すこと（§2.3）がある。例示値に実ユーザー名・個人情報を使わない。
+- [x] 全テストが実時間を待たずに通る。
 
 ## 5. 手動確認（自動テストにしない）
 

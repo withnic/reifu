@@ -345,3 +345,14 @@ func TestResumeChecksSavedReviewSettings(t *testing.T) {
 		t.Fatalf("out-of-range saved retries: %v", err)
 	}
 }
+
+func TestInstructionsReferToCoreMD(t *testing.T) {
+	if !strings.Contains(reviewReadOnlyInstruction, "`CORE.md`（ない場合は `AGENTS.md`）のテスト方針") {
+		t.Fatalf("review instruction does not refer to CORE.md:\n%s", reviewReadOnlyInstruction)
+	}
+	for _, kind := range []lessonKind{codeLessons, specLessons} {
+		if got := lessonQuality(kind); !strings.Contains(got, "CORE.md・AGENTS.md 等の単なる言い換え") {
+			t.Fatalf("lesson instruction does not refer to CORE.md:\n%s", got)
+		}
+	}
+}

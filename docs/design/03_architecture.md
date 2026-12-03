@@ -220,7 +220,7 @@ reifu/
 
 ## **4.3 ハードリンク生成と同一性検証（`os.SameFile`）**
 
-※ `AGENTS.md` からのリンクは古い構成（`links.targets` が空でないプロジェクト）のためだけに残す。CORE.md 構成（仕様 032・ADR-027）では入口のファイルが独立しているので使わない。スキルのリンクは構成によらず使う。
+※ `AGENTS.md` からのリンクは古い構成（`links.targets` が空でないプロジェクト）のためだけに残す。CORE.md 構成（仕様 032・ADR-027）では入口のファイルが独立しているので使わない。スキルのリンクは構成によらず使う。`reifu link` は `links.targets` が空なら `AGENTS.md` を読まずにスキルのリンクだけを検証・再構築し、`links.targets` があるときだけ `AGENTS.md` を必須にする。`links.targets` の検証（`CORE.md` などの保護ファイルの拒否）は `--check` でも行う。
 
 * **リンク作成 (`fsx.EnsureLink`)**:
   1. `ValidateWithinRoot` でソース（`AGENTS.md`）およびターゲット（`CLAUDE.md` / `GEMINI.md` 等）がルート配下かつ外部シンボリックリンクでないことを確認する。
