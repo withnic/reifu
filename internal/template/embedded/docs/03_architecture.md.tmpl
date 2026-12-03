@@ -24,9 +24,14 @@
 
 ```text
 [[ .ProjectName ]]/
-├── AGENTS.md
+├── CORE.md          # 全エージェント共通の行動規範
+├── CLAUDE.md        # Claude Code の入口（@CORE.md）
+├── AGENTS.md        # Codex CLI の入口
+├── GEMINI.md        # Gemini CLI の入口（@CORE.md）
 ├── .reifu.jsonc
 ├── docs/
+│   ├── agents/
+│   │   └── agy.md   # Antigravity の入口（reifu sync で .agents/rules/ に書き出す）
 │   ├── design/
 │   ├── prompts/
 │   └── specs/

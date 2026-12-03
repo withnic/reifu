@@ -80,16 +80,17 @@ func TestPresetApply(t *testing.T) {
 		t.Fatalf("unexpected test configuration: %+v", current)
 	}
 
-	agents := s.read("AGENTS.md")
+	// Spec 032: the section lives in CORE.md; the entry files are not touched.
+	agents := s.read("CORE.md")
 	prefix, _, found := strings.Cut(agents, "## Development commands")
 	if !found {
-		t.Fatal("starter AGENTS.md has no Development commands section")
+		t.Fatal("starter CORE.md has no Development commands section")
 	}
 	const prefixNote = "// customized\r\n"
 	commandsStart := len(prefix)
 	prefix = prefixNote + prefix
 	const suffix = "## Project notes\r\n\r\nKeep these bytes.\r\n"
-	s.write("AGENTS.md", prefix+agents[commandsStart:]+suffix)
+	s.write("CORE.md", prefix+agents[commandsStart:]+suffix)
 	ignore := strings.ReplaceAll(s.read(".gitignore"), presetBackupPath+"\n", "") +
 		"dist/\nlocal-note\n# Preset-specific ignores (ts-electron)\n# keep this comment\n"
 	s.write(".gitignore", ignore)
@@ -110,7 +111,8 @@ func TestPresetApply(t *testing.T) {
 	}
 	parseCLIJSON(t, out, &preview)
 	if !preview.Changed || preview.Synced || !slices.Contains(preview.Files, presetBackupPath) ||
-		!slices.Contains(preview.Files, "docs/agents/codex.md") ||
+		!slices.Contains(preview.Files, "docs/agents/codex.md") || !slices.Contains(preview.Files, "CORE.md") ||
+		slices.Contains(preview.Files, "AGENTS.md") || slices.Contains(preview.Files, "docs/agents/agy.md") ||
 		!slices.Equal(preview.Keys, []string{"agents.overrides", "project.preset", "permissions.allow_commands", "permissions.strict_allow_commands", "hooks", "workflow"}) {
 		t.Fatalf("dry-run report = %s", out)
 	}
@@ -166,9 +168,14 @@ func TestPresetApply(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, commands, _ := strings.Cut(string(rendered["AGENTS.md"]), "## Development commands")
-	if got, want := s.read("AGENTS.md"), prefix+"## Development commands"+strings.TrimRight(commands, "\n")+"\n\n"+suffix; got != want {
-		t.Fatalf("AGENTS.md = %q, want %q", got, want)
+	_, commands, _ := strings.Cut(string(rendered["CORE.md"]), "## Development commands")
+	if got, want := s.read("CORE.md"), prefix+"## Development commands"+strings.TrimRight(commands, "\n")+"\n\n"+suffix; got != want {
+		t.Fatalf("CORE.md = %q, want %q", got, want)
+	}
+	for _, entry := range []string{"CLAUDE.md", "AGENTS.md", "GEMINI.md", "docs/agents/agy.md"} {
+		if s.read(entry) != before[entry] {
+			t.Fatalf("preset apply changed %s", entry)
+		}
 	}
 	wantIgnore := strings.Replace(ignore, "# Preset-specific ignores (ts-electron)\n",
 		"# Preset-specific ignores (ts-electron)\nnode_modules/\nout/\nrelease/\ncoverage/\n", 1) + presetBackupPath + "\n"
@@ -229,7 +236,7 @@ func TestPresetApplyNeonSpecialist(t *testing.T) {
 		contains(t, got, "model: pro")
 		contains(t, got, "Go における")
 		contains(t, got, "go test -race")
-		contains(t, s.read("AGENTS.md"), "go test -race")
+		contains(t, s.read("CORE.md"), "go test -race")
 	})
 	t.Run("preserve customized subagent", func(t *testing.T) {
 		s := newMinimalPresetProject(t)
@@ -278,7 +285,7 @@ func TestPresetApplySkippedFilesAndDrift(t *testing.T) {
 	s := newMinimalPresetProject(t)
 	const agents = "# Local instructions\n\nKeep this file.\n"
 	const custom = "# Custom feature prompt\n"
-	s.write("AGENTS.md", agents)
+	s.write("CORE.md", agents)
 	s.write("prompts/add_feature.md", custom)
 	s.write(presetBackupPath, "older backup\n")
 	before := s.read(presetMasterPath)
@@ -289,12 +296,12 @@ func TestPresetApplySkippedFilesAndDrift(t *testing.T) {
 	contains(t, diagnostic, "CONFLICT")
 	contains(t, out, `"changed":true`)
 	contains(t, out, `"synced":false`)
-	contains(t, out, `"skipped":["AGENTS.md","prompts/add_feature.md"]`)
+	contains(t, out, `"skipped":["CORE.md","prompts/add_feature.md"]`)
 	_, syncDiagnostic := s.run(2, "sync", "--json")
 	if diagnostic != syncDiagnostic || s.read(codex) != drifted {
 		t.Fatalf("apply stderr = %q, sync stderr = %q", diagnostic, syncDiagnostic)
 	}
-	if s.read("AGENTS.md") != agents || s.read("prompts/add_feature.md") != custom || s.read(presetBackupPath) != before {
+	if s.read("CORE.md") != agents || s.read("prompts/add_feature.md") != custom || s.read(presetBackupPath) != before {
 		t.Fatal("skipped files changed or backup was not replaced")
 	}
 	contains(t, s.read(presetMasterPath), `"preset": "ts-electron"`)
@@ -344,4 +351,131 @@ func TestStatusRecommendedPreset(t *testing.T) {
 			t.Fatalf("unexpected recommendation for %q: %s", tc.marker, out)
 		}
 	}
+}
+
+// newLegacyPresetProject makes a minimal project in the AGENTS.md hard-link
+// layout used before spec 032.
+func newLegacyPresetProject(t *testing.T) cliTest {
+	t.Helper()
+	s := newMinimalPresetProject(t)
+	s.legacyLayout()
+	s.run(0, "link")
+	s.run(0, "sync")
+	return s
+}
+
+func TestPresetApplyLegacyLayout(t *testing.T) {
+	s := newLegacyPresetProject(t)
+	before := s.read("AGENTS.md")
+	contains(t, before, "## Development commands")
+	contains(t, before, "reifu sync --create")
+	out, _ := s.run(0, "preset", "apply", "ts-electron", "--dry-run", "--json")
+	var preview struct{ Files []string }
+	parseCLIJSON(t, out, &preview)
+	for _, file := range []string{"AGENTS.md", "CLAUDE.md", "GEMINI.md", "docs/agents/codex.md"} {
+		if !slices.Contains(preview.Files, file) {
+			t.Fatalf("dry-run files miss %s: %s", file, out)
+		}
+	}
+	if slices.Contains(preview.Files, "CORE.md") || slices.Contains(preview.Files, "docs/agents/agy.md") {
+		t.Fatalf("dry-run files = %s", out)
+	}
+	s.run(0, "preset", "apply", "ts-electron")
+	agents := s.read("AGENTS.md")
+	// The new section comes from the rendered CORE.md and is not dropped.
+	contains(t, agents, "## Development commands")
+	contains(t, agents, "- Package — `npm run package`")
+	if strings.Contains(agents, "reifu sync --create") {
+		t.Fatalf("AGENTS.md kept the old section:\n%s", agents)
+	}
+	for _, target := range []string{"CLAUDE.md", "GEMINI.md"} {
+		if !sameFile(t, filepath.Join(s.root, target), filepath.Join(s.root, "AGENTS.md")) {
+			t.Fatalf("%s is no longer linked to AGENTS.md", target)
+		}
+	}
+	missing(t, filepath.Join(s.root, "CORE.md"))
+	missing(t, filepath.Join(s.root, "docs", "agents", "agy.md"))
+	contains(t, s.read("docs/agents/codex.md"), "npm run test:e2e")
+	s.run(0, "link", "--check")
+	s.run(0, "status", "--quiet")
+}
+
+func TestPresetApplyDevelopmentSectionTarget(t *testing.T) {
+	t.Run("AGENTS.md when CORE.md has no section", func(t *testing.T) {
+		s := newMinimalPresetProject(t)
+		const core = "# CORE.md — project\n\nNo commands here.\n"
+		agents := s.read("AGENTS.md") + "\n## Development commands\n\n- Old — `old`\n"
+		s.write("CORE.md", core)
+		s.write("AGENTS.md", agents)
+		out, _ := s.run(0, "preset", "apply", "go-cli", "--json")
+		contains(t, out, `"skipped":[]`)
+		if s.read("CORE.md") != core {
+			t.Fatal("CORE.md without the section changed")
+		}
+		got := s.read("AGENTS.md")
+		contains(t, got, "go test ./...")
+		if strings.Contains(got, "`old`") {
+			t.Fatalf("AGENTS.md kept the old section:\n%s", got)
+		}
+	})
+	t.Run("skip without a section", func(t *testing.T) {
+		s := newMinimalPresetProject(t)
+		const core = "# CORE.md — project\n"
+		s.write("CORE.md", core)
+		before := s.read("AGENTS.md")
+		out, warnings := s.run(0, "preset", "apply", "go-cli", "--json")
+		contains(t, out, `"skipped":["CORE.md"]`)
+		if s.read("CORE.md") != core || s.read("AGENTS.md") != before {
+			t.Fatal("skipped files changed")
+		}
+		if warnings != "" {
+			t.Fatalf("json apply wrote diagnostics: %q", warnings)
+		}
+		_, warnings = s.run(0, "preset", "apply", "ts-web", "--dry-run")
+		contains(t, warnings, "CORE.md をスキップしました（Development commands の見出しがありません）")
+	})
+	t.Run("legacy skip names AGENTS.md", func(t *testing.T) {
+		s := newMinimalPresetProject(t)
+		s.remove("CORE.md")
+		out, _ := s.run(0, "preset", "apply", "go-cli", "--json")
+		contains(t, out, `"skipped":["AGENTS.md"]`)
+	})
+}
+
+func TestPresetApplyDelegationRules(t *testing.T) {
+	const heading = "## サブエージェント自動委譲ルール（Orchestrator 運用）"
+	t.Run("CORE.md layout", func(t *testing.T) {
+		s := newMinimalPresetProject(t)
+		s.run(0, "subagent", "init")
+		contains(t, s.read("CORE.md"), heading)
+		agents := s.read("AGENTS.md")
+		s.run(0, "preset", "apply", "go-cli")
+		contains(t, s.read("CORE.md"), "go test -race")
+		if s.read("AGENTS.md") != agents {
+			t.Fatal("preset apply changed AGENTS.md")
+		}
+	})
+	t.Run("customized rules are kept", func(t *testing.T) {
+		s := newMinimalPresetProject(t)
+		s.run(0, "subagent", "init")
+		custom := strings.Replace(s.read("CORE.md"), heading+"\n", heading+"\n\n- My own rule.\n", 1)
+		s.write("CORE.md", custom)
+		s.run(0, "preset", "apply", "go-cli")
+		got := s.read("CORE.md")
+		contains(t, got, "- My own rule.")
+		if strings.Contains(got[strings.Index(got, heading):], "go test -race") {
+			t.Fatalf("customized delegation rules were replaced:\n%s", got)
+		}
+	})
+	t.Run("legacy layout", func(t *testing.T) {
+		s := newLegacyPresetProject(t)
+		s.run(0, "subagent", "init")
+		contains(t, s.read("AGENTS.md"), heading)
+		s.run(0, "preset", "apply", "go-cli")
+		contains(t, s.read("AGENTS.md"), "go test -race")
+		missing(t, filepath.Join(s.root, "CORE.md"))
+		if !sameFile(t, filepath.Join(s.root, "CLAUDE.md"), filepath.Join(s.root, "AGENTS.md")) {
+			t.Fatal("CLAUDE.md is no longer linked to AGENTS.md")
+		}
+	})
 }

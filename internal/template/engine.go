@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"slices"
 	"strings"
 	"text/template"
 	"time"
@@ -25,11 +26,35 @@ type TemplateData struct {
 	HasSourceSpec       bool
 	SubagentModel       string
 	SubagentEffort      string
+	// Hooks reports that the generated verification hook runs on every OS,
+	// so the agent entry files can say verification is automatic.
+	Hooks bool
 }
 
 type RenderOptions struct {
 	Docs          bool
 	HasSourceSpec bool
+	// NoHooks is set when init omits the verification hooks or the agent
+	// settings (--no-hooks or --no-settings).
+	NoHooks bool
+}
+
+// Agent entry files rendered for every project (spec 032).
+const (
+	CorePath       = "CORE.md"
+	AgyInstruction = "docs/agents/agy.md"
+)
+
+// EntryFiles are the agent instruction files reifu generates; links.targets
+// must not contain them.
+var EntryFiles = []string{CorePath, "CLAUDE.md", "AGENTS.md", "GEMINI.md"}
+
+// HooksEnabled reports whether a verification hook is generated on every OS.
+func HooksEnabled(hooks model.HooksModel, noHooks bool) bool {
+	if noHooks {
+		return false
+	}
+	return hooks.VerifyCommand != "" || (hooks.VerifyCommandWindows != "" && hooks.VerifyCommandUnix != "")
 }
 
 func Render(cfg model.ReifuConfig, docs bool) (map[string][]byte, error) {
@@ -54,9 +79,14 @@ func RenderWithOptions(cfg model.ReifuConfig, opts RenderOptions) (map[string][]
 		Commands:      cfg.Workflow.Commands,
 		Gitignore:     cfg.Workflow.Gitignore,
 		HasSourceSpec: opts.HasSourceSpec,
+		Hooks:         HooksEnabled(cfg.Hooks, opts.NoHooks),
 	}
 	files := map[string]string{
+		CorePath:         "common/CORE.md.tmpl",
+		"CLAUDE.md":      "common/CLAUDE.md.tmpl",
 		"AGENTS.md":      "common/AGENTS.md.tmpl",
+		"GEMINI.md":      "common/GEMINI.md.tmpl",
+		AgyInstruction:   "common/agy.md.tmpl",
 		".gitattributes": "common/gitattributes.tmpl",
 		".gitignore":     "common/gitignore.tmpl",
 		".reifu.jsonc":   "common/reifu.jsonc.tmpl",
@@ -64,9 +94,14 @@ func RenderWithOptions(cfg model.ReifuConfig, opts RenderOptions) (map[string][]
 	// Preset-specific additions for one agent (docs/agents/<agent>.md).
 	if agentEntries, err := fs.ReadDir(embedded, "embedded/agents/"+cfg.Project.Preset); err == nil {
 		for _, entry := range agentEntries {
-			if !entry.IsDir() {
-				files["docs/agents/"+strings.TrimSuffix(entry.Name(), ".tmpl")] = "agents/" + cfg.Project.Preset + "/" + entry.Name()
+			if entry.IsDir() {
+				continue
 			}
+			target := "docs/agents/" + strings.TrimSuffix(entry.Name(), ".tmpl")
+			if _, ok := files[target]; ok {
+				return nil, fmt.Errorf("preset %s: agents/%s conflicts with the common %s", cfg.Project.Preset, entry.Name(), target)
+			}
+			files[target] = "agents/" + cfg.Project.Preset + "/" + entry.Name()
 		}
 	}
 	rawFiles := map[string]string{}
@@ -161,7 +196,8 @@ func RenderSubagent(cfg model.ReifuConfig, modelName, effort string) ([]byte, er
 	})
 }
 
-// RenderSubagentRules renders the Orchestrator delegation rules section for AGENTS.md.
+// RenderSubagentRules renders the Orchestrator delegation rules section for
+// CORE.md (AGENTS.md in older projects).
 func RenderSubagentRules(cfg model.ReifuConfig) ([]byte, error) {
 	return renderEmbedded("common/subagent_rules.md.tmpl", TemplateData{
 		ProjectName: cfg.Project.Name,
@@ -196,8 +232,9 @@ func renderEmbedded(source string, data TemplateData) ([]byte, error) {
 		return nil, err
 	}
 	tmpl, err := template.New(source).Delims("[[", "]]").Option("missingkey=error").Funcs(template.FuncMap{
-		"json": jsonText,
-		"join": strings.Join,
+		"json":     jsonText,
+		"join":     strings.Join,
+		"hasAgent": hasAgent,
 	}).Parse(string(raw))
 	if err != nil {
 		return nil, fmt.Errorf("parse template %s: %w", source, err)
@@ -207,6 +244,10 @@ func renderEmbedded(source string, data TemplateData) ([]byte, error) {
 		return nil, fmt.Errorf("render %s: %w", source, err)
 	}
 	return out.Bytes(), nil
+}
+
+func hasAgent(targets []model.AgentName, agent string) bool {
+	return slices.Contains(targets, model.AgentName(agent))
 }
 
 func jsonText(value any) (string, error) {

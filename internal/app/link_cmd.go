@@ -11,12 +11,13 @@ import (
 	"github.com/withnic/reifu/internal/jsonc"
 	"github.com/withnic/reifu/internal/model"
 	"github.com/withnic/reifu/internal/syncer"
+	"github.com/withnic/reifu/internal/template"
 )
 
 const linkSource = "AGENTS.md"
 
 var protectedLinkPaths = []string{
-	linkSource, syncer.MasterPath, syncer.StatePath, presetBackup, ".gitignore", ".reifu.lock",
+	linkSource, template.CorePath, syncer.MasterPath, syncer.StatePath, presetBackup, ".gitignore", ".reifu.lock",
 	".claude/settings.json", ".codex/config.toml", ".gemini/settings.json",
 }
 

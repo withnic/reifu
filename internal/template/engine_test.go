@@ -33,7 +33,8 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, required := range []string{
-				"AGENTS.md", ".gitattributes", ".gitignore", ".reifu.jsonc",
+				"CORE.md", "CLAUDE.md", "AGENTS.md", "GEMINI.md", "docs/agents/agy.md",
+				".gitattributes", ".gitignore", ".reifu.jsonc",
 				"docs/design/01_project_overview.md", "docs/design/02_data_modeling.md",
 				"docs/design/03_architecture.md", "docs/design/04_architecture_rules.md", "docs/specs/README.md",
 				"docs/prompts/stage1_local.md", "docs/prompts/stage2_expand.md", "docs/prompts/stage3_pivot.md",
@@ -95,8 +96,8 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 			if gate := cfg.Gate(); gate.Empty() != (name != "ts-electron") || !slices.Contains(cfg.Permissions.DenyCommands, "reifu gate approve*") {
 				t.Errorf("gate = %+v, deny = %q", gate, cfg.Permissions.DenyCommands)
 			}
-			if !bytes.Contains(files["AGENTS.md"], []byte("3 層アーキテクチャ（厳守）")) ||
-				!bytes.Contains(files["AGENTS.md"], []byte("docs/design/04_architecture_rules.md")) ||
+			if !bytes.Contains(files["CORE.md"], []byte("3 層アーキテクチャ（厳守）")) ||
+				!bytes.Contains(files["CORE.md"], []byte("docs/design/04_architecture_rules.md")) ||
 				!bytes.Contains(files["prompts/review.md"], []byte("04_architecture_rules.md` の 3 層を破っていないか")) {
 				t.Errorf("%s lacks the layered architecture rule", name)
 			}
@@ -117,15 +118,15 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 				t.Fatal("{{ }} delimiter content was altered")
 			}
 			for _, rule := range []string{"## 4. テストの回し方", "詳細出力を付けない", "`-race`", "実時間を待たない"} {
-				if !bytes.Contains(files["AGENTS.md"], []byte(rule)) {
-					t.Fatalf("AGENTS.md missing the test rule %q:\n%s", rule, files["AGENTS.md"])
+				if !bytes.Contains(files["CORE.md"], []byte(rule)) {
+					t.Fatalf("CORE.md missing the test rule %q:\n%s", rule, files["CORE.md"])
 				}
 			}
-			if bytes.Contains(files["AGENTS.md"], []byte("agy（Antigravity）を動かさない")) {
-				t.Fatalf("AGENTS.md still has the removed agy rule:\n%s", files["AGENTS.md"])
+			if bytes.Contains(files["CORE.md"], []byte("agy（Antigravity）を動かさない")) {
+				t.Fatalf("CORE.md still has the removed agy rule:\n%s", files["CORE.md"])
 			}
-			if !bytes.Contains(files["AGENTS.md"], []byte("## Development commands")) {
-				t.Fatalf("AGENTS.md missing development commands:\n%s", files["AGENTS.md"])
+			if !bytes.Contains(files["CORE.md"], []byte("## Development commands")) {
+				t.Fatalf("CORE.md missing development commands:\n%s", files["CORE.md"])
 			}
 			for _, ignored := range []string{".claude/settings.local.json", ".gemini/settings.local.json", ".reifu/", ".reifu.run.json"} {
 				if !bytes.Contains(files[".gitignore"], []byte(ignored+"\n")) {
@@ -133,7 +134,7 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 				}
 			}
 			// Templates must only mention the selected preset's stack, never unrelated stacks.
-			joinedDocs := string(files["AGENTS.md"]) + "\n" + string(files["prompts/phase0.md"]) + "\n" + string(files["prompts/add_feature.md"]) + "\n" + string(files["docs/design/03_architecture.md"])
+			joinedDocs := string(files["CORE.md"]) + "\n" + string(files["prompts/phase0.md"]) + "\n" + string(files["prompts/add_feature.md"]) + "\n" + string(files["docs/design/03_architecture.md"])
 			switch name {
 			case "go-cli":
 				for _, unwanted := range []string{"npm init", "package.json", "TypeScript", "ESLint", "Biome"} {
@@ -188,10 +189,17 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := 4
+			// CORE.md, CLAUDE.md, AGENTS.md, GEMINI.md, docs/agents/agy.md and the
+			// three config files are rendered without docs too (spec 032).
+			want := 8
+			for _, entry := range []string{"CORE.md", "CLAUDE.md", "AGENTS.md", "GEMINI.md", "docs/agents/agy.md"} {
+				if len(noDocs[entry]) == 0 {
+					t.Errorf("docs=false missing %s", entry)
+				}
+			}
 			if name == "ts-electron" {
 				// docs/agents/codex.md
-				want = 5
+				want = 9
 				if _, ok := noDocs["docs/agents/codex.md"]; !ok {
 					t.Fatalf("ts-electron should render docs/agents/codex.md")
 				}
@@ -250,8 +258,8 @@ func TestPresetsOverrideAndSecurity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(rendered["AGENTS.md"], []byte("ctest --output-on-failure")) || !bytes.Contains(rendered[".gitignore"], []byte("build/")) {
-		t.Fatalf("custom workflow not rendered:\nAGENTS:\n%s\nGITIGNORE:\n%s", rendered["AGENTS.md"], rendered[".gitignore"])
+	if !bytes.Contains(rendered["CORE.md"], []byte("ctest --output-on-failure")) || !bytes.Contains(rendered[".gitignore"], []byte("build/")) {
+		t.Fatalf("custom workflow not rendered:\nAGENTS:\n%s\nGITIGNORE:\n%s", rendered["CORE.md"], rendered[".gitignore"])
 	}
 
 	// Invalid preset content is rejected.
@@ -407,7 +415,7 @@ func TestEscalationPromptsAndAgentsRules(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	agents := string(files["AGENTS.md"])
+	agents := string(files["CORE.md"])
 	for _, want := range []string{
 		"## 1. プロジェクト概要と参照ドキュメント",
 		"## 2. プロジェクト完結・安全ルール",
@@ -419,7 +427,7 @@ func TestEscalationPromptsAndAgentsRules(t *testing.T) {
 		"## Development commands",
 	} {
 		if !strings.Contains(agents, want) {
-			t.Errorf("AGENTS.md missing %q", want)
+			t.Errorf("CORE.md missing %q", want)
 		}
 	}
 
@@ -586,4 +594,149 @@ func TestRenderNeonSpecialistSubagent(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestRenderCoreLayout(t *testing.T) {
+	presets := Presets{Dir: filepath.Join(t.TempDir(), "presets")}
+	_, cfg, err := presets.Load("go-cli")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Project.Name = "core-app"
+	files, err := Render(cfg, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	core := string(files["CORE.md"])
+	for _, want := range []string{
+		"# CORE.md — core-app", "docs/design/01_project_overview.md", "3 層アーキテクチャ（厳守）",
+		"## 4. テストの回し方", "実時間を待たない", "## Development commands",
+		"**エージェント共通構成**", "Claude Code は `CLAUDE.md`、Codex CLI は `AGENTS.md`、Gemini CLI は `GEMINI.md`",
+		"`docs/agents/agy.md` から `reifu sync` で書き出す `.agents/rules/reifu-agent.md`",
+	} {
+		if !strings.Contains(core, want) {
+			t.Errorf("CORE.md missing %q:\n%s", want, core)
+		}
+	}
+	for _, unwanted := range []string{"単一ソース（SSOT）", "`reifu link` で同期", "Stop", "AfterAgent"} {
+		if strings.Contains(core, unwanted) {
+			t.Errorf("CORE.md contains %q:\n%s", unwanted, core)
+		}
+	}
+	const verify = "`.reifu.jsonc` の `hooks.verify_command` の検証コマンド（内蔵プリセットでは `reifu hook verify`）"
+	for _, entry := range []string{"CLAUDE.md", "AGENTS.md", "GEMINI.md"} {
+		text := string(files[entry])
+		if !strings.Contains(text, "# "+entry+" — core-app") || !strings.Contains(text, "`CORE.md` にある") || !strings.Contains(text, "読み、従うこと") {
+			t.Errorf("%s does not point to CORE.md first:\n%s", entry, text)
+		}
+		hasImport := slices.Contains(strings.Split(text, "\n"), "@CORE.md")
+		if hasImport != (entry != "AGENTS.md") {
+			t.Errorf("%s @CORE.md line = %v:\n%s", entry, hasImport, text)
+		}
+		if !strings.Contains(text, verify) {
+			t.Errorf("%s does not point to hooks.verify_command:\n%s", entry, text)
+		}
+	}
+	if !strings.Contains(string(files["AGENTS.md"]), "# Codex CLI だけへの指示") || !strings.Contains(string(files["AGENTS.md"]), "**自動検証はない**: Codex CLI には終了時の検証フックがない") {
+		t.Errorf("AGENTS.md lacks the Codex instructions:\n%s", files["AGENTS.md"])
+	}
+	agy := string(files["docs/agents/agy.md"])
+	for _, want := range []string{"**最初に `CORE.md` を読む**", "`@CORE.md` は agy では展開されない", "**`AGENTS.md` と `GEMINI.md` の扱い**", "本ファイルの指示を優先する", "**自動検証はない**", verify} {
+		if !strings.Contains(agy, want) {
+			t.Errorf("agy.md missing %q:\n%s", want, agy)
+		}
+	}
+	// Spec 032 §2.9: generated prompts point to CORE.md.
+	for file, want := range map[string]string{
+		"prompts/phase0.md":              "まず `CORE.md`",
+		"prompts/review.md":              "`CORE.md` のテスト方針",
+		"prompts/add_feature.md":         "`CORE.md`（ない場合は `AGENTS.md`）",
+		"prompts/spec_review.md":         "`CORE.md`（ない場合は `AGENTS.md`）",
+		"docs/prompts/stage1_local.md":   "`CORE.md` の行動規範",
+		"docs/prompts/stage2_expand.md":  "`CORE.md` のコンテキスト圧縮プロトコル",
+		"docs/prompts/stage3_pivot.md":   "`CORE.md` のコンテキスト圧縮プロトコル",
+		"docs/design/03_architecture.md": "├── CORE.md",
+	} {
+		if !strings.Contains(string(files[file]), want) {
+			t.Errorf("%s missing %q", file, want)
+		}
+	}
+	for _, file := range []string{"prompts/phase0.md", "prompts/review.md", "docs/prompts/stage1_local.md", "docs/prompts/stage2_expand.md", "docs/prompts/stage3_pivot.md"} {
+		if strings.Contains(string(files[file]), "AGENTS.md") {
+			t.Errorf("%s still refers to AGENTS.md", file)
+		}
+	}
+	arch := string(files["docs/design/03_architecture.md"])
+	for _, want := range []string{"├── CLAUDE.md", "├── AGENTS.md", "├── GEMINI.md", "agy.md"} {
+		if !strings.Contains(arch, want) {
+			t.Errorf("03_architecture.md missing %q", want)
+		}
+	}
+}
+
+func TestRenderEntryFileHooks(t *testing.T) {
+	presets := Presets{Dir: filepath.Join(t.TempDir(), "presets")}
+	_, base, err := presets.Load("go-cli")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base.Project.Name = "hooks-app"
+	const claudeAuto = "`.claude/settings.json` の `Stop` フック"
+	const geminiAuto = "`.gemini/settings.json` の `AfterAgent` フック"
+	const manual = "**自動検証はない**"
+	cases := []struct {
+		name    string
+		hooks   model.HooksModel
+		targets []model.AgentName
+		noHooks bool
+		claude  bool
+		gemini  bool
+	}{
+		{"preset", base.Hooks, base.Agents.Targets, false, true, true},
+		{"no hooks", base.Hooks, base.Agents.Targets, true, false, false},
+		{"empty verify", model.HooksModel{}, base.Agents.Targets, false, false, false},
+		{"windows only", model.HooksModel{VerifyCommandWindows: "reifu hook verify"}, base.Agents.Targets, false, false, false},
+		{"unix only", model.HooksModel{VerifyCommandUnix: "reifu hook verify"}, base.Agents.Targets, false, false, false},
+		{"both OS", model.HooksModel{VerifyCommandWindows: "a", VerifyCommandUnix: "b"}, base.Agents.Targets, false, true, true},
+		{"claude only", base.Hooks, []model.AgentName{model.AgentClaude}, false, true, false},
+		{"gemini only", base.Hooks, []model.AgentName{model.AgentGemini, model.AgentCodex}, false, false, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := base
+			cfg.Hooks = tc.hooks
+			cfg.Agents.Targets = tc.targets
+			files, err := RenderWithOptions(cfg, RenderOptions{NoHooks: tc.noHooks})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for entry, auto := range map[string]bool{"CLAUDE.md": tc.claude, "GEMINI.md": tc.gemini, "AGENTS.md": false, "docs/agents/agy.md": false} {
+				text := string(files[entry])
+				marker := claudeAuto
+				if entry == "GEMINI.md" {
+					marker = geminiAuto
+				}
+				gotAuto := strings.Contains(text, "**自動検証**:") && strings.Contains(text, marker)
+				if gotAuto != auto || strings.Contains(text, manual) == auto {
+					t.Errorf("%s auto=%v, want %v:\n%s", entry, gotAuto, auto, text)
+				}
+			}
+		})
+	}
+}
+
+func TestBuiltinPresetsUseCoreLayout(t *testing.T) {
+	presets := Presets{Dir: filepath.Join(t.TempDir(), "presets")}
+	for _, name := range []string{"minimal", "go-cli", "rust-cli", "ts-web", "ts-electron"} {
+		_, cfg, err := presets.Load(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Links.Targets == nil || len(cfg.Links.Targets) != 0 || cfg.Agents.GeminiContextFile != "GEMINI.md" || cfg.Links.Mode != model.LinkModeAuto {
+			t.Errorf("%s links = %+v, gemini_context_file = %q", name, cfg.Links, cfg.Agents.GeminiContextFile)
+		}
+		if _, err := embedded.ReadFile("embedded/agents/" + name + "/agy.md.tmpl"); err == nil {
+			t.Errorf("preset %s must not have agy.md.tmpl (it collides with docs/agents/agy.md)", name)
+		}
+	}
 }

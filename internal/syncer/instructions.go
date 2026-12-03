@@ -33,11 +33,15 @@ func InstructionSource(agent model.AgentName) string {
 
 // ReadInstructions reads docs/agents/<agent>.md. A missing file returns nil.
 func ReadInstructions(root string, agent model.AgentName) ([]byte, error) {
-	source := InstructionSource(agent)
-	data, err := readOptional(root, source)
+	data, err := readOptional(root, InstructionSource(agent))
 	if err != nil || data == nil {
 		return nil, err
 	}
+	return checkInstructions(agent, data)
+}
+
+func checkInstructions(agent model.AgentName, data []byte) ([]byte, error) {
+	source := InstructionSource(agent)
 	if len(data) > MaxInstructionBytes {
 		return nil, fmt.Errorf("%s is larger than %d bytes", source, MaxInstructionBytes)
 	}
@@ -87,7 +91,8 @@ type instructionPlan struct {
 // planInstructions decides which generated instruction files to write or
 // remove. A generated file that was edited, or a file reifu did not write, is
 // reported as drifted and kept unless force is set.
-func planInstructions(root string, cfg model.ReifuConfig, state *model.ReifuState, force bool) (instructionPlan, error) {
+// sources, when it has an agent, replaces that agent's file on disk.
+func planInstructions(root string, cfg model.ReifuConfig, state *model.ReifuState, force bool, sources map[model.AgentName][]byte) (instructionPlan, error) {
 	var plan instructionPlan
 	var recorded map[string]string
 	if state != nil {
@@ -100,7 +105,13 @@ func planInstructions(root string, cfg model.ReifuConfig, state *model.ReifuStat
 		}
 		var desired []byte
 		if agent == model.AgentAgy || slices.Contains(cfg.Agents.Targets, agent) {
-			source, err := ReadInstructions(root, agent)
+			var source []byte
+			var err error
+			if given, ok := sources[agent]; ok {
+				source, err = checkInstructions(agent, given)
+			} else {
+				source, err = ReadInstructions(root, agent)
+			}
 			if err != nil {
 				return plan, err
 			}
@@ -139,6 +150,28 @@ func planInstructions(root string, cfg model.ReifuConfig, state *model.ReifuStat
 			// recorded once reifu has written the content.
 			plan.managed = withEntry(plan.managed, target, SHA256(desired))
 		}
+	}
+	return plan, nil
+}
+
+// planNewInstructions plans the instruction files of a project directory that
+// does not exist yet, from the sources init will write there.
+func planNewInstructions(cfg model.ReifuConfig, sources map[model.AgentName][]byte) (instructionPlan, error) {
+	var plan instructionPlan
+	for _, agent := range model.OverrideAgents {
+		target, ok := instructionOutputs[agent]
+		given, hasSource := sources[agent]
+		if !ok || !hasSource || (agent != model.AgentAgy && !slices.Contains(cfg.Agents.Targets, agent)) {
+			continue
+		}
+		source, err := checkInstructions(agent, given)
+		if err != nil {
+			return plan, err
+		}
+		desired := renderInstructions(agent, source)
+		plan.reports = append(plan.reports, model.InstructionReport{Agent: agent, Source: InstructionSource(agent), Path: target, Status: model.StatusMasterUpdated})
+		plan.actions = append(plan.actions, instructionAction{path: target, data: desired})
+		plan.managed = withEntry(plan.managed, target, SHA256(desired))
 	}
 	return plan, nil
 }

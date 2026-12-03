@@ -10,14 +10,12 @@
       "codex",
       "gemini"
     ],
-    "create_missing": false
+    "create_missing": false,
+    "gemini_context_file": "GEMINI.md"
   },
   "links": {
     "mode": "auto",
-    "targets": [
-      "CLAUDE.md",
-      "GEMINI.md"
-    ]
+    "targets": []
   },
   "permissions": {
     "allow_commands": [

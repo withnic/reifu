@@ -116,8 +116,19 @@ func (c CLI) setupProject(command string, args []string, requireNew bool) error 
 			cfg.Permissions.AllowCommands = []string{}
 		}
 	}
+	// GEMINI.md is generated, so Gemini CLI must not read the Codex AGENTS.md.
+	if cfg.Agents.GeminiContextFile == "" {
+		cfg.Agents.GeminiContextFile = "GEMINI.md"
+	}
 	if err := cfg.Validate(); err != nil {
 		return err
+	}
+	for _, target := range cfg.Links.Targets {
+		for _, entry := range template.EntryFiles {
+			if strings.EqualFold(path.Clean(strings.ReplaceAll(target, "\\", "/")), entry) {
+				return fmt.Errorf("links.targets contains %s, which reifu now generates as an agent entry file; remove it from the preset's links.targets (use [])", target)
+			}
+		}
 	}
 	var sourceSpec []byte
 	if *spec != "" {
@@ -136,6 +147,7 @@ func (c CLI) setupProject(command string, args []string, requireNew bool) error 
 	files, err := template.RenderWithOptions(cfg, template.RenderOptions{
 		Docs:          !*noDocs,
 		HasSourceSpec: *spec != "",
+		NoHooks:       *noHooks || *noSettings,
 	})
 	if err != nil {
 		return err
@@ -213,8 +225,18 @@ func (c CLI) setupProject(command string, args []string, requireNew bool) error 
 			if !*dryRun {
 				preview.Warnings = nil
 			}
+			// Check the instructions as they will be after the writes: a
+			// docs/agents/<agent>.md that init creates is not on disk yet.
+			preview.Instructions = newInstructions(writes)
 			result, err = syncInitial(preview)
 			if err != nil {
+				if !*force {
+					for _, report := range result.Instructions {
+						if report.Status == model.StatusDrifted {
+							return fmt.Errorf("initialize %s: file exists (use --force)", report.Path)
+						}
+					}
+				}
 				return err
 			}
 			if *dryRun && !*asJSON {
@@ -231,7 +253,9 @@ func (c CLI) setupProject(command string, args []string, requireNew bool) error 
 					links = append(links, model.LinkReport{Target: target, Status: model.LinkStatusMissing})
 				}
 				if !*noSettings {
-					result, err = syncer.PlanNewProject(cfg, options, files[syncer.MasterPath])
+					plan := options
+					plan.Instructions = newInstructions(files)
+					result, err = syncer.PlanNewProject(cfg, plan, files[syncer.MasterPath])
 					if err != nil {
 						return err
 					}
@@ -306,6 +330,20 @@ func (c CLI) setupProject(command string, args []string, requireNew bool) error 
 	}
 	c.approvePresetGate(root, cfg.Gate())
 	return nil
+}
+
+// newInstructions returns the docs/agents/<agent>.md files init writes.
+func newInstructions(writes map[string][]byte) map[model.AgentName][]byte {
+	var sources map[model.AgentName][]byte
+	for _, agent := range model.OverrideAgents {
+		if data, ok := writes[syncer.InstructionSource(agent)]; ok {
+			if sources == nil {
+				sources = make(map[model.AgentName][]byte)
+			}
+			sources[agent] = data
+		}
+	}
+	return sources
 }
 
 func mergeIgnore(current, defaults []byte) []byte {

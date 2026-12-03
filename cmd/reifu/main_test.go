@@ -76,11 +76,46 @@ func (s cliTest) remove(name string) {
 	}
 }
 
+// legacyLayout turns a project made by reifu new into the layout used before
+// spec 032: AGENTS.md holds the shared rules and links.targets links
+// CLAUDE.md and GEMINI.md to it. Callers run reifu link (and sync) afterwards.
+func (s cliTest) legacyLayout() {
+	s.t.Helper()
+	s.write("AGENTS.md", strings.Replace(s.read("CORE.md"), "# CORE.md — ", "# AGENTS.md — ", 1))
+	for _, name := range []string{"CORE.md", "CLAUDE.md", "GEMINI.md", "docs/agents/agy.md"} {
+		s.remove(name)
+	}
+	master := s.read(".reifu.jsonc")
+	for old, next := range map[string]string{
+		`,"gemini_context_file":"GEMINI.md"`: "",
+		`"targets":[]}`:                      `"targets":["CLAUDE.md","GEMINI.md"]}`,
+	} {
+		if !strings.Contains(master, old) {
+			s.t.Fatalf("legacy layout: %q not in .reifu.jsonc:\n%s", old, master)
+		}
+		master = strings.Replace(master, old, next, 1)
+	}
+	s.write(".reifu.jsonc", master)
+}
+
 func contains(t *testing.T, got, want string) {
 	t.Helper()
 	if !strings.Contains(got, want) {
 		t.Fatalf("missing %q in %q", want, got)
 	}
+}
+
+func sameFile(t *testing.T, a, b string) bool {
+	t.Helper()
+	ai, err := os.Stat(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bi, err := os.Stat(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return os.SameFile(ai, bi)
 }
 
 func missing(t *testing.T, file string) {
@@ -1113,13 +1148,14 @@ func TestCompanionSetupJSON(t *testing.T) {
 				report := &reports[i]
 				parseCLIJSON(t, out, report)
 				if report.Command != command || report.Root != root || report.Preset != "go-cli" || report.DryRun != dryRun ||
-					!slices.Contains(report.Files, "AGENTS.md") || !slices.Contains(report.ChangedPaths, ".reifu.state.json") ||
-					len(report.Warnings) == 0 || len(report.Links) != 2 {
+					!slices.Contains(report.ChangedPaths, ".reifu.state.json") || !slices.Contains(report.ChangedPaths, ".agents/rules/reifu-agent.md") ||
+					len(report.Warnings) == 0 || report.Links == nil || len(report.Links) != 0 {
 					t.Fatalf("unexpected setup report: %+v", report)
 				}
-				for _, link := range report.Links {
-					if dryRun && link.Status != model.LinkStatusMissing || !dryRun && (link.Status != model.LinkStatusOK || link.Mode != model.LinkModeHard) {
-						t.Fatalf("unexpected setup link: %+v", link)
+				// Spec 032: the agent entry files are generated, not linked.
+				for _, file := range []string{"CORE.md", "CLAUDE.md", "AGENTS.md", "GEMINI.md", "docs/agents/agy.md"} {
+					if !slices.Contains(report.Files, file) {
+						t.Fatalf("setup report files miss %s: %+v", file, report.Files)
 					}
 				}
 				if dryRun {
@@ -1158,6 +1194,9 @@ func TestCompanionCommandsJSON(t *testing.T) {
 	}
 
 	s.run(model.ExitOK, "new", root, "--preset", "go-cli", "--link-mode", "hard", "--no-settings")
+	// links.targets is legacy since spec 032; set it explicitly.
+	s.legacyLayout()
+	s.run(model.ExitOK, "link", root)
 	skillDir := filepath.Join(root, ".agents", "skills", "example")
 	if err := os.MkdirAll(skillDir, 0755); err != nil {
 		t.Fatal(err)
@@ -1239,6 +1278,11 @@ func TestProjectWorkflow(t *testing.T) {
 	s := cliTest{t: t, root: filepath.Join(tmp, "project"), presets: filepath.Join(tmp, "presets")}
 	_, warnings := s.run(0, "init", s.root, "--name", "phase-3", "--preset", "go-cli", "--link-mode", "hard")
 	contains(t, warnings, "applying verification hook")
+	contains(t, s.read("CORE.md"), "go test ./...")
+	// The links below need the legacy AGENTS.md layout (spec 032).
+	s.legacyLayout()
+	s.run(0, "link", s.root)
+	s.run(0, "sync", s.root)
 	contains(t, s.read("AGENTS.md"), "go test ./...")
 	contains(t, s.read(".gitattributes"), "* text=auto eol=lf")
 	contains(t, s.read("prompts/phase0.md"), "{{ .Name }}")
@@ -1401,10 +1445,14 @@ func TestInitOptions(t *testing.T) {
 	s.run(1, "init", s.root, "--preset", "../go-cli")
 	missing(t, s.root)
 	s.run(0, "init", s.root, "--preset", "ts-web", "--agents", "claude", "--no-docs", "--no-settings", "--link-mode", "copy")
-	for _, filename := range []string{"prompts", "docs", ".claude", ".codex", ".gemini", ".reifu.state.json", ".reifu.lock"} {
+	for _, filename := range []string{"prompts", "docs/design", "docs/specs", "docs/prompts", ".claude", ".codex", ".gemini", ".agents", ".reifu.state.json", ".reifu.lock"} {
 		missing(t, filepath.Join(s.root, filename))
 	}
-	contains(t, s.read("AGENTS.md"), "npm run build")
+	// The agent entry files are not design docs: --no-docs keeps them.
+	contains(t, s.read("CORE.md"), "npm run build")
+	for _, file := range []string{"CLAUDE.md", "AGENTS.md", "GEMINI.md", "docs/agents/agy.md"} {
+		contains(t, s.read(file), "CORE.md")
+	}
 	contains(t, s.read(".gitattributes"), "* text=auto eol=lf")
 
 	// Existing .gitattributes is preserved on init without --force, and replaced with --force.
@@ -1482,6 +1530,10 @@ func TestAutoLinkCloneAndCLIGuards(t *testing.T) {
 
 	// Default auto link mode: detached copy (git clone simulation) must fail link --check (Exit 3) and status --quiet (Exit 2).
 	s.run(0, "init", s.root, "--preset", "go-cli", "--no-hooks")
+	// links.targets is legacy since spec 032; set it explicitly.
+	s.legacyLayout()
+	s.run(0, "link", s.root)
+	s.run(0, "sync", s.root, "--no-hooks")
 	s.remove("CLAUDE.md")
 	s.write("CLAUDE.md", s.read("AGENTS.md"))
 	s.run(3, "link", "--check", s.root)
@@ -1494,7 +1546,20 @@ func TestAutoLinkCloneAndCLIGuards(t *testing.T) {
 	// Re-running init protects existing boilerplate unless --force is given.
 	s.write("AGENTS.md", "custom agents\n")
 	s.run(1, "init", s.root, "--preset", "go-cli", "--no-hooks")
+	// CLAUDE.md is still a hard link to AGENTS.md: --force replaces both
+	// with separate entry files (spec 032 §2.10).
+	s.write("AGENTS.md", s.read("CLAUDE.md"))
+	if !sameFile(t, filepath.Join(s.root, "CLAUDE.md"), filepath.Join(s.root, "AGENTS.md")) {
+		t.Fatal("CLAUDE.md should still be linked to AGENTS.md before init --force")
+	}
 	s.run(0, "init", s.root, "--preset", "go-cli", "--no-hooks", "--force")
+	if sameFile(t, filepath.Join(s.root, "CLAUDE.md"), filepath.Join(s.root, "AGENTS.md")) {
+		t.Fatal("init --force kept CLAUDE.md linked to AGENTS.md")
+	}
+	contains(t, s.read("CLAUDE.md"), "# CLAUDE.md — auto-project")
+	contains(t, s.read("CLAUDE.md"), "@CORE.md")
+	contains(t, s.read("AGENTS.md"), "# Codex CLI だけへの指示")
+	contains(t, s.read("CORE.md"), "# CORE.md — auto-project")
 
 	// sync --force overwrites external drift with the master config.
 	s.write(".claude/settings.json", `{"permissions":{"allow":["Bash(untracked *)"]}}`)
@@ -1519,7 +1584,7 @@ func TestInitImplicitDirGuard(t *testing.T) {
 	// reifu new requires a directory argument and refuses existing directories.
 	s.run(1, "new", "--preset", "go-cli")
 	s.run(0, "new", "sample-app", "--preset", "go-cli", "--link-mode", "copy", "--no-hooks")
-	contains(t, s.read(filepath.Join("sample-app", "AGENTS.md")), "# AGENTS.md — sample-app")
+	contains(t, s.read(filepath.Join("sample-app", "CORE.md")), "# CORE.md — sample-app")
 	_, stderr = s.run(1, "new", "sample-app", "--preset", "go-cli", "--link-mode", "copy", "--no-hooks")
 	contains(t, stderr, "already exists")
 
@@ -1548,7 +1613,7 @@ func TestInitImplicitDirGuard(t *testing.T) {
 	}
 	s.root, s.workDir = empty, empty
 	s.run(0, "init", "--preset", "minimal", "--link-mode", "copy", "--no-hooks")
-	contains(t, s.read("AGENTS.md"), "# AGENTS.md — empty-app")
+	contains(t, s.read("CORE.md"), "# CORE.md — empty-app")
 
 	// Non-empty directory with .git allows implicit init without [dir].
 	gitRepo := filepath.Join(tmp, "git-app")
@@ -1560,7 +1625,7 @@ func TestInitImplicitDirGuard(t *testing.T) {
 	}
 	s.root, s.workDir = gitRepo, gitRepo
 	s.run(0, "init", "--preset", "minimal", "--link-mode", "copy", "--no-hooks")
-	contains(t, s.read("AGENTS.md"), "# AGENTS.md — git-app")
+	contains(t, s.read("CORE.md"), "# CORE.md — git-app")
 }
 
 func TestHookVerify(t *testing.T) {

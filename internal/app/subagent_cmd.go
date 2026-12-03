@@ -133,9 +133,17 @@ func (c CLI) subagentInit(args []string) error {
 			return fmt.Errorf("initialize %s: file exists (use --force)", template.SubagentPath)
 		}
 
-		currentAgents, err := readRegular(root, linkSource)
+		// The rules go to CORE.md; older projects keep them in AGENTS.md.
+		rulesTarget := template.CorePath
+		currentAgents, err := readRegular(root, rulesTarget)
 		if err != nil {
 			return err
+		}
+		if currentAgents == nil {
+			rulesTarget = linkSource
+			if currentAgents, err = readRegular(root, rulesTarget); err != nil {
+				return err
+			}
 		}
 		if currentAgents == nil {
 			report.Skipped = append(report.Skipped, linkSource)
@@ -145,8 +153,8 @@ func (c CLI) subagentInit(args []string) error {
 			case start < 0:
 				proposed := appendMarkdownSection(currentAgents, rulesBytes)
 				if !bytes.Equal(currentAgents, proposed) {
-					writes[linkSource] = proposed
-					replace[linkSource] = true
+					writes[rulesTarget] = proposed
+					replace[rulesTarget] = true
 				}
 			case *force:
 				replacement := rulesBytes
@@ -155,11 +163,11 @@ func (c CLI) subagentInit(args []string) error {
 				}
 				proposed := slices.Concat(currentAgents[:start], replacement, currentAgents[end:])
 				if !bytes.Equal(currentAgents, proposed) {
-					writes[linkSource] = proposed
-					replace[linkSource] = true
+					writes[rulesTarget] = proposed
+					replace[rulesTarget] = true
 				}
 			default:
-				report.Skipped = append(report.Skipped, linkSource)
+				report.Skipped = append(report.Skipped, rulesTarget)
 			}
 		}
 
@@ -187,7 +195,7 @@ func (c CLI) subagentInit(args []string) error {
 			if replace[file] {
 				write = fsx.WriteFileAtomic
 			}
-			if file == linkSource {
+			if file == linkSource || file == template.CorePath {
 				write = fsx.WriteFileAtomicPreservingBytes
 			}
 			if err := write(root, file, writes[file]); err != nil {

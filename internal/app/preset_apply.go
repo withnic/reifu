@@ -104,7 +104,7 @@ func (c CLI) presetApply(args []string) error {
 		if !*asJSON {
 			for _, file := range skipped {
 				reason := "内容が生成時と異なるか、ファイルがありません"
-				if file == linkSource {
+				if file == linkSource || file == template.CorePath {
 					reason = "Development commands の見出しがありません"
 				}
 				fmt.Fprintf(c.Stderr, "注意: %s をスキップしました（%s）\n", file, reason)
@@ -313,26 +313,43 @@ func (c CLI) planPresetFiles(root string, current, updated model.ReifuConfig) (m
 	}
 	writes := make(map[string][]byte)
 	skipped := []string{}
-	agents, err := readRegular(root, linkSource)
-	if err != nil {
-		return nil, nil, err
-	}
-	start, end := developmentSection(agents)
-	if start < 0 {
-		skipped = append(skipped, linkSource)
-	} else {
-		newAgents := next[linkSource]
-		newStart, newEnd := developmentSection(newAgents)
-		var replacement []byte
-		if newStart >= 0 {
-			replacement = newAgents[newStart:newEnd]
-			if end < len(agents) && !bytes.HasSuffix(replacement, []byte("\n\n")) {
-				replacement = append(slices.Clone(replacement), '\n')
-			}
+	// CORE.md holds the shared sections; older projects keep them in
+	// AGENTS.md (spec 032 §2.6).
+	contents := make(map[string][]byte)
+	for _, file := range []string{template.CorePath, linkSource} {
+		data, err := readRegular(root, file)
+		if err != nil {
+			return nil, nil, err
 		}
-		proposed := slices.Concat(agents[:start], replacement, agents[end:])
-		if !bytes.Equal(agents, proposed) {
-			writes[linkSource] = proposed
+		contents[file] = data
+	}
+	devTarget := ""
+	for _, file := range []string{template.CorePath, linkSource} {
+		if start, _ := developmentSection(contents[file]); start >= 0 {
+			devTarget = file
+			break
+		}
+	}
+	newCore := next[template.CorePath]
+	newStart, newEnd := developmentSection(newCore)
+	switch {
+	case devTarget == "" && contents[template.CorePath] != nil:
+		skipped = append(skipped, template.CorePath)
+	case devTarget == "":
+		skipped = append(skipped, linkSource)
+	case newStart < 0:
+		// Never replace the section with nothing.
+		skipped = append(skipped, devTarget)
+	default:
+		text := contents[devTarget]
+		start, end := developmentSection(text)
+		replacement := newCore[newStart:newEnd]
+		if end < len(text) && !bytes.HasSuffix(replacement, []byte("\n\n")) {
+			replacement = append(slices.Clone(replacement), '\n')
+		}
+		proposed := slices.Concat(text[:start], replacement, text[end:])
+		if !bytes.Equal(text, proposed) {
+			writes[devTarget] = proposed
 		}
 	}
 	ignore, err := readRegular(root, ".gitignore")
@@ -352,7 +369,9 @@ func (c CLI) planPresetFiles(root string, current, updated model.ReifuConfig) (m
 		return nil, nil, err
 	}
 	for file, data := range next {
-		if !strings.HasPrefix(file, syncer.InstructionsDir+"/") {
+		// Only preset-specific files: the common agy.md tells agents to read
+		// CORE.md, which older projects do not have.
+		if !strings.HasPrefix(file, syncer.InstructionsDir+"/") || file == template.AgyInstruction {
 			continue
 		}
 		current, err := readRegular(root, file)
@@ -398,30 +417,32 @@ func (c CLI) planPresetFiles(root string, current, updated model.ReifuConfig) (m
 			skipped = append(skipped, template.SubagentPath)
 		}
 	}
-	if currentAgents := writes[linkSource]; len(currentAgents) > 0 || len(agents) > 0 {
-		baseAgents := agents
-		if len(currentAgents) > 0 {
-			baseAgents = currentAgents
+	rulesTarget := linkSource
+	if contents[template.CorePath] != nil {
+		rulesTarget = template.CorePath
+	}
+	base, ok := writes[rulesTarget]
+	if !ok {
+		base = contents[rulesTarget]
+	}
+	if sStart, sEnd := subagentRulesSection(base); sStart >= 0 {
+		prevRules, err := template.RenderSubagentRules(current)
+		if err != nil {
+			return nil, nil, err
 		}
-		if sStart, sEnd := subagentRulesSection(baseAgents); sStart >= 0 {
-			prevRules, err := template.RenderSubagentRules(current)
-			if err != nil {
-				return nil, nil, err
+		nextRules, err := template.RenderSubagentRules(updated)
+		if err != nil {
+			return nil, nil, err
+		}
+		existing := bytes.TrimRight(base[sStart:sEnd], "\r\n")
+		if bytes.Equal(existing, bytes.TrimRight(prevRules, "\r\n")) {
+			replacement := nextRules
+			if sEnd < len(base) && !bytes.HasSuffix(replacement, []byte("\n\n")) {
+				replacement = append(slices.Clone(replacement), '\n')
 			}
-			nextRules, err := template.RenderSubagentRules(updated)
-			if err != nil {
-				return nil, nil, err
-			}
-			existing := bytes.TrimRight(baseAgents[sStart:sEnd], "\r\n")
-			if bytes.Equal(existing, bytes.TrimRight(prevRules, "\r\n")) {
-				replacement := nextRules
-				if sEnd < len(baseAgents) && !bytes.HasSuffix(replacement, []byte("\n\n")) {
-					replacement = append(slices.Clone(replacement), '\n')
-				}
-				proposed := slices.Concat(baseAgents[:sStart], replacement, baseAgents[sEnd:])
-				if !bytes.Equal(agents, proposed) {
-					writes[linkSource] = proposed
-				}
+			proposed := slices.Concat(base[:sStart], replacement, base[sEnd:])
+			if !bytes.Equal(contents[rulesTarget], proposed) {
+				writes[rulesTarget] = proposed
 			}
 		}
 	}

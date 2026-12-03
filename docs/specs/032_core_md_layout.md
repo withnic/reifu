@@ -154,33 +154,33 @@ reifu リポジトリの `docs/agents/agy.md` と同じ趣旨の 3 項目を書�
 
 ### 4.1 テンプレート・生成（Phase 38）
 
-- [ ] `template.Render`（Docs あり・なし）が `CORE.md`・`CLAUDE.md`・`AGENTS.md`・`GEMINI.md`・`docs/agents/agy.md` を返す。
-- [ ] `CORE.md` に参照ドキュメント・3 層アーキテクチャ・テストの回し方の規則・`## Development commands` とエージェント共通構成の説明があり、`reifu link` で同期する旨の旧 SSOT 文・`Stop`・`AfterAgent` の語がない。
-- [ ] `CLAUDE.md` と `GEMINI.md` に `@CORE.md` の行があり、`AGENTS.md` にはない。3 つとも `CORE.md` を先に読む指示を持つ。
-- [ ] `Hooks` が真で対象に `claude` / `gemini` があるとき、`CLAUDE.md` に `Stop` フック、`GEMINI.md` に `AfterAgent` フックの指示が入る。`NoHooks`・`verify_command` が空・対象外のときは「自分で回す」指示になる。`AGENTS.md` は常に「自分で回す」指示。
-- [ ] `verify_command` が空で `verify_command_windows` だけ（または `verify_command_unix` だけ）が設定されているときは「自分で回す」指示、両方が設定されているときは「自動検証」の指示になる。
-- [ ] 入口のファイルと `docs/agents/agy.md` の検証の指示が `hooks.verify_command` を指す（`reifu hook verify` は内蔵プリセットの値として書く）。
-- [ ] `docs/agents/agy.md` に `CORE.md` を自分で読む・`AGENTS.md`/`GEMINI.md` の扱い・自分で検証する、の 3 項目がある。
-- [ ] 内蔵プリセット 5 つで `links.targets` が `[]`、`agents.gemini_context_file` が `"GEMINI.md"`。内蔵プリセットの `agents/<preset>/` に `agy.md.tmpl` がない。
-- [ ] 生成した `prompts/*.md`・`docs/prompts/stage*.md`・`docs/design/03_architecture.md` の行動規範の参照が `CORE.md` を指す（`add_feature`・`spec_review` は「`CORE.md`（ない場合は `AGENTS.md`）」）。
-- [ ] `reifu new <dir>` で 5 つのファイルと `.agents/rules/reifu-agent.md`（`trigger: always_on`）ができ、`CLAUDE.md`・`GEMINI.md` が `AGENTS.md` へのリンクでない（`os.SameFile` が偽）。`.gemini/settings.json` の `context.fileName` が `GEMINI.md`。
-- [ ] `reifu new --no-hooks` で `CLAUDE.md`・`GEMINI.md` が「自分で回す」指示になる。`--no-settings` でも `CLAUDE.md`・`GEMINI.md` が「自分で回す」指示になり、`.agents/rules/reifu-agent.md` を作らない。
-- [ ] `reifu new --dry-run --json` の `files` に 5 つのファイルが入り、`links` が空。
-- [ ] `gemini_context_file` が空のカスタムプリセットで `reifu new` すると、`.reifu.jsonc` に `"gemini_context_file": "GEMINI.md"` が入る。
-- [ ] `links.targets: ["CLAUDE.md", "GEMINI.md"]` のカスタムプリセットで `reifu new` / `reifu init` すると Exit 1 で、メッセージにパスと `links.targets` の対処が入り、ファイルを 1 つも書かない。
-- [ ] 既存の `CLAUDE.md` があるディレクトリで `reifu init` は `--force` なしでエラー、`--force` で置き換える。既存の `docs/agents/agy.md` は `--force` でも残る。`CLAUDE.md` が `AGENTS.md` へのハードリンクのときの `--force` で、置き換え後の `CLAUDE.md` と `AGENTS.md` がそれぞれ新しい雛形の中身になる。
-- [ ] reifu が記録していない、中身の違う `.agents/rules/reifu-agent.md` があるディレクトリで `reifu init`（`--dry-run` を含む）は、ファイルを 1 つも書かずに Exit 1 で `initialize .agents/rules/reifu-agent.md: file exists (use --force)` を出す。`--force` では上書きして Exit 0。中身が書き出す内容と同じなら `--force` なしで Exit 0。`--no-settings` では確かめずに Exit 0。
+- [x] `template.Render`（Docs あり・なし）が `CORE.md`・`CLAUDE.md`・`AGENTS.md`・`GEMINI.md`・`docs/agents/agy.md` を返す。
+- [x] `CORE.md` に参照ドキュメント・3 層アーキテクチャ・テストの回し方の規則・`## Development commands` とエージェント共通構成の説明があり、`reifu link` で同期する旨の旧 SSOT 文・`Stop`・`AfterAgent` の語がない。
+- [x] `CLAUDE.md` と `GEMINI.md` に `@CORE.md` の行があり、`AGENTS.md` にはない。3 つとも `CORE.md` を先に読む指示を持つ。
+- [x] `Hooks` が真で対象に `claude` / `gemini` があるとき、`CLAUDE.md` に `Stop` フック、`GEMINI.md` に `AfterAgent` フックの指示が入る。`NoHooks`・`verify_command` が空・対象外のときは「自分で回す」指示になる。`AGENTS.md` は常に「自分で回す」指示。
+- [x] `verify_command` が空で `verify_command_windows` だけ（または `verify_command_unix` だけ）が設定されているときは「自分で回す」指示、両方が設定されているときは「自動検証」の指示になる。
+- [x] 入口のファイルと `docs/agents/agy.md` の検証の指示が `hooks.verify_command` を指す（`reifu hook verify` は内蔵プリセットの値として書く）。
+- [x] `docs/agents/agy.md` に `CORE.md` を自分で読む・`AGENTS.md`/`GEMINI.md` の扱い・自分で検証する、の 3 項目がある。
+- [x] 内蔵プリセット 5 つで `links.targets` が `[]`、`agents.gemini_context_file` が `"GEMINI.md"`。内蔵プリセットの `agents/<preset>/` に `agy.md.tmpl` がない。
+- [x] 生成した `prompts/*.md`・`docs/prompts/stage*.md`・`docs/design/03_architecture.md` の行動規範の参照が `CORE.md` を指す（`add_feature`・`spec_review` は「`CORE.md`（ない場合は `AGENTS.md`）」）。
+- [x] `reifu new <dir>` で 5 つのファイルと `.agents/rules/reifu-agent.md`（`trigger: always_on`）ができ、`CLAUDE.md`・`GEMINI.md` が `AGENTS.md` へのリンクでない（`os.SameFile` が偽）。`.gemini/settings.json` の `context.fileName` が `GEMINI.md`。
+- [x] `reifu new --no-hooks` で `CLAUDE.md`・`GEMINI.md` が「自分で回す」指示になる。`--no-settings` でも `CLAUDE.md`・`GEMINI.md` が「自分で回す」指示になり、`.agents/rules/reifu-agent.md` を作らない。
+- [x] `reifu new --dry-run --json` の `files` に 5 つのファイルが入り、`links` が空。
+- [x] `gemini_context_file` が空のカスタムプリセットで `reifu new` すると、`.reifu.jsonc` に `"gemini_context_file": "GEMINI.md"` が入る。
+- [x] `links.targets: ["CLAUDE.md", "GEMINI.md"]` のカスタムプリセットで `reifu new` / `reifu init` すると Exit 1 で、メッセージにパスと `links.targets` の対処が入り、ファイルを 1 つも書かない。
+- [x] 既存の `CLAUDE.md` があるディレクトリで `reifu init` は `--force` なしでエラー、`--force` で置き換える。既存の `docs/agents/agy.md` は `--force` でも残る。`CLAUDE.md` が `AGENTS.md` へのハードリンクのときの `--force` で、置き換え後の `CLAUDE.md` と `AGENTS.md` がそれぞれ新しい雛形の中身になる。
+- [x] reifu が記録していない、中身の違う `.agents/rules/reifu-agent.md` があるディレクトリで `reifu init`（`--dry-run` を含む）は、ファイルを 1 つも書かずに Exit 1 で `initialize .agents/rules/reifu-agent.md: file exists (use --force)` を出す。`--force` では上書きして Exit 0。中身が書き出す内容と同じなら `--force` なしで Exit 0。`--no-settings` では確かめずに Exit 0。
 
 ### 4.2 `preset apply`・`subagent init`（Phase 38）
 
 テンプレートの分割と同時に変えないと、`AGENTS.md` の節の取り出し元がなくなり既存の節を消すため、Phase 38 で扱う。
 
-- [ ] CORE.md 構成のプロジェクトで `reifu preset apply` が `CORE.md` の `## Development commands` だけを書き換え、入口のファイルと `CORE.md` のほかの節を変えない。`--dry-run --json` の `files` に `CORE.md` が入り `AGENTS.md` が入らない。
-- [ ] ハードリンク構成のプロジェクト（`CORE.md` なし、`links.targets` あり、`AGENTS.md` に節あり）で `reifu preset apply` が今までどおり `AGENTS.md` の節を新しいプリセットの内容（新しく描いた `CORE.md` から取り出した節）に書き換えてリンクを張り直し、`AGENTS.md` の節を消さない。
-- [ ] `CORE.md` に見出しがなく `AGENTS.md` にあるときは `AGENTS.md`、どちらにもないときはスキップで `skipped` に `CORE.md` が入る。
-- [ ] `reifu preset apply` は `docs/agents/agy.md` を新たに作らない。`ts-electron` への切り替えでは今までどおり `docs/agents/codex.md` を作る。
-- [ ] CORE.md 構成で `subagent init` 済みのとき、`reifu preset apply` が `CORE.md` の委譲ルールを新しいプリセットの内容にし、`AGENTS.md` を変えない。委譲ルールを利用者が直していれば残す。ハードリンク構成では今までどおり `AGENTS.md` の委譲ルールを描き直す。
-- [ ] `reifu subagent init` が CORE.md 構成では `CORE.md` に委譲ルールを追記し、`AGENTS.md` を変えない。`--force` で `CORE.md` の既存の節を置き換える。ハードリンク構成では今までどおり `AGENTS.md` に追記してリンクを張り直す。
+- [x] CORE.md 構成のプロジェクトで `reifu preset apply` が `CORE.md` の `## Development commands` だけを書き換え、入口のファイルと `CORE.md` のほかの節を変えない。`--dry-run --json` の `files` に `CORE.md` が入り `AGENTS.md` が入らない。
+- [x] ハードリンク構成のプロジェクト（`CORE.md` なし、`links.targets` あり、`AGENTS.md` に節あり）で `reifu preset apply` が今までどおり `AGENTS.md` の節を新しいプリセットの内容（新しく描いた `CORE.md` から取り出した節）に書き換えてリンクを張り直し、`AGENTS.md` の節を消さない。
+- [x] `CORE.md` に見出しがなく `AGENTS.md` にあるときは `AGENTS.md`、どちらにもないときはスキップで `skipped` に `CORE.md` が入る。
+- [x] `reifu preset apply` は `docs/agents/agy.md` を新たに作らない。`ts-electron` への切り替えでは今までどおり `docs/agents/codex.md` を作る。
+- [x] CORE.md 構成で `subagent init` 済みのとき、`reifu preset apply` が `CORE.md` の委譲ルールを新しいプリセットの内容にし、`AGENTS.md` を変えない。委譲ルールを利用者が直していれば残す。ハードリンク構成では今までどおり `AGENTS.md` の委譲ルールを描き直す。
+- [x] `reifu subagent init` が CORE.md 構成では `CORE.md` に委譲ルールを追記し、`AGENTS.md` を変えない。`--force` で `CORE.md` の既存の節を置き換える。ハードリンク構成では今までどおり `AGENTS.md` に追記してリンクを張り直す。
 
 ### 4.3 `link`・ランナー・ドキュメント（Phase 39）
 

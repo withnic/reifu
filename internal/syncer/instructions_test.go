@@ -153,3 +153,34 @@ func TestSyncAppliesAgentOverridesOnlyToThatAgent(t *testing.T) {
 		t.Fatalf("claude settings got the codex override:\n%s", claude)
 	}
 }
+
+func TestSyncDryRunUsesGivenInstructionSources(t *testing.T) {
+	root := t.TempDir()
+	writeFixture(t, root, MasterPath, instructionsMaster+"\n")
+	writeFixture(t, root, ".agents/rules/reifu-agent.md", "mine\n")
+	given := map[model.AgentName][]byte{model.AgentAgy: []byte("Antigravity only.\r\n")}
+
+	// The source is not on disk yet; the given one makes the foreign file drift.
+	res, err := Sync(root, Options{Create: true, DryRun: true, Instructions: given})
+	if model.ExitCodeOf(err) != model.ExitDrift || !res.HasInstructionIssues || len(res.Instructions) != 1 || res.Instructions[0].Status != model.StatusDrifted {
+		t.Fatalf("dry run with a given source = %+v (%v)", res, err)
+	}
+	// Without it, the file is not reifu's and is ignored as before.
+	if res, err := Sync(root, Options{Create: true, DryRun: true}); err != nil || res.HasInstructionIssues {
+		t.Fatalf("dry run without a given source = %+v (%v)", res, err)
+	}
+	// The same content passes, and the given source is normalized like a file.
+	writeFixture(t, root, ".agents/rules/reifu-agent.md", string(renderInstructions(model.AgentAgy, []byte("Antigravity only.\n"))))
+	if res, err := Sync(root, Options{Create: true, DryRun: true, Instructions: given}); err != nil || res.HasInstructionIssues {
+		t.Fatalf("dry run with matching content = %+v (%v)", res, err)
+	}
+	if _, err := Sync(root, Options{Create: true, DryRun: true, Instructions: map[model.AgentName][]byte{model.AgentAgy: []byte("\xff")}}); err == nil || !strings.Contains(err.Error(), "UTF-8") {
+		t.Fatalf("expected UTF-8 error, got %v", err)
+	}
+
+	// A new project plans the given sources too.
+	plan, err := PlanNewProject(model.ReifuConfig{Agents: model.AgentsConfig{Targets: []model.AgentName{model.AgentCodex}}}, Options{Instructions: given}, nil)
+	if err != nil || !slices.Contains(plan.ChangedPaths, ".agents/rules/reifu-agent.md") {
+		t.Fatalf("new project plan = %+v (%v)", plan, err)
+	}
+}

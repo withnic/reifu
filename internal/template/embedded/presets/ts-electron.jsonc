@@ -11,6 +11,7 @@
       "gemini"
     ],
     "create_missing": false,
+    "gemini_context_file": "GEMINI.md",
     // Codex cannot start Electron inside its Windows sandbox (docs/agents/codex.md).
     "overrides": {
       "codex": {
@@ -23,10 +24,7 @@
   },
   "links": {
     "mode": "auto",
-    "targets": [
-      "CLAUDE.md",
-      "GEMINI.md"
-    ]
+    "targets": []
   },
   "permissions": {
     "allow_commands": [

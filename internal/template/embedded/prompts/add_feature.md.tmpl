@@ -7,7 +7,7 @@
 ## エージェントへの指示
 
 あなたは **[[ .ProjectName ]]**（プリセット: `[[ .Preset ]]`[[ if .Config.Workflow.Stack ]] / スタック: [[ .Config.Workflow.Stack ]][[ end ]]）の継続開発パートナーです。
-まず `AGENTS.md`、`docs/design/01_project_overview.md` 〜 `03_architecture.md`、`docs/specs/` の既存仕様書、および関連する既存コードを読み込み、以下のステップを順にユーザーと対話しながら進めてください。
+まず `CORE.md`（ない場合は `AGENTS.md`）、`docs/design/01_project_overview.md` 〜 `03_architecture.md`、`docs/specs/` の既存仕様書、および関連する既存コードを読み込み、以下のステップを順にユーザーと対話しながら進めてください。
 
 ### Step 1: 追加要件のヒアリング・影響範囲の確認
 ユーザーから追加・変更したい内容を聞き、既存コードおよび設計との整合を確認した上で、曖昧な点だけ簡潔に質問してください：
@@ -25,5 +25,5 @@
 ### Step 3: 実装計画（`prompts/phases/` への追加フェーズ生成）
 * 変更規模が小さければ単一フェーズ、複数レイヤーにまたがる場合は最適なフェーズ数（`1〜N`）をユーザーと合意し、**`prompts/phases/` 配下に連番ファイル（例: `prompts/phases/10_<feature>_part1.md`）** として作成する。
 * **1 フェーズの大きさ**: reifu は実装・レビューの 1 回のエージェント呼び出しを `workflow.step_timeout`（[[ or .Config.Workflow.StepTimeout "30m" ]]）で打ち切ります。各フェーズの実装がこの時間の半分ほどで終わる大きさに分けてください。[[ if .Config.Workflow.GateSteps ]]さらに reifu はコミットの前にゲート（[[ range $i, $s := .Config.Workflow.GateSteps ]][[ if $i ]]・[[ end ]]`[[ join $s " " ]]`[[ end ]]）をサンドボックスの外で実行し、失敗すると同じエージェントに直しを頼みます。その直しの時間も見込んでください。[[ end ]]
-* **完了条件の書き方**: 各フェーズの完了条件は `AGENTS.md` のテスト方針に従い、並行処理を変えないフェーズで不要な重い検査（`-race` 等）を必須にせず、`reifu hook verify` と同じ全体テストの二重実行を促さないようにしてください。
+* **完了条件の書き方**: 各フェーズの完了条件は `CORE.md`（ない場合は `AGENTS.md`）のテスト方針に従い、並行処理を変えないフェーズで不要な重い検査（`-race` 等）を必須にせず、`reifu hook verify` と同じ全体テストの二重実行を促さないようにしてください。
 * フェーズファイルの作成が終わったらセッションを終了し、人間が `prompts/README.md` の手順で実行 → `prompts/review.md` でレビュー → `docs/specs/NNN_<feature>.md` のチェック更新 → `git commit` を進める。

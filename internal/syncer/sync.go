@@ -36,6 +36,9 @@ type Options struct {
 	Import, Force, Create, NoHooks, DryRun bool
 	TargetOS                               string
 	Warnings                               io.Writer
+	// Instructions replaces docs/agents/<agent>.md for the agents it lists,
+	// so init can preview sync with sources it has not written yet.
+	Instructions map[model.AgentName][]byte
 }
 
 type Result struct {
@@ -80,7 +83,7 @@ func Inspect(root string) (Result, error) {
 	if err != nil {
 		return snapshot.result, err
 	}
-	instructions, err := planInstructions(root, snapshot.config, snapshot.state, false)
+	instructions, err := planInstructions(root, snapshot.config, snapshot.state, false, nil)
 	snapshot.result.Instructions = instructions.reports
 	snapshot.result.HasInstructionIssues = len(instructions.drifted) != 0
 	return snapshot.result, err
@@ -117,7 +120,12 @@ func PlanNewProject(cfg model.ReifuConfig, options Options, master []byte) (Resu
 		result.Targets[agent] = model.TargetReport{Path: targetPaths[agent], Status: model.StatusStateMissing}
 	}
 	snapshot := projectSnapshot{config: cfg, master: master}
-	_, _, _, _, err := snapshot.plan(options, skillPlan{}, instructionPlan{}, &result)
+	instructions, err := planNewInstructions(cfg, options.Instructions)
+	if err != nil {
+		return result, err
+	}
+	result.Instructions = instructions.reports
+	_, _, _, _, err = snapshot.plan(options, skillPlan{}, instructions, &result)
 	return result, err
 }
 
@@ -133,7 +141,7 @@ func sync(root string, options Options, proposed []byte) (result Result, err err
 			return err
 		}
 		result.Skills = skills.reports
-		instructions, err := planInstructions(root, snapshot.config, snapshot.state, options.Force)
+		instructions, err := planInstructions(root, snapshot.config, snapshot.state, options.Force, options.Instructions)
 		if err != nil {
 			return err
 		}

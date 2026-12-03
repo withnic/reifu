@@ -30,7 +30,7 @@ func TestTSElectronAddsCodexInstructionsAndOverrides(t *testing.T) {
 	if strings.Contains(s.read(".claude/settings.json"), "npm start") {
 		t.Fatal("claude settings got the codex-only npm start deny")
 	}
-	contains(t, s.read("AGENTS.md"), "`npm start`")
+	contains(t, s.read("CORE.md"), "`npm start`")
 	phase0 := s.read("prompts/phase0.md")
 	for _, want := range []string{"`npm start` は `npm run build` のあと", "electron-builder の NSIS", "`release/`", "`build/icon.png`（256×256 以上の正方形の PNG）", "`BrowserWindow` の `icon`"} {
 		contains(t, phase0, want)
