@@ -11,8 +11,9 @@
   * `.codex/config.toml`（TOML形式）
   * `.gemini/settings.json`（JSON形式）
 * **行動規範ファイル群**:
-  * `AGENTS.md`（正本）
-  * `CLAUDE.md`、`GEMINI.md`（`AGENTS.md` へのハードリンク／シンボリックリンク／コピー）
+  * `CORE.md`（全エージェント共通の行動規範の正本）
+  * 入口のファイル: `CLAUDE.md`（`@CORE.md` ＋ Claude Code だけへの指示）、`AGENTS.md`（`CORE.md` を読む指示 ＋ Codex CLI だけへの指示）、`GEMINI.md`（`@CORE.md` ＋ Gemini CLI だけへの指示）、`docs/agents/agy.md`（Antigravity だけへの指示。`reifu sync` が `.agents/rules/reifu-agent.md` に書き出す）
+  * 古い構成（仕様 032 より前に作ったプロジェクト）: `AGENTS.md`（正本）と、`links.targets` の `CLAUDE.md`、`GEMINI.md`（`AGENTS.md` へのハードリンク／シンボリックリンク／コピー）。reifu は書き換えず、そのまま動かす
 * **フェーズ完了台帳（Git 管理対象）**:
   * `prompts/phases/completed.json`（完了・未完了の判定を環境横断で共有する軽量 JSON 台帳）
 * **単独の仕様レビュー履歴**:
@@ -46,15 +47,17 @@
     "targets": ["claude", "codex", "gemini"],
     // true の場合、エージェントディレクトリ（.claude 等）が未存在でも新規作成する
     "create_missing": false,
-    // 任意: Gemini CLI が読む指示ファイル（.gemini/settings.json の context.fileName）。省略時は "AGENTS.md"
-    "gemini_context_file": "AGENTS.md"
+    // 任意: Gemini CLI が読む指示ファイル（.gemini/settings.json の context.fileName）。
+    // 省略時は "AGENTS.md"（古い構成の互換）。reifu new / init は "GEMINI.md" を書く
+    "gemini_context_file": "GEMINI.md"
   },
 
-  // AGENTS.md のリンク方式設定
+  // AGENTS.md からのリンク（古い構成）とスキルのリンクの方式設定
   "links": {
-    // "auto" | "hard" | "symlink" | "copy"
+    // "auto" | "hard" | "symlink" | "copy"（スキルのリンクにも使う）
     "mode": "auto",
-    "targets": ["CLAUDE.md", "GEMINI.md"]
+    // CORE.md 構成では空。古い構成では ["CLAUDE.md", "GEMINI.md"]
+    "targets": []
   },
 
   // 任意: .agents/skills/ を正本としたマルチエージェント Skills 連携（省略時はデフォルト有効）
@@ -185,7 +188,7 @@ type ReifuConfig struct {
 
 1. **`version`**: `CurrentSchemaVersion`（`1`）以外はエラー。
 2. **`project.preset` / `--preset` / `preset export` 引数**: `^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$` に一致しない値（`/`、`\`、`..` を含む値など）はパストラバーサル防止のため拒否する。
-3. **`links.targets`**: プロジェクトルート配下の相対パスのみ許可する。空文字、絶対パス、`..` を含むパス、`AGENTS.md` 自身は拒否する。
+3. **`links.targets`**: プロジェクトルート配下の相対パスのみ許可する。空文字、絶対パス、`..` を含むパス、`AGENTS.md` 自身は拒否する。`CORE.md` と reifu の設定ファイルは `link` / `init` / `preset apply` / `subagent init` が予約パスとして拒否する。`reifu new` / `reifu init` は、生成する入口のファイル（`CORE.md`・`CLAUDE.md`・`AGENTS.md`・`GEMINI.md`）を含む `links.targets` を、ファイルを書く前にエラーにする（旧内蔵プリセットを書き出したカスタムプリセット向けに、対処を書いたメッセージを出す）。
 4. **`agents.targets`**: `claude` / `codex` / `gemini` 以外はエラー。`agents.gemini_context_file` はプロジェクトルート配下の相対パスのみ許可する（絶対パス、`..` を含むパスは拒否）。
 5. **`links.mode`**: `auto` / `hard` / `symlink` / `copy` 以外はエラー（空時は `auto`）。
 6. **`sandbox.mode` / `sandbox.approval_policy`**:
@@ -294,7 +297,7 @@ type ReifuConfig struct {
 
 ※ Antigravity CLI（`agy`）は `.gemini/settings.json` を読み込まないため、`reifu run` 実行時に `.reifu.jsonc` の `permissions` をセッション限定設定（`--settings`）として適用する（4.4 節参照）。
 
-* **コンテキストバインド**: `context.fileName` に `agents.gemini_context_file`（省略時は `"AGENTS.md"`）を設定する。`AGENTS.md` を Codex 専用にして、Gemini には別の `GEMINI.md` を読ませたいときに使う（その場合は `links.targets` から `GEMINI.md` を外す）。
+* **コンテキストバインド**: `context.fileName` に `agents.gemini_context_file`（省略時は `"AGENTS.md"`）を設定する。CORE.md 構成では `"GEMINI.md"`（`reifu new` / `reifu init` が書く。プリセットで空なら補う）。省略時の既定は古い構成の互換のために `"AGENTS.md"` のまま変えない。
 * **コマンド変換ルール**:
   * `permissions.allow_commands` の各要素 `<cmd>` を `"run_shell_command(<cmd>)"` に変換し、`tools.allowed` 配列へ 3-way diff マージする。
   * `permissions.deny_commands` の各要素 `<cmd>` を `"run_shell_command(<cmd>)"` に変換し、`tools.exclude` 配列へ 3-way diff マージする。
@@ -477,7 +480,7 @@ type ReifuConfig struct {
 | :---- | :---- | :---- |
 | `reifu new <dir>` | `--name <str>` / `--preset <name>` / `--spec <file>` / `--strict` / `--no-docs` / `--no-settings` / `--no-hooks` / `--link-mode <mode>` / `--agents <csv>` / `--dry-run` | 新規ディレクトリ `<dir>`（必須・既存時はエラー）を作成して雛形生成・リンク作成・初期コンパイル・state 保存。既定は `allow_commands: ["*"]`＋強化 `deny_commands`、`--strict` 指定時はプリセットの `strict_allow_commands` を使用。`--spec` 指定時は既存仕様書を `docs/specs/000_source_spec.md` へ取り込み `prompts/phase0.md` を仕様書ベースモードで生成。 |
 | `reifu init [dir]` | `--name <str>` / `--preset <name>` / `--spec <file>` / `--strict` / `--no-docs` / `--no-settings` / `--no-hooks` / `--link-mode <mode>` / `--agents <csv>` / `--force` / `--dry-run` | 既存ディレクトリへの雛形生成・リンク作成・初期コンパイル・state 保存。`--strict` 指定時はプリセットの `strict_allow_commands` を使用。`--agents` 指定時は `.reifu.jsonc` の `agents.targets` にも指定値のみ設定する。ホームディレクトリ直下は無条件拒否。 |
-| `reifu link [dir]` | `--mode <mode>` / `--check` / `--force` | `AGENTS.md` からのリンク検証（`--check` 不一致時は Exit `3`）および再構築。 |
+| `reifu link [dir]` | `--mode <mode>` / `--check` / `--force` | スキルのリンクと `links.targets`（古い構成の `AGENTS.md` からのリンク）の検証（`--check` 不一致時は Exit `3`）および再構築。CORE.md 構成（`links.targets: []`）ではスキルのリンクだけを扱う。 |
 | `reifu sandbox network [on\|off] [dir]` | `--json` | 正本のネットワーク設定を照会・変更する。変更時はコメントと他のキーを保持し、アトミック書き込み後に通常の同期を行う。 |
 | `reifu gate [approve] [dir]` | `--json` | ゲート（`workflow.gate_steps`）と承認の状態を出す。`approve` で今の設定を承認する（仕様 017）。 |
 | `reifu codex trust [dir]` | `--json`, `--dry-run` | 利用者の Codex 設定に信頼を登録する。既存設定はバックアップし、明示的な `untrusted` は保持する。 |
@@ -486,8 +489,8 @@ type ReifuConfig struct {
 | `reifu status [dir]` | `--quiet` / `--json` | 環境判定・リンク状態・設定同期状態の診断出力。`--json` 時は `stdout` に単一 JSON のみ出力。 |
 | `reifu preset list` | （なし） | 内蔵およびユーザー設定ディレクトリ（`os.UserConfigDir()/reifu/presets/`）のプリセット一覧を表示（オーバーライド元も明示）。 |
 | `reifu preset export <name>` | `--out <dir>` / `--force` | 指定プリセット `<name>` を出力先ディレクトリ（省略時は `os.UserConfigDir()/reifu/presets/`）へ `<name>.jsonc` として書き出す。既存ファイルがある場合は `--force` なしならエラー。 |
-| `reifu preset apply <name> [dir]` | `--dry-run`, `--json` | プリセットで決まる設定（`project.preset`・`allow_commands`・`strict_allow_commands`・`hooks`・`workflow`）を新しいプリセットにし、`deny_commands` を合わせる。ほかのキーは残す。元の設定を `.reifu.jsonc.bak` に保存し、`AGENTS.md` の Development commands の節・`.gitignore`・生成時のままの `prompts/add_feature.md`・`prompts/spec_review.md`・`prompts/README.md`（および `subagent init` 済みの `.agents/agents/neon-specialist.md` と `AGENTS.md` 委譲ルール）を更新して sync する。 |
-| `reifu subagent init [dir]` | `--model <name>` / `--effort <low\|medium\|high>` / `--force` / `--dry-run` / `--json` | オプトインで Antigravity 用サブエージェント `.agents/agents/neon-specialist.md`（既定 `model: pro`・`effort: medium`、プリセット別言語出し分け）を配置し、`AGENTS.md` へ委譲ルールを追記（ハードリンク・コピーも同期）。 |
+| `reifu preset apply <name> [dir]` | `--dry-run`, `--json` | プリセットで決まる設定（`project.preset`・`allow_commands`・`strict_allow_commands`・`hooks`・`workflow`）を新しいプリセットにし、`deny_commands` を合わせる。ほかのキーは残す。元の設定を `.reifu.jsonc.bak` に保存し、`CORE.md` の Development commands の節（`CORE.md` に節がなく `AGENTS.md` にあれば `AGENTS.md`。そのときだけリンクも張り直す。新しい節は新プリセットで描いた `CORE.md` から取り出し、取り出せなければ書き換えない）・`.gitignore`・生成時のままの `prompts/add_feature.md`・`prompts/spec_review.md`・`prompts/README.md`（および `subagent init` 済みの `.agents/agents/neon-specialist.md` と、前のプリセットの描画と同じままの委譲ルール。委譲ルールは `CORE.md`、なければ `AGENTS.md` のものを描き直す）とプリセット固有の `docs/agents/<agent>.md`（ないときだけ。共通の `docs/agents/agy.md` は作らない）を更新して sync する。入口のファイルは書き換えない。 |
+| `reifu subagent init [dir]` | `--model <name>` / `--effort <low\|medium\|high>` / `--force` / `--dry-run` / `--json` | オプトインで Antigravity 用サブエージェント `.agents/agents/neon-specialist.md`（既定 `model: pro`・`effort: medium`、プリセット別言語出し分け）を配置し、`CORE.md`（ないときは `AGENTS.md`。そのときだけハードリンク・コピーも同期）へ委譲ルールを追記。 |
 | `reifu scan [dir]` | `--range <rev>..<rev>` または `--unpushed` / `--strict` / `--json` | 作業ツリーまたはコミットごとの追加行と追加ファイル名を検査し、伏せた値を返す。 |
 | `reifu hook verify [dir]` | （なし） | `.reifu.jsonc` の `workflow.verify_steps` をシェル非経由で順次実行するクロスプラットフォーム検証フック。`stop_hook_active: true`、`BLOCKED_REPORT.md` 存在、`workflow.require_files` 未存在時は Exit `0` でスキップ。Git 作業ツリーではステップの前に機密チェックを行う。未定義 npm スクリプトは該当ステップをスキップする。失敗時は `stderr` へ出力し Exit `2`（`stdout` 非汚染）。 |
 | `reifu feature [request...]` | `--dir <dir>` / `--file <path>` / `--agent <agent>` / `--reviewer <agent>` / `--no-review` / `--fix` / `--review-retries <N>` / `--no-commit` / `--allow-dirty` / `--resume` / `--session <id>` / `--reply <text>` / `--reply-file <path>` / `--single-turn` / `--timeout <dur>` / `--notify[=mode]` / `--dry-run` / `--json` / `--stream-json` / `--cancel-on-stdin-eof` | 機能追加の対話 Q&A → 仕様書（`docs/specs/`）・設計書更新・フェーズ計画（`prompts/phases/`）生成 → 設計レビュー（既定は読み取り専用＆差し戻しリトライ、`--fix` で直接修正）→ 機密スキャン → 自動コミット。セッションを `.reifu/features/` に保存し、CLI 対話とコンパニオンの 1 ターン往復（`waiting_input` → `--resume --reply`）に両対応（仕様 028）。`--cancel-on-stdin-eof` は、対話モードや要件を `stdin` から読む実行とは併用できない（Exit 1）。 |
@@ -569,7 +572,7 @@ type ReifuConfig struct {
 | `0` | 正常終了 | すべての処理が正常完了（`status --quiet` でドリフト・未同期・リンク切れなしの場合も `0`） |
 | `1` | 一般エラー / バリデーション失敗 | 引数不正、`.reifu.jsonc` 構文エラー、バリデーション違反（パストラバーサル・危険構成等）、I/O権限エラー、対象ディレクトリ不存在、版の確認失敗または更新失敗 |
 | `2` | 設定ドリフト / 衝突 / 危険取り込み検知 | `sync` 時に外部変更（`DRIFTED` / `CONFLICT`）や `--import` 時の危険コマンド・矛盾を検知、または `status --quiet` で `STATE_MISSING` / ドリフト / リンク切れを検知、`hook verify` 失敗、`scan` のエラー（`--strict` では警告も対象）、`run` の安全停止（エージェント異常終了・タイムアウト・Ctrl+C 中断・`BLOCKED_REPORT.md` 検出） |
-| `3` | リンク整合性エラー | `link --check` 時に `CLAUDE.md` / `GEMINI.md` が `AGENTS.md` と異なる inode / 実体になっている場合 |
+| `3` | リンク整合性エラー | `link --check` 時に `links.targets`（古い構成の `CLAUDE.md` / `GEMINI.md`）が `AGENTS.md` と異なる inode / 実体になっている場合、またはスキルのリンクが切れている場合 |
 
 ## コンパニオン API のレスポンス
 

@@ -36,12 +36,16 @@ reifu/
 │       └── ci.yml                      # Windows / macOS / Linux マトリクス CI
 ├── README.md                           # 概要・インストール・クイックスタート
 ├── HOWTO.md                            # 詳細ガイド・カスタムプリセット作成・セキュリティ仕様
-├── AGENTS.md                           # 【単一ソース】全AIエージェント共通行動規範
-├── CLAUDE.md                           # AGENTS.md へのハードリンク
-├── GEMINI.md                           # AGENTS.md へのハードリンク
+├── CORE.md                             # 【単一ソース】全AIエージェント共通行動規範
+├── CLAUDE.md                           # 入口: @CORE.md ＋ Claude Code だけへの指示
+├── AGENTS.md                           # 入口: CORE.md を読む指示 ＋ Codex CLI だけへの指示
+├── GEMINI.md                           # 入口: @CORE.md ＋ Gemini CLI だけへの指示
+├── docs/agents/agy.md                  # Antigravity だけへの指示（reifu sync で .agents/rules/reifu-agent.md へ）
 ├── .agents/
-│   └── agents/
-│       └── neon-specialist.md          # Antigravity 用専門サブエージェント（Go / reifu 向け）
+│   ├── agents/
+│   │   └── neon-specialist.md          # Antigravity 用専門サブエージェント（Go / reifu 向け）
+│   └── rules/
+│       └── reifu-agent.md              # docs/agents/agy.md から生成（trigger: always_on）
 ├── .claude/
 │   └── settings.json                   # Claude Code 用設定（Stopフック・権限ガードレール）
 ├── .codex/
@@ -49,7 +53,7 @@ reifu/
 │   └── rules/
 │       └── reifu.rules                 # Codex CLI Execpolicy 禁止コマンドルール（deny_commands から生成）
 ├── .gemini/
-│   └── settings.json                   # Gemini CLI 用設定（AGENTS.md読込 & AfterAgentフック）
+│   └── settings.json                   # Gemini CLI 用設定（GEMINI.md読込 & AfterAgentフック）
 ├── .gitignore
 ├── .reifu.jsonc                        # プロジェクト設定マスター（ドッグフーディング）
 ├── go.mod                              # module github.com/withnic/reifu (go 1.23, 外部requireなし)
@@ -123,7 +127,11 @@ reifu/
 │   │   ├── engine_test.go
 │   │   └── embedded/                   # go:embed 対象テンプレート群
 │   │       ├── common/
+│   │       │   ├── CORE.md.tmpl             # 共通の行動規範（Development commands を含む）
+│   │       │   ├── CLAUDE.md.tmpl           # 入口のファイル（フックの有無で検証の指示を出し分け）
 │   │       │   ├── AGENTS.md.tmpl
+│   │       │   ├── GEMINI.md.tmpl
+│   │       │   ├── agy.md.tmpl              # docs/agents/agy.md
 │   │       │   ├── neon-specialist.md.tmpl
 │   │       │   ├── subagent_rules.md.tmpl
 │   │       │   ├── gitattributes.tmpl
@@ -212,6 +220,8 @@ reifu/
 
 ## **4.3 ハードリンク生成と同一性検証（`os.SameFile`）**
 
+※ `AGENTS.md` からのリンクは古い構成（`links.targets` が空でないプロジェクト）のためだけに残す。CORE.md 構成（仕様 032・ADR-027）では入口のファイルが独立しているので使わない。スキルのリンクは構成によらず使う。
+
 * **リンク作成 (`fsx.EnsureLink`)**:
   1. `ValidateWithinRoot` でソース（`AGENTS.md`）およびターゲット（`CLAUDE.md` / `GEMINI.md` 等）がルート配下かつ外部シンボリックリンクでないことを確認する。
   2. ソースファイル（`AGENTS.md`）の存在を確認する。
@@ -235,7 +245,7 @@ reifu/
 
 * 生成対象の Markdown や JSON/TOML テンプレート内には `{{ ... }}`（GitHub Actions や Go template のサンプルコード）が含まれるため、`text/template` のデリミタを **`[[` と `]]`** に変更してパースする（例: `[[ .ProjectName ]]`、`[[ .Year ]]`）。
 * テンプレートへ渡すコンテキストはファイル操作や環境参照などのメソッドを持たないプレーンなデータ構造体（`TemplateData`）のみに限定する。
-* **`AGENTS.md.tmpl` の標準コマンド一覧**: `Makefile` 等の外部タスクランナーに依存せず人間と AI が共通手順を参照できるよう、`AGENTS.md.tmpl` にはプリセット別（`go-cli` / `ts-web` / `minimal`）の **セットアップ（インストール）→ 実行 → Lint/フォーマット → テスト → ビルド** コマンド一覧を言語標準コマンドで必ず展開し、各プリセットの `.reifu.jsonc`（`allow_commands` / `verify_command`）と整合させる。
+* **`CORE.md.tmpl` の標準コマンド一覧**: `Makefile` 等の外部タスクランナーに依存せず人間と AI が共通手順を参照できるよう、`CORE.md.tmpl`（`## Development commands`）にはプリセット別（`go-cli` / `ts-web` / `minimal`）の **セットアップ（インストール）→ 実行 → Lint/フォーマット → テスト → ビルド** コマンド一覧を言語標準コマンドで必ず展開し、各プリセットの `.reifu.jsonc`（`allow_commands` / `verify_command`）と整合させる。
 
 ## **4.6 `reifu run` の子プロセス・ロック・再開の制約**
 
@@ -410,7 +420,7 @@ Windows では、状態ファイル（`.reifu.run.json` / `run.json`）のアト
 * 作る時点では何を作るかが決まっていないので、`minimal` で作って Phase 0 で決める流れを用意する。勧めは `docs/design/01_project_overview.md` の `<!-- reifu:preset=<name> -->` に残し、設計書と一緒にレビュー・コミットできるようにする。
 * プリセットは許可コマンドと検査のコマンドを決めるので、エージェントには切り替えさせない（`reifu preset apply*` を全プリセットの `deny_commands` に入れる）。切り替えは利用者が `reifu preset apply` で行う。
 * 切り替えで変えるのはプリセットで決まるキーだけにし、利用者が決めた `sandbox`・`scan`・`runner`・エージェント・リンクは残す。`deny_commands` は安全側に合わせる。整形し直すとコメントが消えるので、元の設定を `.reifu.jsonc.bak` に保存する。
-* `AGENTS.md` は Phase 0 以降に利用者やエージェントが書き足すので、`## Development commands` の節だけを置き換える。プロンプトは生成したときと同じ中身のときだけ描き直す。
+* `CORE.md`（古い構成では `AGENTS.md`）は Phase 0 以降に利用者やエージェントが書き足すので、`## Development commands` の節だけを置き換える（ADR-027）。プロンプトは生成したときと同じ中身のときだけ描き直す。
 
 ### ADR-015 — 共通の決まりにエージェントごとの追加を足す（2026-11-29）
 
@@ -428,6 +438,16 @@ Windows では、状態ファイル（`.reifu.run.json` / `run.json`）のアト
 * Claude Code は IANA の時間帯の名前を出すが、Windows には時間帯のデータベースがないので、`time/tzdata` を埋め込む（バイナリが約 450 KB 増える）。
 * 上限で止まったフェーズは普通の失敗と同じ扱い（Exit 1・同じ手順から再開）にし、ほかのエージェントへの自動の切り替えはしない。始めるときに断るのは、同じところで止まるのが分かっているため。
 * エージェントに解除させないため、全プリセットの `deny_commands` に `reifu limits clear*` を入れる。
+
+### ADR-027 — 行動規範を CORE.md に置き、エージェントごとの入口のファイルを分ける（2026-12-04）
+
+* **背景**: `AGENTS.md` を正本に `CLAUDE.md`・`GEMINI.md` をハードリンクすると、エージェントごとに違う指示（Claude Code と Gemini CLI には検証フックがあり、Codex CLI と Antigravity にはない）を書けない。Git はハードリンクを保持しないので、`git clone` のたびに `reifu link` も要る。reifu リポジトリ自身はコミット 5470d44 で CORE.md 構成に移した。
+* **決定**: `reifu new` / `reifu init` は `CORE.md`（共通の行動規範）と入口のファイル `CLAUDE.md`（`@CORE.md`）・`AGENTS.md`（読む指示だけ。Codex は `@` を展開しない）・`GEMINI.md`（`@CORE.md`）・`docs/agents/agy.md` を生成し、`.reifu.jsonc` を `links.targets: []`・`agents.gemini_context_file: "GEMINI.md"` にする。入口のファイルは `agents.targets` に関係なく常に作る。検証の指示はフックの有無（`--no-hooks`・`--no-settings`・どの OS でもフックが作られるか（`verify_command`、または OS 別の 2 つの両方）・対象エージェント）で出し分け、判定が外れるときは「自分で回す」側に倒す（「自動検証」と書いてフックがないと検証が抜けるため）。文面は検証コマンドを決め打ちせず `hooks.verify_command` を指す。
+* **Antigravity**: 2026-12-04 に Antigravity 1.5.22 で確かめた。`AGENTS.md` と `GEMINI.md` の両方を読み、`@CORE.md` は展開しない。`.agents/rules/*.md`（`trigger: always_on`）は読む。このため ADR-015 の `docs/agents/agy.md` → `.agents/rules/reifu-agent.md` で「`CORE.md` を自分で読む」「ほかのエージェント向けの節より本ファイルを優先する」「自分で検証する」を伝える。
+* **書き換え先**: `reifu preset apply`（Development commands の節と、前の描画のままの委譲ルール）と `reifu subagent init`（委譲ルール）は `CORE.md` を書き換える。`CORE.md` がない（または節がない）古い構成では今までどおり `AGENTS.md` を書き換えてリンクを張り直す。新しい節は書き換え先に関係なく新しく描いた `CORE.md` から取り出し、取り出せなければ書き換えない（空の節で置き換えて既存の節を消さないため）。テンプレートの分割と書き換え先の変更は同じフェーズで行う。
+* **既存の `.agents/rules/reifu-agent.md`**: `reifu init` は `docs/agents/agy.md` を必ず用意するので、利用者が置いた中身の違うファイルはドリフトになる。雛形を書いたあとに止まらないよう、書く前の事前確認の同期に書き込み後の `agy.md` の中身を渡し、`--force` なしなら他の既存ファイルと同じく `file exists (use --force)` で止める。`preset apply` は共通の `docs/agents/agy.md` を足さない（`CORE.md` のないプロジェクトに読めない指示を足さないため）。
+* **互換と移行**: 古い構成は書き換えず、そのまま動かす。`agents.gemini_context_file` の省略時の既定は `AGENTS.md` のまま。`reifu link` はスキルのリンクと古い構成のリンクのために残す。`AGENTS.md` に書き足された内容の振り分けは機械で決められないので、自動移行のコマンドは作らず `HOWTO.md` に手動の手順を書く。旧内蔵プリセットを書き出したカスタムプリセット（`links.targets` に `CLAUDE.md` など）は、黙って外さずに `new` / `init` をエラーにして対処を示す。
+* **ランナーのプロンプト**: レビュー・知見抽出の指示は古い構成でも使うので「`CORE.md`（ない場合は `AGENTS.md`）」と書く。生成するプロンプトは `CORE.md` を指す（`prompts/` のない古いプロジェクトでも使う `add_feature`・`spec_review` は両方を書く）。
 
 ### ADR-026 — レビュー知見の Git 管理蓄積・自動注入と `reifu lessons`（2026-12-01）
 
