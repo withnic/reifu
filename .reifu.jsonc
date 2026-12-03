@@ -8,11 +8,14 @@
   },
   "agents": {
     "targets": ["claude", "codex", "gemini"],
-    "create_missing": false
+    "create_missing": false,
+    // Gemini CLI reads GEMINI.md, which points to CORE.md (no hardlinks).
+    "gemini_context_file": "GEMINI.md"
   },
   "links": {
     "mode": "auto",
-    "targets": ["CLAUDE.md", "GEMINI.md"]
+    // CLAUDE.md / AGENTS.md / GEMINI.md are separate files that each read CORE.md.
+    "targets": []
   },
   "permissions": {
     // Add project commands here or import additions with reifu sync --import.
