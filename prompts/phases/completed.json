@@ -205,6 +205,12 @@
       "at": "2026-12-02T16:09:49Z",
       "source": "run",
       "run_id": "20261202T143355Z-a199b3aec02ca0d4"
+    },
+    "38_core_md_templates": {
+      "status": "completed",
+      "at": "2026-12-03T21:16:57Z",
+      "source": "run",
+      "run_id": "20261203T170734Z-58b68f3e4d2e4543"
     }
   }
 }
