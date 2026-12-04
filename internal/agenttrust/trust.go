@@ -263,8 +263,10 @@ var claudeFile = trustFile{
 			if err != nil {
 				return Unknown
 			}
+			// Claude Code reads only the project's own key: a trusted parent
+			// folder does not trust the folders inside it.
 			for _, project := range projects {
-				if !within(key, project.key) {
+				if !samePath(key, project.key) {
 					continue
 				}
 				var entry struct {

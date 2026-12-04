@@ -69,7 +69,7 @@ func TestClaudeCheck(t *testing.T) {
 		name, data, want string
 	}{
 		{"trusted", `{"projects":{` + jsonKey(t, slash) + `:{"hasTrustDialogAccepted":true}}}`, Trusted},
-		{"parent trusted", `{"projects":{` + jsonKey(t, filepath.ToSlash(filepath.Dir(project))) + `:{"hasTrustDialogAccepted":true}}}`, Trusted},
+		{"parent trusted is not enough", `{"projects":{` + jsonKey(t, filepath.ToSlash(filepath.Dir(project))) + `:{"hasTrustDialogAccepted":true}}}`, Unknown},
 		{"other case and separators", `{"projects":{` + jsonKey(t, strings.ReplaceAll(strings.ToUpper(slash), "/", `\`)) + `:{"hasTrustDialogAccepted":true}}}`, map[bool]string{true: Trusted, false: Unknown}[foldCase]},
 		{"not accepted", `{"projects":{` + jsonKey(t, slash) + `:{"hasTrustDialogAccepted":false}}}`, Unknown},
 		{"prefix is not a parent", `{"projects":{` + jsonKey(t, slash[:len(slash)-1]) + `:{"hasTrustDialogAccepted":true}}}`, Unknown},

@@ -31,7 +31,7 @@ reifu 013 で Codex の信頼（`~/.codex/config.toml` の `trust_level`）を�
 | エージェント | 対象になるとき | 記録の場所 | `trusted` の条件 |
 |---|---|---|---|
 | `codex` | `agents.targets` に `codex` | `$CODEX_HOME/config.toml`（013 のまま） | 013 のまま |
-| `claude` | `agents.targets` に `claude` | `~/.claude.json` の `projects`（`CLAUDE_CONFIG_DIR` があれば `<dir>/.claude.json`） | 自分か親のキーで `hasTrustDialogAccepted: true` |
+| `claude` | `agents.targets` に `claude` | `~/.claude.json` の `projects`（`CLAUDE_CONFIG_DIR` があれば `<dir>/.claude.json`） | 自分のキーで `hasTrustDialogAccepted: true`（Claude Code は親のフォルダーの信頼を引き継がないので、親のキーは見ない） |
 | `gemini` | `agents.targets` に `gemini` | `~/.gemini/trustedFolders.json`（`GEMINI_CLI_TRUSTED_FOLDERS_PATH` があればそちら） | `~/.gemini/settings.json` の `security.folderTrust.enabled` が真でなければ `not_required`。真なら、規則ごとに効く範囲（`TRUST_FOLDER`・`DO_NOT_TRUST` はキー、`TRUST_PARENT` はキーの親フォルダー）を求め、プロジェクトを含むもののうち一番近い規則で決める（`DO_NOT_TRUST` なら `untrusted`） |
 | `agy` | `--agent agy`、ランの担当が `agy`、または `~/.gemini/antigravity-cli/` がある | `~/.gemini/antigravity-cli/settings.json` の `trustedWorkspaces` | 自分か親が配列にある |
 
