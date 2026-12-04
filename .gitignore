@@ -21,6 +21,8 @@ coverage.out
 BLOCKED_REPORT.md
 .claude/settings.local.json
 .gemini/settings.local.json
+# Links to .agents/skills/ made by reifu sync / reifu link (per machine)
+.claude/skills/
 
 # Secrets / environment files
 .env

@@ -1,0 +1,69 @@
+---
+name: reifu
+description: reifu CLI の使い方（機能の設計 reifu feature、フェーズの実装 reifu run、再開・上限・タイムアウトからの復帰、設定の同期 reifu sync、フェーズ台帳 reifu phase、ログ reifu logs）。reifu のコマンドを実行・選択するとき、reifu run / feature が失敗・停止したとき、.reifu.jsonc やエージェントの設定・指示ファイルを変えるときに使う。
+---
+
+# reifu の使い方（エージェント向け）
+
+人間向けの詳しい説明は `HOWTO.md`。ここには「やりたいこと → 打つコマンド」と、間違えやすい点だけを書く。各コマンドの全フラグは `reifu <command> --help` で確かめる。
+
+## 早見表
+
+| やりたいこと | コマンド |
+| :---- | :---- |
+| 機能を設計してフェーズを作る | `reifu feature --agent <agent> --file <要件.md>`（要件は位置引数でも可） |
+| 作ったフェーズ（未完了のものだけ）を実装・レビューする | `reifu run --agent <agent> --reviewer <agent> --skip-completed` |
+| 1 つのフェーズだけやり直す | `reifu run --agent <agent> --reviewer <agent> --phase <name>` |
+| 止まったランを続ける | `reifu run --resume`（下の「止まったとき」を見る） |
+| 実行計画だけ見る（エージェントを動かさない） | `--dry-run` を付ける |
+| 実装前に仕様だけレビューする | `reifu spec review --agent <agent> --reviewer <agent>` |
+| フェーズの完了状態を見る | `reifu phase list` |
+| ランの進捗・レビュー結果を見る | `reifu logs` / `reifu logs --review` |
+| 実行中の reifu を見る・止める | `reifu ps` / `reifu cancel <id>` |
+| 設定（`.reifu.jsonc`）を各エージェントへ反映する | `reifu sync`（事前確認は `reifu sync --dry-run`） |
+| 状態とドリフトを確かめる | `reifu status`（機械向けは `--json`） |
+| 検証（フォーマット・vet・テスト・機密スキャン） | `reifu hook verify` |
+
+`<agent>` は `claude` / `codex` / `gemini` / `agy`。`.reifu.jsonc` に `runner.agent` がなければ `--agent` は必須。
+
+## 間違えやすい点
+
+* **素の `reifu run` は全フェーズが対象になる**。新しく足したフェーズだけを回すときは必ず `--skip-completed` を付ける。`--phase` を並べて順に回さない。
+* **`--skip-completed` と `--resume` は併用できない**。止まったランは `--resume`、新しく足したフェーズは `--skip-completed`。
+* **生成されたファイルを直接書き換えない**。正本を直して `reifu sync` する。
+  * `.claude/settings.json`・`.codex/config.toml`・`.gemini/settings.json` → 正本は `.reifu.jsonc`
+  * `.agents/rules/reifu-agent.md` → 正本は `docs/agents/agy.md`
+  * `.claude/skills/<name>` → 正本は `.agents/skills/<name>/`
+* **行動規範の置き場所**: 全エージェント共通は `CORE.md`。`CLAUDE.md`・`AGENTS.md`（Codex）・`GEMINI.md`・`docs/agents/agy.md` はエージェントごとの追加だけを書く。
+* **`reifu run` の担当として呼ばれているとき**（実装・レビューのステップの中）は、`reifu run` / `reifu feature` / `reifu phase mark` を呼ばない。ランは reifu が進める。
+
+## 止まったとき
+
+終了コードと最後のメッセージで判断する。メッセージに次の手順が書かれていれば従う。
+
+| 症状（メッセージ） | 対処 |
+| :---- | :---- |
+| `step timed out after 30m0s` | `reifu run --resume --timeout 60m`（実装が途中まで進んでいれば変更は作業ツリーに残っている） |
+| `Git worktree has uncommitted changes ... use --resume --allow-dirty` | 差分がそのランの作業なら `reifu run --resume --allow-dirty` |
+| `<agent> hit its usage limit` / `<agent> is at its usage limit` | 復帰を待つか別のエージェントを選ぶ。復帰済みなのに止まるときは `reifu limits clear <agent>` |
+| `missing design agent; specify --agent or set runner.agent` | `--agent <agent>` を付ける |
+| `review_failed`（レビューの差し戻しが上限に達した） | `reifu logs --review` で指摘を読み、直してから `reifu run --resume --allow-dirty` |
+| `implement_incomplete` | 実装ログ（`reifu logs --phase <name>`）を読み、原因を解消して `reifu run --resume` |
+| `gate_failed` | ゲートの出力を見て直し、`reifu run --resume` |
+| `BLOCKED_REPORT.md` がある | 中身を読み、原因を解消してファイルを取り除いてから `reifu run --resume` |
+
+終了コード: `0` 成功 / `1` 引数・設定・I/O のエラー / `2` 安全停止（ドリフト、`hook verify` 失敗、`run` の停止など） / `3` `link --check` のリンク不整合。
+
+## `reifu feature` を非対話で使う
+
+`--json` を付けると結果が JSON 1 つで返る。`status` を見る。
+
+* `completed`: 仕様書・フェーズがコミット済み（`commit` にハッシュ）。続けて `reifu run --skip-completed`。
+* `waiting_input`: 設計担当から質問がある（`pending_questions`）。人に確かめてから `reifu feature --resume --reply "<回答>"`（長ければ `--reply-file`）。
+* `failed` / `blocked`: `error` を読む。
+
+`--single-turn` を付けると、設計担当が質問した時点で止まる。
+
+## `--json` の扱い
+
+`--json` のときは標準出力に JSON だけが出る。進捗やログは標準エラーに出るので、標準出力と標準エラーを分けて受け取る。
