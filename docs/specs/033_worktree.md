@@ -208,7 +208,7 @@ bare 構成の親ディレクトリ（`BareRoot`）からエージェントを�
 - [x] `SyncRoot` で bare ルートへの薄い入口ファイル・Stop フックなしガードレール設定・スキルリンク展開、通常リポジトリと単独 bare クローンの拒否、単独 bare クローンの親への書き込み防止がテストで検証されている
 
 ### 4.2 CLI 統合・ドキュメント（Phase 41）
-- [ ] `reifu worktree add` / `list` / `remove` / `open` / `sync-root` が CLI に登録され、ヘルプ表示・`--dry-run`・`--json`（`stdout` 非汚染）が動作する
-- [ ] `reifu worktree add` で新ワークツリーへの `link`・`sync`・（有効時の）`trust` 自動連携が結合テストで検証されている
-- [ ] `README.md`・`HOWTO.md`・`.agents/skills/reifu/SKILL.md`・`docs/design/02_data_modeling.md`・`docs/design/03_architecture.md` が最新仕様に更新されている
-- [ ] `gofmt -s -w . && go vet ./...`・`go test ./...`・`CGO_ENABLED=0 go build ./cmd/reifu`・`reifu scan` がすべて成功する
+- [x] `reifu worktree add` / `list` / `remove` / `open` / `sync-root` が CLI に登録され、ヘルプ表示・`--dry-run`・`--json`（`stdout` 非汚染）が動作する
+- [x] `reifu worktree add` で新ワークツリーへの `link`・`sync`・（有効時の）`trust` 自動連携が結合テストで検証されている
+- [x] `README.md`・`HOWTO.md`・`.agents/skills/reifu/SKILL.md`・`docs/design/02_data_modeling.md`・`docs/design/03_architecture.md` が最新仕様に更新されている
+- [x] `gofmt -s -w . && go vet ./...`・`go test ./...`・`CGO_ENABLED=0 go build ./cmd/reifu`・`reifu scan` がすべて成功する

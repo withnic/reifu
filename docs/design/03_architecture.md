@@ -78,7 +78,7 @@ reifu/
 │   │   ├── logs_cmd.go
 │   │   ├── lessons_cmd.go
 │   │   ├── phase_cmd.go
-│   │   ├── worktree_cmd.go             # `reifu worktree`（add / list / remove / open）の CLI
+│   │   ├── worktree_cmd.go             # `reifu worktree`（add / list / remove / open / sync-root）の CLI
 │   │   └── version_cmd.go
 │   ├── runner/
 │   │   ├── runner.go                   # フェーズ実行→レビュー（差し戻し/--fix）→コミット自動ループ・中断再開・レポート生成
@@ -243,6 +243,8 @@ reifu/
 * **I/O ストリーム分離**: `--json` フラグ指定時、標準出力（`stdout`）には単一の JSON 値を出力する。`sync` とセットアップの警告はレポートの `warnings` に格納し、その他の診断テキストは標準エラー出力（`stderr`）へ送る。
 
 `reifu worktree sync-root` では bare ルート直下の `.reifu.lock` を取得し、生成した設定の同期状態を同じルートの `.reifu.state.json` に保存する。
+
+`worktree add` は CLI から `internal/worktree` に設定処理をコールバックとして渡す。新ワークツリーで既存のリンク構築と設定同期を使い、信頼が有効なら `reifu trust` と共通の登録処理を呼ぶ。Git 操作、コピー、フックとエディタの起動は `internal/worktree` が担当する。
 
 ## **4.5 テンプレートデリミタの衝突回避とデータ制約**
 

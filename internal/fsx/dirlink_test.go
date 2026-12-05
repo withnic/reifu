@@ -309,6 +309,29 @@ func TestRemoveDirLinkKeepsSources(t *testing.T) {
 	requireSkillFile(t, root, "custom/skills/a/SKILL.md", "custom")
 }
 
+func TestRemoveEmptyDirTreeKeepsFilesAndLinkTargets(t *testing.T) {
+	root := t.TempDir()
+	tree := filepath.Join(root, "worktree")
+	putSkillFile(t, root, "source/SKILL.md", "skill")
+	putSkillFile(t, tree, "local.txt", "local data")
+	installTestDirLink(t, filepath.Join(tree, "link"), filepath.Join(root, "source"))
+	if err := RemoveEmptyDirTree(tree); err == nil {
+		t.Fatal("removed a tree with an ordinary file")
+	}
+	requireSkillFile(t, tree, "local.txt", "local data")
+	requireSkillFile(t, tree, "link/SKILL.md", "skill")
+	if err := os.Remove(filepath.Join(tree, "local.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveEmptyDirTree(tree); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(tree); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("worktree directory remains: %v", err)
+	}
+	requireSkillFile(t, root, "source/SKILL.md", "skill")
+}
+
 func TestDiscoverSkillsSkipsUnusableNames(t *testing.T) {
 	root := t.TempDir()
 	names := []string{"ok", "a..b"}

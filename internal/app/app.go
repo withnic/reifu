@@ -40,6 +40,7 @@ Commands:
   sandbox        Show or change agent network access (network [on|off])
   codex          Register project trust in Codex (trust [dir])
   trust [dir]    Check and register project trust in every agent (--agent, --dry-run)
+  worktree       Manage Git worktrees (add, list, remove, open, sync-root)
   limits         Show agents at their usage limit or clear one (clear <agent>)
   gate           Show the gate commands or approve them (approve)
   status [dir]   Show environment, link, and sync status (--json, --quiet)
@@ -113,6 +114,8 @@ func (c CLI) run(args []string) error {
 		return c.codex(args[1:])
 	case "trust":
 		return c.trust(args[1:])
+	case "worktree":
+		return c.worktree(args[1:])
 	case "limits":
 		return c.limits(args[1:])
 	case "gate":
@@ -166,7 +169,7 @@ func (c CLI) help(args []string) error {
 		}
 	case "new", "init", "link", "sync", "status", "version", "update", "run", "ps", "cancel", "feature", "logs", "scan", "limits", "gate", "trust":
 		return c.run([]string{args[0], "--help"})
-	case "preset", "subagent", "hook", "phase", "sandbox", "codex", "spec":
+	case "preset", "subagent", "hook", "phase", "sandbox", "codex", "spec", "worktree":
 		if len(args) >= 2 {
 			return c.run([]string{args[0], args[1], "--help"})
 		}

@@ -42,16 +42,7 @@ func (c CLI) trust(args []string) error {
 		names = store.Targets(agentNames(cfg.Agents.Targets))
 	}
 
-	report := trustReport{Agents: []agenttrust.Result{}}
-	var failed []error
-	for _, name := range names {
-		result, err := store.Trust(name, root, *dryRun)
-		if err != nil {
-			result.Error = err.Error()
-			failed = append(failed, fmt.Errorf("%s: %w", name, err))
-		}
-		report.Agents = append(report.Agents, result)
-	}
+	report, failed := registerTrust(store, root, names, *dryRun)
 	err = errors.Join(failed...)
 	if *asJSON {
 		return errors.Join(err, writeJSON(c.Stdout, report))
@@ -78,6 +69,20 @@ func (c CLI) trust(args []string) error {
 		_, err = fmt.Fprintln(c.Stdout, "信頼を確かめるエージェントがありません")
 	}
 	return err
+}
+
+func registerTrust(store agenttrust.Store, root string, names []string, dryRun bool) (trustReport, []error) {
+	report := trustReport{Agents: []agenttrust.Result{}}
+	var failed []error
+	for _, name := range names {
+		result, err := store.Trust(name, root, dryRun)
+		if err != nil {
+			result.Error = err.Error()
+			failed = append(failed, fmt.Errorf("%s: %w", name, err))
+		}
+		report.Agents = append(report.Agents, result)
+	}
+	return report, failed
 }
 
 func agentNames[T ~string](agents []T) []string {

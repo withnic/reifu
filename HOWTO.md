@@ -181,6 +181,51 @@ reifu phase list       # 台帳から引き継がれた完了状態を確認
 
 フェーズの完了状態は Git に含まれる台帳 `prompts/phases/completed.json` に記録されているため、`git clone` し直してランの記録が空になっても完了済みフェーズはそのまま維持されます。`reifu status --json` の `runner.pending_phases` や既定の `reifu run` は未完了フェーズだけを対象にし、完了済みのフェーズは新しいランの記録から除外します。
 
+### Git ワークツリーを作成・管理する
+
+bare 構成では、親ディレクトリに `.bare/`、そこを指す `.git` ファイル、既存の `main/` ワークツリーを置く。親または `main/` から実行できる。
+
+```shell
+reifu worktree add topic -b feat/topic --from main
+reifu worktree list
+reifu worktree open topic --dry-run
+reifu worktree open topic
+reifu worktree sync-root --dry-run
+reifu worktree sync-root
+reifu worktree remove topic --delete-branch
+```
+
+作成先は bare 構成なら親直下の `topic/`、通常構成ならリポジトリの隣の `<repo>-topic/`。`--path` で変更できる。`open` と `remove` はディレクトリ名、ブランチ名、パスで対象を指定できる。削除は対象のワークツリー外から行う。`--delete-branch` はマージ済みブランチも削除し、`--force` を併用すると未マージのブランチや変更を含むワークツリーも削除できる。
+
+`sync-root` は bare 構成の親に各エージェントの短い入口ファイル、検証フックを省いた権限設定、スキルリンクを展開する。親から実行すると `main` または `master` のワークツリーの設定を優先し、ワークツリー内から実行するとそのワークツリーの設定を使う。
+
+元ワークツリーの `.reifu.jsonc` で作成時の処理を設定する。
+
+```jsonc
+{
+  "worktree": {
+    "copy_files": [".env", ".env.local"],
+    "trust": false,
+    "post_create": ["pwsh", "-File", "./scripts/worktree-setup.ps1"],
+    "open_command": ["zed", "-n"]
+  }
+}
+```
+
+コピー元は bare 構成の親、元ワークツリーの順に探す。コピー先に同名ファイルがある場合やコピー元が見つからない場合はスキップする。新ワークツリーに `.reifu.jsonc` があればリンクを構築して設定を同期し、`.reifu.state.json` を作る。`--trust` または `worktree.trust: true` で利用者設定に新しいパスの信頼を登録し、`--no-trust` で省略できる。
+
+`post_create` は新ワークツリーをカレントディレクトリとして、配列の先頭を実行ファイル、残りを引数として実行する。`--no-hook` で省略できる。フックが失敗すると、コマンドはエラーを返し、作成済みワークツリーが残る。
+
+| 環境変数 | 値 |
+| :---- | :---- |
+| `REIFU_WORKTREE_PATH` | 新ワークツリーの絶対パス |
+| `REIFU_WORKTREE_NAME` | `add` に渡した名前 |
+| `REIFU_WORKTREE_BRANCH` | チェックアウトしたブランチ |
+| `REIFU_WORKTREE_SOURCE` | 元ワークツリーの絶対パス。元がなければ空 |
+| `REIFU_WORKTREE_BARE_ROOT` | bare 構成の親の絶対パス。通常構成では空 |
+
+`open` と `add --open` では `--editor`、環境変数 `REIFU_EDITOR`（例 `code -n`）、`worktree.open_command` の順でエディタを選ぶ。ワークツリーの絶対パスが末尾に 1 引数として渡る。`--json` の結果は標準出力に、フックの出力や警告は標準エラーに出る。`add`、`remove`、`open`、`sync-root` は `--dry-run` で事前確認できる。
+
 ### ハードリンク構成の既存プロジェクトを CORE.md 構成へ移す
 
 `AGENTS.md` を `CLAUDE.md` / `GEMINI.md` へハードリンクする古い構成（`links.targets: ["CLAUDE.md", "GEMINI.md"]`、`CORE.md` なし）のプロジェクトは、そのまま `reifu sync`・`reifu link`・`reifu status`・`reifu preset apply`・`reifu subagent init`・`reifu run` で動き続けます。reifu は既存の `.reifu.jsonc` もファイルも書き換えません。エージェントごとに違う指示を書きたいときは、次の手順で手動で移します（`AGENTS.md` に書き足した内容の振り分けは機械では決められないため、自動移行のコマンドはありません）。

@@ -23,6 +23,8 @@
 
 `reifu worktree sync-root` は、元ワークツリーの設定から生成した出力の同期状態を bare ルート直下の `.reifu.state.json` に保存する。実行中の排他には同じディレクトリの `.reifu.lock` を使う。
 
+`reifu worktree add` は新ワークツリーの `.reifu.jsonc` を使ってリンクを構築し、そのワークツリーに同期状態を保存する。元ワークツリーの任意設定 `worktree` は `copy_files`（相対パス配列）、`trust`（既定で無効）、`post_create` と `open_command`（コマンド引数配列）を持つ。信頼登録が有効な場合は利用者設定へ書き込み、登録失敗は `--json` の `trust_errors` と標準エラーに記録する。JSON 形式は [仕様 033](../specs/033_worktree.md#38-json-出力スキーマ) を参照。
+
 # **2\. `.reifu.jsonc` スキーマ定義**
 
 ## **2.1 ファイルフォーマット仕様**
@@ -503,7 +505,7 @@ type ReifuConfig struct {
 | `reifu phase list [dir]` | `--json` | 現在のフェーズごとに台帳とラン履歴から完了／未完了と決め手（`ledger` / `run` / `none`）と実装・レビューのコミットを表示。台帳のみに残る項目は `orphans` として出力。 |
 | `reifu phase mark <name>...` | `--dir <dir>` / `--no-commit` / `--dry-run` / `--json` | 指定フェーズを `prompts/phases/completed.json` に `completed`（`source: "manual"`）で記録し、既定では台帳ファイルのみを固定メッセージ `chore(phase): mark completed <name>[, ...]` でコミット。 |
 | `reifu phase unmark <name>...` | `--dir <dir>` / `--no-commit` / `--dry-run` / `--json` | 指定フェーズを `prompts/phases/completed.json` に `pending`（`source: "manual"`）で記録し、既定では台帳ファイルのみを固定メッセージ `chore(phase): mark pending <name>[, ...]` でコミット。 |
-| `reifu worktree <add\|list\|remove\|open\|sync-root>` | `add`: `-b <branch>` / `--from <ref>` / `--path <dir>` / `--trust` / `--no-trust` / `--no-hook` / `--open` / `--editor <cmd>` / `--dry-run` / `--json`<br>`list`: `--json`<br>`remove`: `--force` / `--delete-branch` / `--dry-run` / `--json`<br>`open`: `--editor <cmd>` / `--dry-run` / `--json`<br>`sync-root`: `--dry-run` / `--json` | Git ワークツリーの作成・一覧・削除・エディタ起動・bare ルート同期を統合管理（仕様 033）。bare 構成・通常構成の両対応で、`add` 時に `worktree.copy_files` のコピー、`reifu link` / `reifu sync`、`reifu trust`、`worktree.post_create` フック実行、エディタ起動まで一括で行う。`sync-root` で bare ルート直下に薄い入口ファイル・安全ガードレール・スキルリンクを展開。 |
+| `reifu worktree <add\|list\|remove\|open\|sync-root>` | `add`: `-b <branch>`（`--branch`）/ `--from <ref>` / `--path <dir>` / `--trust` / `--no-trust` / `--no-hook` / `--open` / `--editor <cmd>` / `--dry-run` / `--json`<br>`list`: `--json`<br>`remove`: `--force` / `--delete-branch` / `--dry-run` / `--json`<br>`open`: `--editor <cmd>` / `--dry-run` / `--json`<br>`sync-root`: `--dry-run` / `--json` | `add` は bare 構成・通常構成に対応し、コピーと新ワークツリーのリンク構築・設定同期を行う。信頼登録とフックの実行は設定とフラグに従い、`--open` でエディタを起動する。`sync-root` は bare ルート直下に入口ファイル・権限設定・スキルリンクを展開する（仕様 033）。 |
 | `reifu version --check` | `--json` | GitHub Releases の最新正式版と現在の版を比較する。 |
 | `reifu update` | `--dry-run` / `--json` | 最新版の配布物を SHA-256 で照合し、実行ファイルを交換して起動確認する。 |
 

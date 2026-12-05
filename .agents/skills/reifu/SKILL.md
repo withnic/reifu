@@ -20,6 +20,7 @@ description: reifu CLI の使い方（機能の設計 reifu feature、フェー�
 | フェーズの完了状態を見る | `reifu phase list` |
 | ランの進捗・レビュー結果を見る | `reifu logs` / `reifu logs --review` |
 | 実行中の reifu を見る・止める | `reifu ps` / `reifu cancel <id>` |
+| Git ワークツリーを作成・一覧・削除・開く・親同期する | `reifu worktree <add\|list\|remove\|open\|sync-root>` |
 | 設定（`.reifu.jsonc`）を各エージェントへ反映する | `reifu sync`（事前確認は `reifu sync --dry-run`） |
 | 状態とドリフトを確かめる | `reifu status`（機械向けは `--json`） |
 | 検証（フォーマット・vet・テスト・機密スキャン） | `reifu hook verify` |

@@ -531,6 +531,49 @@ func removeDirEntry(path string) error {
 	return removeTemp(path)
 }
 
+// RemoveEmptyDirTree removes directories and link entries without following
+// links. It refuses to remove a tree containing any ordinary files.
+func RemoveEmptyDirTree(root string) error {
+	info, err := os.Lstat(root)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() || isDirReparsePoint(info, root) {
+		return fmt.Errorf("%q is not an ordinary directory", root)
+	}
+	var entries []string
+	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		linked := isDirReparsePoint(info, path)
+		if !entry.IsDir() && !linked {
+			return fmt.Errorf("unexpected file %q remains", path)
+		}
+		entries = append(entries, path)
+		if linked && entry.IsDir() {
+			return fs.SkipDir
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	for i := len(entries) - 1; i >= 0; i-- {
+		if err := removeTemp(entries[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 var errNonRegularSkillEntry = errors.New("skill tree contains a link or special file")
 
 func validateSkillTree(root, src string) error {

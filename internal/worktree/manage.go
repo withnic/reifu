@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/withnic/reifu/internal/fsx"
 	"github.com/withnic/reifu/internal/model"
 	"github.com/withnic/reifu/internal/sysenv"
 )
@@ -57,6 +58,10 @@ func Remove(ctx context.Context, opts RemoveOptions) (model.WorktreeRemoveResult
 	}
 	if _, err := git(ctx, repo.Dir, append(args, "--", entry.Path)...); err != nil {
 		return result, err
+	}
+	// Git for Windows can leave behind junctions and their parent directories.
+	if err := fsx.RemoveEmptyDirTree(entry.Path); err != nil {
+		return result, fmt.Errorf("worktree %q removed from Git but directory cleanup failed: %w", entry.Path, err)
 	}
 	if deleteBranch {
 		flag := "-d"

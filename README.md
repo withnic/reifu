@@ -99,6 +99,7 @@ reifu sync
 | `reifu sandbox network [on\|off] [dir]` | ネットワーク設定を照会・変更し、変更時に同期（`--json` 対応） |
 | `reifu codex trust [dir]` | Codex の利用者設定にプロジェクトの信頼を登録（`--dry-run`、`--json` 対応） |
 | `reifu trust [dir]` | Claude Code・Codex・Gemini CLI・Antigravity の利用者設定にプロジェクトの信頼を登録（`--agent`、`--dry-run`、`--json` 対応） |
+| `reifu worktree <add\|list\|remove\|open\|sync-root>` | Git ワークツリーの作成と初期設定、一覧、削除、エディタ起動、bare ルートの同期 |
 | `reifu limits [clear <agent>]` | 利用の上限中のエージェントと復帰する時刻を表示・上限を解除（`--json` 対応） |
 | `reifu gate [approve]` | コミットの前に reifu が動かす検査（ゲート）と承認の状態を表示・承認（`--json` 対応） |
 | `reifu sync [dir]` | `.reifu.jsonc` を各エージェント設定へ非破壊コンパイル（`--import`, `--dry-run`, `--no-hooks` 対応） |
