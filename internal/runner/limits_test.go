@@ -96,7 +96,7 @@ func TestRunRefusesAgentsAtTheirUsageLimit(t *testing.T) {
 	}
 
 	// A dry run only warns.
-	opts.NoReview, opts.Implementer, opts.Reviewer, opts.DryRun = false, "codex", "builder", true
+	opts.NoReview, opts.Implementer, opts.Reviewer, opts.DryRun, opts.Force = false, "codex", "builder", true, true
 	progress.Reset()
 	if _, err := Run(context.Background(), opts); err != nil || !strings.Contains(progress.String(), "warning: codex is at its usage limit until") {
 		t.Fatalf("dry run: %v\n%s", err, progress)

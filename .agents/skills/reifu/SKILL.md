@@ -12,8 +12,8 @@ description: reifu CLI の使い方（機能の設計 reifu feature、フェー�
 | やりたいこと | コマンド |
 | :---- | :---- |
 | 機能を設計してフェーズを作る | `reifu feature --agent <agent> --file <要件.md>`（要件は位置引数でも可） |
-| 作ったフェーズ（未完了のものだけ）を実装・レビューする | `reifu run --agent <agent> --reviewer <agent> --skip-completed` |
-| 1 つのフェーズだけやり直す | `reifu run --agent <agent> --reviewer <agent> --phase <name>` |
+| 作ったフェーズ（未完了のものだけ）を実装・レビューする | `reifu run --agent <agent> --reviewer <agent>` |
+| 完了済みのフェーズをやり直す | `reifu run --agent <agent> --reviewer <agent> --phase <name> --force` |
 | 止まったランを続ける | `reifu run --resume`（下の「止まったとき」を見る） |
 | 実行計画だけ見る（エージェントを動かさない） | `--dry-run` を付ける |
 | 実装前に仕様だけレビューする | `reifu spec review --agent <agent> --reviewer <agent>` |
@@ -28,8 +28,8 @@ description: reifu CLI の使い方（機能の設計 reifu feature、フェー�
 
 ## 間違えやすい点
 
-* **素の `reifu run` は全フェーズが対象になる**。新しく足したフェーズだけを回すときは必ず `--skip-completed` を付ける。`--phase` を並べて順に回さない。
-* **`--skip-completed` と `--resume` は併用できない**。止まったランは `--resume`、新しく足したフェーズは `--skip-completed`。
+* **`reifu run` は既定で完了済みフェーズをスキップする**。新しく足したフェーズだけを回すときは素の `reifu run` でよい（`--phase` を並べて順に回さない）。完了済みフェーズを本当に再実行したいときだけ `--force` を付ける。
+* **`--force` と `--resume` は併用できない**。止まったランは `--resume`、完了済みフェーズのやり直しは `--force`。
 * **生成されたファイルを直接書き換えない**。正本を直して `reifu sync` する。
   * `.claude/settings.json`・`.codex/config.toml`・`.gemini/settings.json` → 正本は `.reifu.jsonc`
   * `.agents/rules/reifu-agent.md` → 正本は `docs/agents/agy.md`
@@ -58,7 +58,7 @@ description: reifu CLI の使い方（機能の設計 reifu feature、フェー�
 
 `--json` を付けると結果が JSON 1 つで返る。`status` を見る。
 
-* `completed`: 仕様書・フェーズがコミット済み（`commit` にハッシュ）。続けて `reifu run --skip-completed`。
+* `completed`: 仕様書・フェーズがコミット済み（`commit` にハッシュ）。続けて `reifu run`。
 * `waiting_input`: 設計担当から質問がある（`pending_questions`）。人に確かめてから `reifu feature --resume --reply "<回答>"`（長ければ `--reply-file`）。
 * `failed` / `blocked`: `error` を読む。
 

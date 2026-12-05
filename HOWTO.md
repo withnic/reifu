@@ -114,7 +114,7 @@ reifu feature --agent codex
 
 設計担当は `prompts/add_feature.md` をもとに `docs/specs/` の仕様書、`docs/design/` の更新、`prompts/phases/` の実装フェーズを作成します。`prompts/spec_review.md` に仕様・設計の観点を、`prompts/review.md` に実装コードの観点を追記できます。既定ではレビューの指摘が設計担当または実装担当へ差し戻されます。`--review-retries` で回数を指定でき、`--fix` を付けるとレビューワーが直接修正します。
 
-`reifu feature` は設計レビュー合格後に成果物をコミットします（手動でコミットする場合は `--no-commit`）。作成したフェーズは `reifu run --agent codex --reviewer claude --skip-completed` で実装します。`--phase` で 1 件、`--from` で指定フェーズ以降を選べます。進捗やコードレビューの結果は `reifu logs` と `reifu logs --review` で確認できます。
+`reifu feature` は設計レビュー合格後に成果物をコミットします（手動でコミットする場合は `--no-commit`）。作成したフェーズは `reifu run --agent codex --reviewer claude` で実装します（既定で完了済みフェーズはスキップされます）。`--phase` で 1 件、`--from` で指定フェーズ以降を選べ、完了済みフェーズを強制的に再実行したい場合は `--force` を付けます。進捗やコードレビューの結果は `reifu logs` と `reifu logs --review` で確認できます。
 
 主担当の設定は `--agent` / `runner.agent` に統一されています。`reifu run --implementer` と `runner.implementer` は互換エイリアスです。それぞれ新旧の名前を同時に指定するとエラーになります。**JSON の破壊的変更**として、従来の `implementer` / `implement_agent` は `agent` に置き換わりました。
 
@@ -179,7 +179,7 @@ reifu status --quiet   # 異常なし（Exit 0）を確認
 reifu phase list       # 台帳から引き継がれた完了状態を確認
 ```
 
-フェーズの完了状態は Git に含まれる台帳 `prompts/phases/completed.json` に記録されているため、`git clone` し直してランの記録が空になっても完了済みフェーズはそのまま維持されます。`reifu status --json` の `runner.pending_phases` や `reifu run --skip-completed` は未完了フェーズだけを対象にし、完了済みのフェーズは新しいランの記録から除外します。
+フェーズの完了状態は Git に含まれる台帳 `prompts/phases/completed.json` に記録されているため、`git clone` し直してランの記録が空になっても完了済みフェーズはそのまま維持されます。`reifu status --json` の `runner.pending_phases` や既定の `reifu run` は未完了フェーズだけを対象にし、完了済みのフェーズは新しいランの記録から除外します。
 
 ### ハードリンク構成の既存プロジェクトを CORE.md 構成へ移す
 
@@ -571,13 +571,13 @@ reifu run --on-finish 'powershell -NoProfile -File ./slack-notify.ps1'
 
 異常終了、タイムアウト、Ctrl+C、`BLOCKED_REPORT.md` 検出時は実行を停止します。状態とログを確認し、停止原因を解消して `reifu run --resume` で中断したステップから続けます。`BLOCKED_REPORT.md` がある場合は内容を確認し、解消後に取り除きます。再開時は保存済みのレビュー・コミット設定が使われます。
 
-機能追加で `prompts/phases/` にフェーズを足したら、`reifu run --skip-completed` で新しいランを開始します。完了済みかどうかの判定は、Git 管理されるフェーズ完了台帳 `prompts/phases/completed.json`（時刻 `at`）と、`.reifu.run.json`・`.reifu/runs/<run_id>/run.json` の全ラン履歴（同一 `run_id` はチェックポイント優先・`started_at` の新しい順、同値は `run_id` 降順で各フェーズを含む最も新しいラン）のうち**新しい方**で行います（同時刻は台帳優先、大文字小文字非区別）。
+機能追加で `prompts/phases/` にフェーズを足したら、`reifu run` で新しいランを開始します（既定で完了済みフェーズをスキップします）。完了済みかどうかの判定は、Git 管理されるフェーズ完了台帳 `prompts/phases/completed.json`（時刻 `at`）と、`.reifu.run.json`・`.reifu/runs/<run_id>/run.json` の全ラン履歴（同一 `run_id` はチェックポイント優先・`started_at` の新しい順、同値は `run_id` 降順で各フェーズを含む最も新しいラン）のうち**新しい方**で行います（同時刻は台帳優先、大文字小文字非区別）。
 
 * ランの記録には実行対象の未完了フェーズだけが入ります。開始・終端イベント、`run --json`、`logs`、`status --json` の `latest_run`、`--on-finish` の件数も、そのランの記録に基づきます。対象がゼロなら空の完了済みランを保存し、終了コード `0` で終了します。
 * `reifu run` でフェーズが完了すると、`prompts/phases/completed.json` に `completed`（`source: "run"`, `run_id` 付き）を自動書き込みし、そのフェーズの最後のコミット（レビュー修正コミット、`--no-review` 時は実装コミット）に含めます（レビューでの修正がなくても台帳更新によりそのコミットが作られます）。`--no-commit` では書くだけでコミットせず、`--dry-run` では書きません。
 * 台帳ファイルがまだないプロジェクトで初めて書くとき（`run` のフェーズ完了または `phase mark` / `unmark`）は、先にラン履歴から完了済みフェーズを `source: "history"` として取り込み、同じコミットに含めます。
-* 読めない・壊れた `run.json` は stderr に 1 行ずつ警告を出して飛ばし（初回保存前の未作成ファイルは警告なし）、台帳も読めるラン記録もない場合は警告を出して全フェーズを実行します。破損した台帳は `run`・`phase` で上書き防止のため終了コード `1` になります（`status` は台帳を飛ばしてラン履歴のみで判定します）。
-* フェーズ本文の編集を反映して再実行するには `--phase <name>` を使います（やり直したランが失敗すると、新しいランの方が新しいため未完了に戻ります）。`--skip-completed` は `--phase` または `--from` と併用でき、指定範囲内の未完了フェーズだけが対象になります。`--resume` との併用はできません。
+* 読めない・壊れた `run.json` は stderr に 1 行ずつ警告を出して飛ばし（初回保存前の未作成ファイルは警告なし）、台帳も読めるラン記録もない場合は全フェーズを実行します。破損した台帳は `run`・`phase` で上書き防止のため終了コード `1` になります（`status` は台帳を飛ばしてラン履歴のみで判定します）。
+* 完了済みフェーズの本文編集を反映して再実行するには `--force` を付けます（1 件だけやり直すなら `--phase <name> --force`。やり直したランが失敗すると、新しいランの方が新しいため未完了に戻ります）。`--phase` または `--from` は既定では指定範囲内の未完了フェーズだけが対象になり、`--force` を付けると指定範囲内の完了済みフェーズも再実行します。`--force` と `--resume` の併用はできません。
 
 #### 以前のラン記録を手動で直す
 
@@ -597,10 +597,10 @@ reifu phase unmark 02_core                         # 間違えて mark したフ
 ```
 
 * **コミットの表示** — 完了と判定され、そのフェーズを含む最新ランでも完了している場合に、実装・レビューのコミットを表示します。コミットがない欄は表では `-` になり、`--json` では項目が省略されます。
-* **間違えて mark したときの直し方**: `reifu phase unmark <name>` を実行します。台帳に `status: "pending"`・`source: "manual"`・現在時刻が記録されるため、過去のランで完了していたフェーズであっても未完了に戻ります（その後の `reifu run --skip-completed` や `status --json` の `pending_phases` に再び現れます）。
+* **間違えて mark したときの直し方**: `reifu phase unmark <name>` を実行します。台帳に `status: "pending"`・`source: "manual"`・現在時刻が記録されるため、過去のランで完了していたフェーズであっても未完了に戻ります（その後の `reifu run` や `status --json` の `pending_phases` に再び現れます）。
 * **他ファイルに影響しない単独コミット**: `mark` / `unmark` は `git commit -- prompts/phases/completed.json` で台帳ファイルだけを対象にコミットするため、作業ツリーに他のステージ済み・未ステージ変更があってもそのまま残ります（コミットメッセージは `chore(phase): mark completed <name>...` / `chore(phase): mark pending <name>...`）。Git リポジトリ外では書くだけにし、標準エラーに未コミットの旨を表示します。台帳で既に同じ `status` のフェーズは `unchanged` になり、変更が 0 件ならコミットしません。
 * **ラン実行中の排他**: `reifu run` の実行中（`.reifu/run.lock` 取得中）は `mark` / `unmark` が終了コード `1` で拒否されます。`reifu phase list` は実行中でも利用できます。
-* **`git clone` し直したときの動き**: クローン直後は `.reifu.run.json` と `.reifu/runs/` が存在しませんが、Git に含まれる `prompts/phases/completed.json` から完了済みフェーズが判定されます。`reifu phase list` では決め手が `ledger` となり、`reifu run --skip-completed` は未完了のフェーズだけを実行します。
+* **`git clone` し直したときの動き**: クローン直後は `.reifu.run.json` と `.reifu/runs/` が存在しませんが、Git に含まれる `prompts/phases/completed.json` から完了済みフェーズが判定されます。`reifu phase list` では決め手が `ledger` となり、`reifu run` は未完了のフェーズだけを実行します。
 
 自動コミットを行う場合は、既定で未コミット変更のある Git 作業ツリーを拒否します。変更をコミットまたは退避するか、差分を確認して取り込む場合は `--allow-dirty`（再開時は `--resume --allow-dirty`）を指定します。両コマンドはホームディレクトリ直下を拒否します。ラン状態とログは `.reifu.run.json` と `.reifu/runs/` に保管され、reifu の自動コミット対象から除外されます（完了台帳 `prompts/phases/completed.json` は自動コミット対象に含まれます）。
 
@@ -631,7 +631,7 @@ Codex の信頼状態には `status --json` の `codex.trust` とランイベン
 2. `reifu status <dir> --json` で設定とランナーの状態を読む。`reifu sync <dir> --dry-run --json` は変更予定と警告を返し、`reifu sync <dir> --json` で適用する。
 3. `reifu link <dir> --check --json` は Exit 3 でも結果を取得できる。CORE.md 構成（`links.targets: []`）では `links` は空で、`skills` だけを見る。リンクを作成・修復するには `reifu link <dir> --json` を使う。
 4. `reifu run <dir> --agent codex --reviewer claude --stream-json --cancel-on-stdin-eof` を stdin パイプ付きで起動する。イベントは stdout から 1 行ずつ JSON として読み、stderr も並行して読む。中断するには親側の stdin 書き込みパイプを閉じ、終端イベントと終了コードを受け取る。`--dry-run --stream-json` では `run_plan` が 1 行返る。
-5. 機能追加でフェーズを足した後は、`status --json` の `runner.pending_phases` を見る。Git 管理の台帳 `prompts/phases/completed.json`（時刻 `at`）と、`.reifu.run.json`・`.reifu/runs/<run_id>/run.json` の全ラン履歴（同一 `run_id` はチェックポイント優先、`started_at` 降順・同値は `run_id` 降順で各フェーズを含む最も新しいラン）のうち新しい方で判定し（同時刻は台帳優先）、未完了の名前が昇順で並ぶ。読めない・壊れた `run.json` や破損した台帳は警告を出さずに飛ばし、全完了なら `[]`、台帳も読めるラン記録もなければ `runner.phases` と同じになる。残りを実行するには手順 4 のコマンドに `--skip-completed` を付ける。開始・終端イベントの `state.phases`、フェーズイベントの `phase_index` / `phase_total`、終了フックの件数はそのランの実行対象だけを数える。プロジェクト全体の完了状態、決め手（`ledger` / `run` / `none`）、コミット（`implement_commit` / `review_commit`）、`orphans` の一覧には `reifu phase list <dir> --json`、手動での完了・未完了切替には `reifu phase mark / unmark <name>... --dir <dir> --json` を使う。
+5. 機能追加でフェーズを足した後は、`status --json` の `runner.pending_phases` を見る。Git 管理の台帳 `prompts/phases/completed.json`（時刻 `at`）と、`.reifu.run.json`・`.reifu/runs/<run_id>/run.json` の全ラン履歴（同一 `run_id` はチェックポイント優先、`started_at` 降順・同値は `run_id` 降順で各フェーズを含む最も新しいラン）のうち新しい方で判定し（同時刻は台帳優先）、未完了の名前が昇順で並ぶ。読めない・壊れた `run.json` や破損した台帳は警告を出さずに飛ばし、全完了なら `[]`、台帳も読めるラン記録もなければ `runner.phases` と同じになる。残りを実行するには手順 4 のコマンドをそのまま実行する（既定で完了済みをスキップする。完了済みも再実行するときは `--force` を付ける）。開始・終端イベントの `state.phases`、フェーズイベントの `phase_index` / `phase_total`、終了フックの件数はそのランの実行対象だけを数える。プロジェクト全体の完了状態、決め手（`ledger` / `run` / `none`）、コミット（`implement_commit` / `review_commit`）、`orphans` の一覧には `reifu phase list <dir> --json`、手動での完了・未完了切替には `reifu phase mark / unmark <name>... --dir <dir> --json` を使う。
 
 機能追加は `reifu feature --dir ./my-app --agent codex --stream-json --file requirements.md` で開始します。stdout の各行を JSON イベントとして読み、stderr の診断も並行して読みます。`feature_waiting_input`（Exit 0）を受け取ったら `questions` と `message` を表示し、回答後に次のプロセスを起動します。
 

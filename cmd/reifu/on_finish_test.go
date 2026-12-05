@@ -162,8 +162,8 @@ func TestRunOnFinishCLI(t *testing.T) {
 		{"blocked", "blocked", "BLOCKED_REPORT.md", 2, 0, 2, nil},
 		{"canceled", "failed", "context canceled", 2, 0, 2, []string{"--cancel-on-stdin-eof"}},
 		{"timed out", "failed", "context deadline exceeded", 2, 0, 2, []string{"--timeout=300ms"}},
-		{"all skipped", "completed", "", 0, 0, 0, []string{"--skip-completed"}},
-		{"one skipped", "completed", "", 0, 1, 1, []string{"--skip-completed", "--json"}},
+		{"all skipped", "completed", "", 0, 0, 0, nil},
+		{"one skipped", "completed", "", 0, 1, 1, []string{"--json"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := phaseCLI(t)

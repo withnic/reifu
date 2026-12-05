@@ -79,8 +79,8 @@ reifu logs -f          # 実行中の実装ログを追従表示
 # 5. 途中停止した場合は原因解消後に中断ステップから再開
 reifu run --resume --allow-dirty
 
-# 6. 機能追加でフェーズを足したら、未完了フェーズだけを実行・記録
-reifu run --skip-completed --agent codex --reviewer claude
+# 6. 機能追加でフェーズを足したら、そのまま実行（既定で未完了フェーズだけを実行・記録。完了済みも再実行する場合は --force）
+reifu run --agent codex --reviewer claude
 
 # 7. .reifu.jsonc を編集したら各エージェント設定へ反映
 reifu sync

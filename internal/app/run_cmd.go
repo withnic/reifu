@@ -87,7 +87,7 @@ func (c CLI) runPhases(args []string) (runErr error) {
 	f.BoolVar(&opts.NoCommit, "no-commit", false, "skip automatic Git commits")
 	f.BoolVar(&opts.AllowDirty, "allow-dirty", false, "allow starting with uncommitted changes")
 	f.BoolVar(&opts.Resume, "resume", false, "resume the latest run from its checkpoint")
-	f.BoolVar(&opts.SkipCompleted, "skip-completed", false, "record and run only unfinished phases in the selected range; see phase list for project-wide status")
+	f.BoolVar(&opts.Force, "force", false, "re-run completed phases in the selected range instead of skipping them")
 	f.DurationVar(&opts.Timeout, "timeout", runner.DefaultTimeout, "timeout per agent step (0 for unlimited; default: workflow.step_timeout, else 30m)")
 	f.BoolVar(&opts.DryRun, "dry-run", false, "show the plan without running agents or writing files")
 	f.Var((*notifyFlag)(&opts.Notify), "notify", "notify on completion or stop (off, end, phase; bare flag means end)")
@@ -265,9 +265,17 @@ func (c CLI) runPhases(args []string) (runErr error) {
 				}
 			}
 		}
-		return c.printRunState(plan.State)
+		return errors.Join(c.printRunState(plan.State), printSkippedPhases(c.Stdout, result.Skipped))
 	case result.State != nil:
-		return errors.Join(err, c.printRunState(*result.State))
+		return errors.Join(err, c.printRunState(*result.State), printSkippedPhases(c.Stdout, result.Skipped))
 	}
+	return err
+}
+
+func printSkippedPhases(w io.Writer, skipped []string) error {
+	if len(skipped) == 0 {
+		return nil
+	}
+	_, err := fmt.Fprintf(w, "スキップ: 完了済み %d 件（%s。再実行するには --force）\n", len(skipped), runner.FormatSkippedPhases(skipped))
 	return err
 }

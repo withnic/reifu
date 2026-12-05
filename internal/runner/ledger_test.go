@@ -124,9 +124,9 @@ func TestLedgerValidation(t *testing.T) {
 	if !slices.Equal(status.PendingPhases, []string{"02_beta"}) {
 		t.Fatalf("status should ignore the corrupt ledger, got %v", status.PendingPhases)
 	}
-	for _, mode := range []string{"dry-run", "run", "resume", "skip-completed"} {
+	for _, mode := range []string{"dry-run", "run", "resume", "force"} {
 		o := opts
-		o.DryRun, o.Resume, o.SkipCompleted = mode == "dry-run", mode == "resume", mode == "skip-completed"
+		o.DryRun, o.Resume, o.Force = mode == "dry-run", mode == "resume", mode == "force"
 		_, err := Run(context.Background(), o)
 		if err == nil || model.ExitCodeOf(err) != model.ExitGeneral || !strings.Contains(err.Error(), ledgerPath) {
 			t.Fatalf("%s with corrupt ledger: %v", mode, err)
@@ -381,15 +381,13 @@ func TestRunWritesLedger(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// Re-run with --resume on a completed checkpoint and with --skip-completed.
+		// Re-run with --resume on a completed checkpoint and with default skip-completed.
 		if _, err := Run(context.Background(), resume); err != nil {
 			t.Fatalf("%v\n%s", err, progress)
 		}
-		skip := opts
-		skip.SkipCompleted = true
-		res, err := Run(context.Background(), skip)
+		res, err := Run(context.Background(), opts)
 		if err != nil || len(res.State.Phases) != 0 {
-			t.Fatalf("skip-completed: %+v (%v)\n%s", res.State, err, progress)
+			t.Fatalf("default skip-completed: %+v (%v)\n%s", res.State, err, progress)
 		}
 		after, err := os.ReadFile(filepath.Join(opts.Root, filepath.FromSlash(ledgerPath)))
 		if err != nil || string(after) != string(before) {
@@ -397,12 +395,11 @@ func TestRunWritesLedger(t *testing.T) {
 		}
 	})
 
-	t.Run("--skip-completed omits ledger-only phases", func(t *testing.T) {
+	t.Run("default run omits ledger-only phases", func(t *testing.T) {
 		opts, progress := fixture(t, true)
 		writeLedgerFixture(t, opts.Root, `{"version":1,"phases":{"01_ALPHA":{"status":"completed","at":"2026-11-29T01:00:00Z","source":"manual"}}}`+"\n")
 		gitOK(t, opts.Root, "add", ledgerPath)
 		gitOK(t, opts.Root, "commit", "-m", "ledger")
-		opts.SkipCompleted = true
 		res, err := Run(context.Background(), opts)
 		if err != nil {
 			t.Fatalf("%v\n%s", err, progress)
@@ -437,15 +434,13 @@ func TestRunWritesLedger(t *testing.T) {
 		}
 	})
 
-	t.Run("--resume succeeds after --skip-completed skipped a ledger-only phase", func(t *testing.T) {
+	t.Run("--resume succeeds after default run skipped a ledger-only phase", func(t *testing.T) {
 		opts, progress := fixture(t, true)
 		writeLedgerFixture(t, opts.Root, `{"version":1,"phases":{"01_alpha":{"status":"completed","at":"2026-11-29T01:00:00Z","source":"manual"}}}`+"\n")
 		gitOK(t, opts.Root, "add", ledgerPath)
 		gitOK(t, opts.Root, "commit", "-m", "ledger")
 		t.Setenv("REIFU_HELPER_MODE", "fail-review")
-		skip := opts
-		skip.SkipCompleted = true
-		if _, err := Run(context.Background(), skip); err == nil {
+		if _, err := Run(context.Background(), opts); err == nil {
 			t.Fatal("expected 02_beta review to fail")
 		}
 		t.Setenv("REIFU_HELPER_MODE", "")
@@ -629,4 +624,20 @@ func TestPhaseMarkAndListEdgeCases(t *testing.T) {
 			t.Fatalf("status leaked phases through external symlink: %+v", status)
 		}
 	})
+}
+
+func TestFormatSkippedPhases(t *testing.T) {
+	cases := []struct {
+		names []string
+		want  string
+	}{
+		{[]string{"01_a"}, "01_a"},
+		{[]string{"01_a", "02_b", "03_c"}, "01_a, 02_b, 03_c"},
+		{[]string{"01_a", "02_b", "03_c", "04_d"}, "01_a 〜 04_d"},
+	}
+	for _, tc := range cases {
+		if got := FormatSkippedPhases(tc.names); got != tc.want {
+			t.Errorf("FormatSkippedPhases(%v) = %q, want %q", tc.names, got, tc.want)
+		}
+	}
 }

@@ -14,7 +14,7 @@
 
 ```sh
 reifu feature --agent codex --reviewer claude "キャッシュの有効期限を設定できるようにする"
-reifu run --agent codex --reviewer claude --skip-completed
+reifu run --agent codex --reviewer claude
 ```
 
 設計レビューの観点は `spec_review.md`、コードレビューの観点は `review.md` に追記できます。既定では指摘を主担当に差し戻し、修正後に再レビューします。レビューワーが直接修正する場合は対象コマンドに `--fix` を付け、差し戻しの回数を変える場合は `--review-retries` を指定します。

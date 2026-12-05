@@ -195,7 +195,7 @@ func TestRunNetworkNotice(t *testing.T) {
 				t.Fatalf("run stdout = %q, stderr = %q", out, stderr)
 			}
 			s.run(0, "sandbox", "network", "on")
-			out, stderr = s.run(0, "run", "--allow-dirty", "--dry-run", "--stream-json")
+			out, stderr = s.run(0, "run", "--allow-dirty", "--dry-run", "--force", "--stream-json")
 			events = parseRunEvents(t, out)
 			if len(events) != 1 || events[0].NetworkAccess == nil || !*events[0].NetworkAccess || stderr != "" {
 				t.Fatalf("enabled dry-run stdout = %q, stderr = %q", out, stderr)

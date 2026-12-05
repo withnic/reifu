@@ -271,7 +271,7 @@ func decidePhases(root string, names []string, ledger *model.PhaseLedger, warn i
 	if len(names) == 0 {
 		return decisions
 	}
-	latest, starts := latestPhaseRuns(loadRunHistory(root, warn, ledger == nil), names)
+	latest, starts := latestPhaseRuns(loadRunHistory(root, warn, false), names)
 	for _, name := range names {
 		key := strings.ToLower(name)
 		var entry *model.PhaseLedgerEntry

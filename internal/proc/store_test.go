@@ -25,7 +25,7 @@ func TestRegisterAndCooperativeCancel(t *testing.T) {
 	defer cancel()
 
 	projectDir := filepath.Join(dir, "my-app")
-	handle, err := store.Register(ctx, cancel, "run", projectDir, []string{"--agent=codex", "--skip-completed"}, "starting")
+	handle, err := store.Register(ctx, cancel, "run", projectDir, []string{"--agent=codex", "--force"}, "starting")
 	if err != nil {
 		t.Fatalf("Register: %v", err)
 	}
@@ -52,8 +52,8 @@ func TestRegisterAndCooperativeCancel(t *testing.T) {
 	if rec.Progress != "2/5 02_cache (implement)" {
 		t.Fatalf("progress = %q, want 2/5 02_cache (implement)", rec.Progress)
 	}
-	if len(rec.Options) != 2 || rec.Options[0] != "--agent=codex" || rec.Options[1] != "--skip-completed" {
-		t.Fatalf("options = %v, want [--agent=codex --skip-completed]", rec.Options)
+	if len(rec.Options) != 2 || rec.Options[0] != "--agent=codex" || rec.Options[1] != "--force" {
+		t.Fatalf("options = %v, want [--agent=codex --force]", rec.Options)
 	}
 	if rec.Elapsed != "4m12s" || rec.ElapsedMS != (4*time.Minute+12*time.Second).Milliseconds() {
 		t.Fatalf("elapsed = %q (%dms), want 4m12s", rec.Elapsed, rec.ElapsedMS)

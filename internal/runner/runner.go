@@ -45,7 +45,7 @@ type Options struct {
 	Agent, Implementer, Reviewer                   string
 	Phase, From                                    string
 	Resume, NoReview, NoCommit, AllowDirty, DryRun bool
-	SkipCompleted                                  bool
+	Force                                          bool
 	ReviewFix, ReviewFixSet                        bool
 	ReviewRetries                                  int
 	ReviewRetriesSet                               bool
@@ -72,9 +72,10 @@ type Options struct {
 type Plan = model.RunPlan
 
 type Result struct {
-	Plan   *Plan           `json:"plan,omitempty"`
-	State  *model.RunState `json:"state,omitempty"`
-	finish func(context.Context, model.ExitCode)
+	Plan    *Plan           `json:"plan,omitempty"`
+	State   *model.RunState `json:"state,omitempty"`
+	Skipped []string        `json:"-"`
+	finish  func(context.Context, model.ExitCode)
 }
 
 type execution struct {
@@ -95,6 +96,7 @@ type execution struct {
 	// gateWarning is set when verify_steps exist without a gate.
 	gateWarning string
 	ledger      *model.PhaseLedger
+	skipped     []string
 	eventMu     sync.Mutex
 	finishedAt  time.Time
 }
@@ -196,8 +198,8 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	if selections > 1 {
 		return Result{}, fmt.Errorf("--phase, --from and --resume are mutually exclusive")
 	}
-	if opts.Resume && opts.SkipCompleted {
-		return Result{}, fmt.Errorf("--resume and --skip-completed are mutually exclusive")
+	if opts.Resume && opts.Force {
+		return Result{}, fmt.Errorf("--resume and --force are mutually exclusive")
 	}
 	if opts.Resume && (opts.NoReview || opts.NoCommit) {
 		return Result{}, fmt.Errorf("resume cannot be combined with --no-review or --no-commit")
@@ -243,7 +245,7 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 			e.emit(model.RunEvent{Type: model.EventRunStarted, State: e.snapshot(), NetworkAccess: &e.Config.Sandbox.NetworkAccess, CodexTrust: e.codexTrust, Trust: e.trust, StepTimeout: e.stepTimeout(), Gate: e.gatePtr(), Warning: e.gateWarning})
 		}
 		e.emit(model.RunEvent{Type: model.EventRunPlan, Plan: plan, NetworkAccess: &e.Config.Sandbox.NetworkAccess, CodexTrust: e.codexTrust, Trust: e.trust})
-		return Result{Plan: plan}, nil
+		return Result{Plan: plan, Skipped: e.skipped}, nil
 	}
 	if err := fsx.EnsureDirWithinRoot(root, ".reifu"); err != nil {
 		return Result{}, err
@@ -271,6 +273,7 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 			return err
 		}
 		result.State = &e.run
+		result.Skipped = e.skipped
 		runErr := e.execute(ctx)
 		if opts.OnFinish != nil && !e.finishedAt.IsZero() {
 			var once sync.Once
@@ -467,7 +470,7 @@ func (e *execution) prepare() error {
 				e.run.Phases = phases[i:]
 			}
 		}
-		if e.SkipCompleted {
+		if !e.Force {
 			e.selectPendingPhases()
 		}
 	}
@@ -491,7 +494,7 @@ func (e *execution) prepare() error {
 	}
 	e.run.Agent = firstSet(e.Agent, e.Implementer, e.run.Agent, e.Config.Runner.EffectiveAgent())
 	e.run.Reviewer = firstSet(e.Reviewer, e.run.Reviewer, e.Config.Runner.Reviewer, e.run.Agent)
-	if e.SkipCompleted && len(e.run.Phases) == 0 {
+	if !e.Resume && !e.Force && len(e.run.Phases) == 0 {
 		fmt.Fprintln(e.Diagnostics, "実行するフェーズがない")
 		return nil
 	}
@@ -539,12 +542,29 @@ func (e *execution) prepare() error {
 	return nil
 }
 
+// FormatSkippedPhases formats skipped phase names concisely for human output.
+func FormatSkippedPhases(names []string) string {
+	if len(names) <= 3 {
+		return strings.Join(names, ", ")
+	}
+	return fmt.Sprintf("%s 〜 %s", names[0], names[len(names)-1])
+}
+
 func (e *execution) selectPendingPhases() {
 	names := phaseNames(e.run.Phases)
 	decisions := decidePhases(e.Root, names, e.ledger, e.Diagnostics)
+	var skipped []string
 	e.run.Phases = slices.DeleteFunc(e.run.Phases, func(phase model.PhaseRunRecord) bool {
-		return decisions[strings.ToLower(phase.Name)].completed
+		if decisions[strings.ToLower(phase.Name)].completed {
+			skipped = append(skipped, phase.Name)
+			return true
+		}
+		return false
 	})
+	e.skipped = skipped
+	if len(skipped) > 0 {
+		fmt.Fprintf(e.Diagnostics, "完了済みフェーズ %d 件をスキップしました: %s（再実行するには --force）\n", len(skipped), FormatSkippedPhases(skipped))
+	}
 }
 
 func firstSet(values ...string) string {
@@ -672,7 +692,7 @@ func (e *execution) execute(ctx context.Context) (runErr error) {
 			e.emit(event)
 		}
 	}()
-	if e.SkipCompleted && len(e.run.Phases) == 0 {
+	if !e.Resume && !e.Force && len(e.run.Phases) == 0 {
 		e.summary()
 	}
 	for i := range e.run.Phases {

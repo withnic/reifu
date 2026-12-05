@@ -48,7 +48,7 @@ func TestPSAndCancelCLI(t *testing.T) {
 	}
 	ctxA, cancelA := context.WithCancel(context.Background())
 	defer cancelA()
-	hA, err := store.Register(ctxA, cancelA, "run", projA, []string{"--agent=codex", "--skip-completed"}, "2/5 02_cache (implement)")
+	hA, err := store.Register(ctxA, cancelA, "run", projA, []string{"--agent=codex", "--force"}, "2/5 02_cache (implement)")
 	if err != nil {
 		t.Fatalf("Register A: %v", err)
 	}
@@ -72,7 +72,7 @@ func TestPSAndCancelCLI(t *testing.T) {
 	for _, want := range []string{
 		"ID", "PID", "COMMAND", "ELAPSED", "STATUS", "PROGRESS", "OPTIONS", "DIR",
 		hA.ID(), hB.ID(), "run", "spec review",
-		"2/5 02_cache (implement)", "--agent=codex --skip-completed",
+		"2/5 02_cache (implement)", "--agent=codex --force",
 		"review", "--fix", projA, projB,
 	} {
 		if !strings.Contains(out, want) {
