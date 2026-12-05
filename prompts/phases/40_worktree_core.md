@@ -23,7 +23,7 @@
    * バリデーションを追加する：
      * `copy_files`: 空文字、絶対パス、`..` を含むパス、`.git` / `.bare` 本体またはその配下を拒否。
      * `post_create` / `open_command`: 配列が非空なのに `argv[0]` が空白のみの場合はエラー。
-   * `internal/model/worktree.go` に `WorktreeEntry`・`WorktreeAddResult`・`WorktreeRemoveResult`・`WorktreeOpenResult` の JSON モデルを定義する（仕様 §3.7）。
+   * `internal/model/worktree.go` に `WorktreeEntry`・`WorktreeAddResult`・`WorktreeRemoveResult`・`WorktreeOpenResult`・`WorktreeSyncRootResult` の JSON モデルを定義する（仕様 §3.8）。
 
 2. **ワークツリーコアパッケージ作成（`internal/worktree/`）**:
    * **リポジトリ解決（`ResolveRepo(ctx, dir)`）**:
@@ -45,6 +45,10 @@
      * `--editor` > `REIFU_EDITOR` > `worktree.open_command` の順でコマンド配列を解決（クォート対応の簡易引数分割関数を実装）。未設定時は設定方法を案内するエラー。
      * `StartFunc`（既定は `exec.Command(argv[0], argv[1:]...).Start()`、テストでモック差し替え可能）を使ってワークツリー絶対パスを末尾引数として起動する。`--dry-run` 時は起動せずコマンドのみ返す。
 
+   * **bare ルート同期（`SyncRoot(ctx, opts)`）**:
+     * bare 構成でない場合はエラー。
+     * `SourceWorktree` の `.reifu.jsonc` を読み込み、`BareRoot` 直下に薄い入口ファイル（`AGENTS.md` / `CLAUDE.md` / `GEMINI.md` / `.agents/rules/reifu-agent.md`）、Stop フックなしの権限ガードレール設定（`syncer.Sync` の `NoHooks: true` 相当または専用コンパイル）、および `SourceWorktree/.agents/skills/` へのスキルリンクを展開する（`--dry-run` 対応）。
+
 3. **チェックリスト更新**:
    * `docs/specs/033_worktree.md` の §4.1 の完了項目を `- [x]` にする。
 
@@ -60,6 +64,7 @@
     * `post_create` の実行と `REIFU_WORKTREE_*` 環境変数の受け渡し、`--no-hook`、`--dry-run`、フック失敗時のエラー返却。
     * `Remove` の名前／ブランチ解決、bare 本体および現在地拒否、`--force`、`--delete-branch`、`--dry-run`。
     * `Open` の優先順位（`--editor` > `REIFU_EDITOR` > `open_command`）、未設定エラー、モック `StartFunc` による起動引数検証（GUI を実際に起動しない）。
+    * `SyncRoot` の bare ルート展開（薄い入口ファイル・Stop フックなし設定・スキルリンク・`--dry-run`）と non-bare 拒否。
 * すべてのテストは実時間待機なしで高速に完了すること。
 
 ## 4. 完了条件

@@ -11,7 +11,9 @@ Git bare + worktree 構成（`.bare/` + `.git` + `main/` + 作業用ワークツ
 5. ワークツリー固有の初期化スクリプト（`.env` 内のパス書き換え・ポート設定・依存準備等）の実行
 6. 差分レビュー用に新しいワークツリーをエディタ（Zed / VS Code 等）で新規ウィンドウとして開く操作
 
-本仕様では、`.reifu.jsonc` の任意セクション `worktree` と、`reifu worktree` サブコマンド群（`add` / `list` / `remove` / `open`）を追加し、どのリポジトリでも 1 コマンドで一貫したワークツリー運用を再現できるようにする。
+7. bare ルート（親ディレクトリ）からエージェントを起動して複数ワークツリーを横断操作する場合に、親直下へ薄い入口ファイル・安全ガードレール・スキルリンクを展開する操作（`sync-root`）
+
+本仕様では、`.reifu.jsonc` の任意セクション `worktree` と、`reifu worktree` サブコマンド群（`add` / `list` / `remove` / `open` / `sync-root`）を追加し、どのリポジトリでも 1 コマンドで一貫したワークツリー運用を再現できるようにする。
 
 ---
 
@@ -20,7 +22,7 @@ Git bare + worktree 構成（`.bare/` + `.git` + `main/` + 作業用ワークツ
 ### In-Scope
 - `.reifu.jsonc` への任意セクション `worktree`（`copy_files` / `trust` / `post_create` / `open_command`）の追加とバリデーション
 - コアパッケージ `internal/worktree`（リポジトリ解決・一覧・作成・ファイルコピー・フック実行・削除・エディタ起動）
-- CLI サブコマンド `reifu worktree add` / `list` / `remove` / `open`（`--dry-run` / `--json` 対応）
+- CLI サブコマンド `reifu worktree add` / `list` / `remove` / `open` / `sync-root`（`--dry-run` / `--json` 対応）
 - `worktree add` 時の `link` / `sync` / `trust` 自動連携
 
 ### Out-of-Scope
@@ -141,7 +143,26 @@ Usage: reifu worktree open <name> [--editor <cmd>] [--dry-run] [--json]
   - `--editor` と `REIFU_EDITOR` は文字列をコマンド引数配列へ分割する（クォート対応）。
 - 起動時は解決した `argv` の末尾にワークツリーの絶対パスを 1 引数として追加し、シェル非経由で `Start()`（バックグラウンド起動）する。
 
-### 3.7 JSON 出力スキーマ
+### 3.7 `reifu worktree sync-root`
+
+```text
+Usage: reifu worktree sync-root [--dry-run] [--json]
+```
+
+bare 構成の親ディレクトリ（`BareRoot`）からエージェントを起動して複数ワークツリーを横断管理する運用向けに、`SourceWorktree` の `.reifu.jsonc` を正本として `BareRoot` 直下へ最小限のファイル群を展開・同期する。通常リポジトリ（non-bare）で実行した場合は Exit 1。
+
+- **展開するファイル（`BareRoot` は Git 作業ツリーでないため `git status` を汚さない）**:
+  1. **薄い入口ファイル（5〜8 行程度・トークン消費最小化）**:
+     - `CLAUDE.md` / `AGENTS.md` / `GEMINI.md` / `.agents/rules/reifu-agent.md`（`.reifu.jsonc` の対象エージェントに応じて生成）。
+     - 記載内容: ここは Git bare + worktree 構成の親ディレクトリであり、作業対象のワークツリーが決まったら**そのワークツリー内の `CORE.md`・設定・スキルを正本として読むこと**、変更作業は `main/` を直接触らず `reifu worktree add` でワークツリーを切って行うこと。
+     - 既存の長い `CORE.md` 本体はコピーしない（子ワークツリーから親を遡って読むエージェントでの二重読み込み・トークン浪費を防ぐため）。
+  2. **権限ガードレール（Stop フックなし）**:
+     - `.claude/settings.json` / `.codex/config.toml` / `.codex/rules/reifu.rules` / `.gemini/settings.json` を `SourceWorktree` の `.reifu.jsonc` から生成（`--no-hooks` 相当で Stop / AfterAgent 検証フックは除外し、`deny_commands` / `deny_paths` 等の安全ガードレールのみ適用する）。
+  3. **スキルリンク**:
+     - `SourceWorktree` の `.agents/skills/` が存在する場合、`BareRoot/.agents/skills/` および（Claude 対象時）`BareRoot/.claude/skills/` に各スキルへのディレクトリリンク（junction / symlink / copy フォールバック）を張る。
+- **`--dry-run`**: 生成・更新予定のパス一覧を返すのみで書き込まない。
+
+### 3.8 JSON 出力スキーマ
 
 - `worktree list --json`:
   ```json
@@ -159,8 +180,12 @@ Usage: reifu worktree open <name> [--editor <cmd>] [--dry-run] [--json]
   ```json
   {"dry_run": false, "name": "feat-x", "path": "...", "command": ["zed", "-n", "..."]}
   ```
+- `worktree sync-root --json` / `--dry-run --json`:
+  ```json
+  {"dry_run": false, "bare_root": "...", "source_worktree": "...", "written_files": ["AGENTS.md", "CLAUDE.md", "..."], "linked_skills": ["reifu"]}
+  ```
 
-### 3.8 セキュリティ制約
+### 3.9 セキュリティ制約
 
 - `copy_files` は `..`・絶対パス・`.git` / `.bare` 配下を禁止し、探索元のファイル読み込み時も `os.Lstat` とルート境界チェックでシンボリックリンク経由の外部ファイル読み出しを拒否する。コピーもアトミック書き込み（`fsx.WriteFileAtomic`）で行う。
 - `post_create` と `open_command` はシェル非経由（`exec.Command`）で実行し、コマンドインジェクションを防ぐ。
@@ -177,9 +202,10 @@ Usage: reifu worktree open <name> [--editor <cmd>] [--dry-run] [--json]
 - [ ] `Add` でワークツリー作成、`copy_files` の優先探索（bare ルート → 元ワークツリー）と非破壊コピー、シンボリックリンク・脱出パス拒否、`post_create` への `REIFU_WORKTREE_*` 環境変数渡し、`--no-hook`、`--dry-run` がテストで検証されている
 - [ ] `Remove` で名前・ブランチ・パス解決、bare 本体および現在地削除拒否、`--force`、`--delete-branch`、`--dry-run` がテストで検証されている
 - [ ] `Open` で `--editor` > `REIFU_EDITOR` > `worktree.open_command` の優先順位解決と起動コマンド組み立て（モック起動関数による非 GUI テスト）が検証されている
+- [ ] `SyncRoot` で bare ルートへの薄い入口ファイル・Stop フックなしガードレール設定・スキルリンク展開および non-bare 拒否がテストで検証されている
 
 ### 4.2 CLI 統合・ドキュメント（Phase 41）
-- [ ] `reifu worktree add` / `list` / `remove` / `open` が CLI に登録され、ヘルプ表示・`--dry-run`・`--json`（`stdout` 非汚染）が動作する
+- [ ] `reifu worktree add` / `list` / `remove` / `open` / `sync-root` が CLI に登録され、ヘルプ表示・`--dry-run`・`--json`（`stdout` 非汚染）が動作する
 - [ ] `reifu worktree add` で新ワークツリーへの `link`・`sync`・（有効時の）`trust` 自動連携が結合テストで検証されている
 - [ ] `README.md`・`HOWTO.md`・`.agents/skills/reifu/SKILL.md`・`docs/design/02_data_modeling.md`・`docs/design/03_architecture.md` が最新仕様に更新されている
 - [ ] `gofmt -s -w . && go vet ./...`・`go test ./...`・`CGO_ENABLED=0 go build ./cmd/reifu`・`reifu scan` がすべて成功する

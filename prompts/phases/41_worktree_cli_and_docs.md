@@ -13,7 +13,7 @@
 ## 2. 今回の実装タスク
 
 1. **CLI コマンド実装（`internal/app/worktree_cmd.go`・`internal/app/app.go`）**:
-   * `reifu worktree <add|list|remove|open>` を `CLI.Run` とトップレベルヘルプ（`usage()`）に登録する。
+   * `reifu worktree <add|list|remove|open|sync-root>` を `CLI.Run` とトップレベルヘルプ（`usage()`）に登録する。
    * サブコマンド省略時や不明サブコマンド時は usage を表示して Exit 1 を返す。
    * **`worktree add`**:
      * フラグ: `-b` (`--branch`), `--from`, `--path`, `--trust`, `--no-trust`, `--no-hook`, `--open`, `--editor`, `--dry-run`, `--json`。
@@ -28,10 +28,12 @@
      * フラグ: `--force`, `--delete-branch`, `--dry-run`, `--json`。
    * **`worktree open`**:
      * フラグ: `--editor`, `--dry-run`, `--json`。
+   * **`worktree sync-root`**:
+     * フラグ: `--dry-run`, `--json`。
 
 2. **ドキュメント・スキル更新**:
    * `README.md`: コマンド一覧に `reifu worktree` を追記。
-   * `HOWTO.md`: `reifu worktree`（bare + worktree 運用での `add` / `list` / `remove` / `open`、`.reifu.jsonc` の `worktree` 設定、`post_create` の環境変数、`REIFU_EDITOR`）の使い方を追記。
+   * `HOWTO.md`: `reifu worktree`（bare + worktree 運用での `add` / `list` / `remove` / `open` / `sync-root`、`.reifu.jsonc` の `worktree` 設定、`post_create` の環境変数、`REIFU_EDITOR`）の使い方を追記。
    * `.agents/skills/reifu/SKILL.md`: 早見表に `reifu worktree` を追記。
    * `docs/design/02_data_modeling.md`・`docs/design/03_architecture.md`: 実装と食い違いがあれば整合させる。
 
@@ -41,7 +43,7 @@
 ## 3. テスト要件
 
 * `cmd/reifu/worktree_test.go`（または `internal/app/worktree_cmd_test.go`）に結合テストを追加する：
-  * bare 構成（`.bare/` + `.git` + `main/`）と通常構成で `reifu worktree add` → `list` → `open --dry-run` → `remove --delete-branch` の一連の流れを検証する。
+  * bare 構成（`.bare/` + `.git` + `main/`）と通常構成で `reifu worktree add` → `list` → `open --dry-run` → `sync-root` → `remove --delete-branch` の一連の流れを検証する。
   * `worktree add` で `.env` がコピーされ、新ワークツリーに `.reifu.state.json` とスキルリンクが作成され、`--trust` でテスト用 `HOME` に信頼設定が書かれ、`post_create` が `REIFU_WORKTREE_*` 環境変数付きで実行されることを確認する。
   * `--json` 出力が `post_create` で標準出力に文字を出すスクリプトであっても JSON 単一オブジェクトとしてパースできる（`stdout` 非汚染）ことを確認する。
   * `--dry-run` でファイル・ブランチ・ワークツリーが作られないこと、`--trust` と `--no-trust` の排他エラー、現在地ワークツリーの `remove` 拒否を確認する。
