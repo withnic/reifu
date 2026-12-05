@@ -163,8 +163,9 @@ func (c CLI) setupWorktree(ctx context.Context, root string, trust bool, result 
 		store := agenttrust.DefaultStore(c.HomeDir)
 		targets := store.Targets(agentNames(cfg.Agents.Targets))
 		_, failed := registerTrust(store, root, targets, false)
-		// In bare+worktree layouts, Claude Code checks trust against the common
-		// Git directory (e.g. .bare) rather than the individual worktree path.
+		// Each worktree needs its own trust entry above, because Claude Code does
+		// not inherit trust from a parent folder. In bare+worktree layouts the
+		// common Git directory (e.g. .bare) is registered as well.
 		if repo, repoErr := worktree.ResolveRepo(ctx, root); repoErr == nil && repo.BareRoot != "" && repo.CommonDir != "" {
 			if _, commonFailed := registerTrust(store, repo.CommonDir, targets, false); len(commonFailed) > 0 {
 				failed = append(failed, commonFailed...)

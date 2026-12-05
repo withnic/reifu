@@ -340,6 +340,55 @@ func TestRemoveWorktree(t *testing.T) {
 	absent(t, unmerged.Path)
 }
 
+func TestRemoveDeleteBranchFromAnotherWorktree(t *testing.T) {
+	f := gitFixture(t, true)
+	commit := func(dir, file string) {
+		t.Helper()
+		put(t, dir, file, "work\n")
+		gitTest(t, dir, "add", file)
+		gitTest(t, dir, "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "-m", file)
+	}
+	other, err := Add(context.Background(), AddOptions{Dir: f.hub, Name: "other"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	commit(other.Path, "other.txt")
+	feat, err := Add(context.Background(), AddOptions{Dir: f.hub, Name: "feat"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	commit(feat.Path, "feat.txt")
+	gitTest(t, f.main, "merge", "--ff-only", feat.Branch)
+	// feat is merged into main but not into other's HEAD, which git branch -d checks.
+	got, err := Remove(context.Background(), RemoveOptions{Dir: other.Path, Name: "feat", DeleteBranch: true})
+	if err != nil || !got.BranchDeleted {
+		t.Fatalf("remove=%+v, err=%v", got, err)
+	}
+	absent(t, feat.Path)
+	if _, err := git(context.Background(), f.hub, "show-ref", "--verify", "--quiet", "refs/heads/"+feat.Branch); !exitCode(err, 1) {
+		t.Fatalf("branch still present: %v", err)
+	}
+}
+
+func TestRemoveDeleteBranchChecksHeadWithoutBase(t *testing.T) {
+	f := gitFixture(t, false)
+	gitTest(t, f.main, "branch", "-m", "trunk")
+	topic, err := Add(context.Background(), AddOptions{Dir: f.main, Name: "topic"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, topic.Path, "topic.txt", "work\n")
+	gitTest(t, topic.Path, "add", "topic.txt")
+	gitTest(t, topic.Path, "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "-m", "topic")
+	// No main/master exists, so only HEAD can confirm the merge; the worktree must stay.
+	if _, err := Remove(context.Background(), RemoveOptions{Dir: f.main, Name: "topic", DeleteBranch: true}); err == nil || !strings.Contains(err.Error(), "not merged into HEAD") {
+		t.Fatalf("expected unmerged HEAD error, got %v", err)
+	}
+	if _, err := os.Stat(topic.Path); err != nil {
+		t.Fatalf("worktree should remain intact: %v", err)
+	}
+}
+
 func TestWorktreeSelectionAmbiguity(t *testing.T) {
 	repo := Repo{
 		Dir: t.TempDir(),

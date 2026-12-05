@@ -130,7 +130,7 @@ Usage: reifu worktree remove <name> [--force] [--delete-branch] [--dry-run] [--j
   - 複数に一致する場合は曖昧エラー（Exit 1）。bare 本体・現在の作業ディレクトリ自身（その配下を含む）・保護ブランチ（`worktree.protected_branches`、既定は `main` / `master` / bare の `HEAD` 参照先）のワークツリーは誤削除防止のため Exit 1 で拒否する。
   - `--force` 未指定時は、対象ブランチ（または detached HEAD）が保護ブランチのいずれかへ取り込み済み（`git merge-base --is-ancestor`）でない場合、ワークツリー自体を削除する前に Exit 1 で拒否する。
 - `git worktree remove [--force] <path>` を実行する。
-- `--delete-branch` 指定時は、削除対象ワークツリーに紐付いていたブランチ（detached 以外）を `git branch -d`（`--force` 併用時は `git branch -D`）で削除する。
+- `--delete-branch` 指定時は、削除対象ワークツリーに紐付いていたブランチ（detached 以外）を削除する。`--force` 併用時と、上の確認で保護ブランチへの取り込みを確かめられたときは `git branch -D` を使う（`git branch -d` は実行中のワークツリーの `HEAD` で判定するため、別のワークツリーから実行すると取り込み済みでも失敗する）。保護ブランチが 1 つも存在せず確かめられないときは、ワークツリーを削除する前に `HEAD` への取り込み（`git merge-base --is-ancestor`）を確かめ、取り込まれていなければ Exit 1 で拒否してから `git branch -d` で削除する。
 
 ### 3.6 `reifu worktree open`
 

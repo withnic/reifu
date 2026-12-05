@@ -54,12 +54,24 @@ func Remove(ctx context.Context, opts RemoveOptions) (model.WorktreeRemoveResult
 	if !entry.Detached && entry.Branch != "" && isProtectedBranch(ctx, repo, cfg.Worktree, entry.Branch) {
 		return result, fmt.Errorf("cannot remove protected branch worktree %q (branch %q); adjust worktree.protected_branches in .reifu.jsonc if intentional", entry.Path, entry.Branch)
 	}
+	merged := false
 	if !opts.Force {
-		if err := ensureMerged(ctx, repo, cfg.Worktree, entry); err != nil {
+		if merged, err = ensureMerged(ctx, repo, cfg.Worktree, entry); err != nil {
 			return result, err
 		}
 	}
 	deleteBranch := opts.DeleteBranch && !entry.Detached && entry.Branch != ""
+	if deleteBranch && !opts.Force && !merged {
+		// Without a base branch to check against, git branch -d decides by the
+		// current HEAD. Check it before removing anything so a refused branch
+		// deletion does not leave the worktree already removed.
+		if _, err := git(ctx, repo.Dir, "merge-base", "--is-ancestor", "refs/heads/"+entry.Branch, "HEAD"); err != nil {
+			if exitCode(err, 1) {
+				return result, fmt.Errorf("branch %q is not merged into HEAD; merge it first or pass --force", entry.Branch)
+			}
+			return result, fmt.Errorf("check merge status of %q against HEAD: %w", entry.Branch, err)
+		}
+	}
 	if opts.DryRun {
 		result.BranchDeleted = deleteBranch
 		return result, nil
@@ -76,8 +88,10 @@ func Remove(ctx context.Context, opts RemoveOptions) (model.WorktreeRemoveResult
 		return result, fmt.Errorf("worktree %q removed from Git but directory cleanup failed: %w", entry.Path, err)
 	}
 	if deleteBranch {
+		// git branch -d checks the current HEAD, which differs from the base
+		// branches ensureMerged already checked when run from another worktree.
 		flag := "-d"
-		if opts.Force {
+		if opts.Force || merged {
 			flag = "-D"
 		}
 		if _, err := git(ctx, repo.Dir, "branch", flag, "--", entry.Branch); err != nil {
@@ -100,7 +114,10 @@ func isProtectedBranch(ctx context.Context, repo Repo, cfg model.WorktreeConfig,
 	return false
 }
 
-func ensureMerged(ctx context.Context, repo Repo, cfg model.WorktreeConfig, entry model.WorktreeEntry) error {
+// ensureMerged rejects a worktree whose branch (or detached HEAD) is not merged
+// into any base branch. It reports whether the merge was verified, which is
+// false when there is no ref or no base branch to check against.
+func ensureMerged(ctx context.Context, repo Repo, cfg model.WorktreeConfig, entry model.WorktreeEntry) (bool, error) {
 	ref := entry.Head
 	label := entry.Head
 	if !entry.Detached && entry.Branch != "" {
@@ -108,20 +125,20 @@ func ensureMerged(ctx context.Context, repo Repo, cfg model.WorktreeConfig, entr
 		label = entry.Branch
 	}
 	if ref == "" {
-		return nil
+		return false, nil
 	}
 	bases := mergeBaseCandidates(ctx, repo, cfg)
 	if len(bases) == 0 {
-		return nil
+		return false, nil
 	}
 	for _, base := range bases {
 		if _, err := git(ctx, repo.CommonDir, "merge-base", "--is-ancestor", ref, "refs/heads/"+base); err == nil {
-			return nil
+			return true, nil
 		} else if !exitCode(err, 1) {
-			return fmt.Errorf("check merge status of %q against %q: %w", label, base, err)
+			return false, fmt.Errorf("check merge status of %q against %q: %w", label, base, err)
 		}
 	}
-	return fmt.Errorf("worktree %q (%s) is not merged into %s; merge it first or pass --force", entry.Name, label, strings.Join(bases, "/"))
+	return false, fmt.Errorf("worktree %q (%s) is not merged into %s; merge it first or pass --force", entry.Name, label, strings.Join(bases, "/"))
 }
 
 func mergeBaseCandidates(ctx context.Context, repo Repo, cfg model.WorktreeConfig) []string {
