@@ -24,6 +24,10 @@ BLOCKED_REPORT.md
 # Links to .agents/skills/ made by reifu sync / reifu link (per machine)
 .claude/skills/
 
+
+# codemap and searcher for AI
+.shiori
+
 # Secrets / environment files
 .env
 .env.*
