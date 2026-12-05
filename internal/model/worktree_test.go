@@ -1,0 +1,51 @@
+package model
+
+import (
+	"encoding/json"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestWorktreeConfigJSON(t *testing.T) {
+	var cfg ReifuConfig
+	if err := json.Unmarshal([]byte("{\"worktree\":{\"copy_files\":[\"local.txt\"],\"trust\":true,\"post_create\":[\"setup\"],\"open_command\":[\"editor\",\"-n\"]}}"), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	want := WorktreeConfig{CopyFiles: []string{"local.txt"}, Trust: true, PostCreate: []string{"setup"}, OpenCommand: []string{"editor", "-n"}}
+	if !reflect.DeepEqual(cfg.Worktree, want) {
+		t.Fatalf("got %#v, want %#v", cfg.Worktree, want)
+	}
+	for _, c := range []WorktreeConfig{want, {}, {CopyFiles: []string{}, PostCreate: []string{}, OpenCommand: []string{}}} {
+		cfg.Worktree = c
+		data, err := json.Marshal(cfg)
+		if err != nil || strings.Contains(string(data), "\"worktree\":") == c.empty() {
+			t.Fatalf("unexpected JSON %s: %v", data, err)
+		}
+	}
+}
+
+func TestWorktreeConfigValidation(t *testing.T) {
+	cfg := ReifuConfig{Version: 1, Project: ProjectMeta{Preset: "minimal"}}
+	for _, path := range []string{"", ".", "/tmp/local", "C:\\local", "C:local", "\\\\server\\local", "../local", "sub\\..\\local", ".git", "./.bare", ".GiT/config", "sub/.bare/config"} {
+		t.Run(path, func(t *testing.T) {
+			cfg.Worktree = WorktreeConfig{CopyFiles: []string{path}}
+			if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "worktree.copy_files[0]") {
+				t.Fatalf("unexpected validation error: %v", err)
+			}
+		})
+	}
+	for _, config := range []WorktreeConfig{
+		{PostCreate: []string{" \t", "arg"}},
+		{OpenCommand: []string{""}},
+	} {
+		cfg.Worktree = config
+		if err := cfg.Validate(); err == nil {
+			t.Fatalf("expected error for %#v", config)
+		}
+	}
+	cfg.Worktree = WorktreeConfig{CopyFiles: []string{"sub\\local.txt", "sub\\local.txt"}, OpenCommand: []string{"editor", ""}}
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}

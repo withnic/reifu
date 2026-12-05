@@ -1,0 +1,418 @@
+package worktree
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/withnic/reifu/internal/fsx"
+	"github.com/withnic/reifu/internal/model"
+	"github.com/withnic/reifu/internal/sysenv"
+)
+
+func TestParsePorcelain(t *testing.T) {
+	output := "worktree /hub/.bare\nbare\n\n" +
+		"worktree /hub/main\nHEAD abc\nbranch refs/heads/main\n\n" +
+		"worktree /hub/with spaces\nHEAD def\ndetached\nlocked maintenance\nprunable moved\n"
+	want := []model.WorktreeEntry{
+		{Name: ".bare", Path: filepath.FromSlash("/hub/.bare"), Bare: true},
+		{Name: "main", Path: filepath.FromSlash("/hub/main"), Head: "abc", Branch: "main"},
+		{Name: "with spaces", Path: filepath.FromSlash("/hub/with spaces"), Head: "def", Detached: true, Locked: true, Prunable: true},
+	}
+	for _, input := range []string{output, strings.ReplaceAll(output, "\n", "\x00")} {
+		if got := ParsePorcelain(input); !reflect.DeepEqual(got, want) {
+			t.Fatalf("got %#v, want %#v", got, want)
+		}
+	}
+	if got := ParsePorcelain(""); got == nil || len(got) != 0 {
+		t.Fatalf("empty list: %#v", got)
+	}
+}
+
+type fixture struct {
+	root, main, hub string
+}
+
+func gitFixture(t *testing.T, bare bool) fixture {
+	t.Helper()
+	root, err := sysenv.ResolvePath(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(root, "unused-gitconfig"))
+	t.Setenv("GIT_CONFIG_COUNT", "0")
+	t.Setenv("GIT_TEMPLATE_DIR", "")
+	repo := filepath.Join(root, "repo")
+	gitTest(t, root, "init", "-b", "main", repo)
+	put(t, repo, "tracked.txt", "committed\n")
+	gitTest(t, repo, "add", "tracked.txt")
+	gitTest(t, repo, "-c", "user.name=Worktree Test", "-c", "user.email=you@example.com",
+		"-c", "commit.gpgsign=false", "commit", "-m", "initial")
+	if !bare {
+		return fixture{root: root, main: repo}
+	}
+	hub := filepath.Join(root, "hub")
+	bareDir := filepath.Join(hub, ".bare")
+	gitTest(t, root, "clone", "--bare", repo, bareDir)
+	put(t, hub, ".git", "gitdir: .bare\n")
+	main := filepath.Join(hub, "main")
+	gitTest(t, hub, "worktree", "add", main, "main")
+	return fixture{root: root, main: main, hub: hub}
+}
+
+func gitTest(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	out, err := git(context.Background(), dir, args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func put(t *testing.T, dir, path, data string) {
+	t.Helper()
+	abs := filepath.Join(dir, path)
+	if err := os.MkdirAll(filepath.Dir(abs), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(abs, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func read(t *testing.T, dir, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func absent(t *testing.T, path string) {
+	t.Helper()
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		t.Fatalf("expected %q absent, got %v", path, err)
+	}
+}
+
+func configure(t *testing.T, fixture fixture, cfg model.WorktreeConfig) {
+	t.Helper()
+	data, err := json.Marshal(model.ReifuConfig{
+		Version: 1, Project: model.ProjectMeta{Preset: "minimal"}, Worktree: cfg,
+		Permissions: model.PermissionsModel{DenyCommands: []string{"git push *"}, DenyPaths: []string{"private.txt"}},
+		Hooks:       model.HooksModel{VerifyCommand: "verify-from-source"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, fixture.main, ".reifu.jsonc", string(data))
+}
+
+func TestAddBareCopiesAndSetup(t *testing.T) {
+	f := gitFixture(t, true)
+	repo, err := ResolveRepo(context.Background(), f.hub)
+	if err != nil || repo.SourceWorktree != f.main || repo.BareRoot != f.hub {
+		t.Fatalf("repo=%+v, err=%v", repo, err)
+	}
+	configure(t, f, model.WorktreeConfig{Trust: true, CopyFiles: []string{
+		"shared.txt", "./shared.txt", "sub\\local.txt", "missing.txt", "tracked.txt",
+	}})
+	put(t, f.hub, "shared.txt", "hub\r\n")
+	put(t, f.main, "shared.txt", "source")
+	put(t, f.main, "sub/local.txt", "local")
+	put(t, f.hub, "tracked.txt", "override")
+
+	var setups int
+	setup := func(_ context.Context, path string, trust bool, result *model.WorktreeAddResult) error {
+		setups++
+		if !trust || read(t, path, "shared.txt") != "hub\r\n" {
+			t.Fatal("setup ran before copying or lost trust")
+		}
+		result.Linked, result.Synced, result.Trusted = true, true, true
+		return nil
+	}
+	opts := AddOptions{Dir: f.hub, Name: "feature", SetupFunc: setup, DryRun: true}
+	plan, err := Add(context.Background(), opts)
+	if err != nil || plan.Path != filepath.Join(f.hub, "feature") || !plan.CreatedBranch || !plan.Trusted || setups != 0 ||
+		!slices.Equal(plan.CopiedFiles, []string{"shared.txt", "sub\\local.txt"}) ||
+		!slices.Equal(plan.SkippedFiles, []string{"missing.txt", "tracked.txt"}) {
+		t.Fatalf("plan=%+v, setups=%d, err=%v", plan, setups, err)
+	}
+	absent(t, plan.Path)
+	entries, err := List(context.Background(), f.hub)
+	if err != nil || len(entries) != 2 || !entries[0].Bare || entries[1].Branch != "main" {
+		t.Fatalf("entries=%+v, err=%v", entries, err)
+	}
+	opts.DryRun = false
+	got, err := Add(context.Background(), opts)
+	if err != nil || !got.Linked || !got.Synced || !got.Trusted || setups != 1 ||
+		!slices.Equal(got.CopiedFiles, plan.CopiedFiles) || !slices.Equal(got.SkippedFiles, plan.SkippedFiles) {
+		t.Fatalf("add=%+v, setups=%d, err=%v", got, setups, err)
+	}
+	if read(t, got.Path, "sub/local.txt") != "local" || strings.TrimSpace(read(t, got.Path, "tracked.txt")) != "committed" {
+		t.Fatal("incorrect copied file or tracked file was overwritten")
+	}
+	fromMain, err := Add(context.Background(), AddOptions{Dir: f.main, Name: "from-main"})
+	if err != nil || fromMain.Path != filepath.Join(f.hub, "from-main") {
+		t.Fatalf("add from main=%+v, err=%v", fromMain, err)
+	}
+}
+
+func TestAddNormalAndBranches(t *testing.T) {
+	f := gitFixture(t, false)
+	for _, name := range []string{"", ".", "..", "slash/name", "back\\slash", "line\nbreak"} {
+		if _, err := Add(context.Background(), AddOptions{Dir: f.main, Name: name}); err == nil {
+			t.Fatalf("accepted name %q", name)
+		}
+	}
+	result, err := Add(context.Background(), AddOptions{Dir: f.main, Name: "feature"})
+	if err != nil || result.Path != filepath.Join(f.root, "repo-feature") || !result.CreatedBranch {
+		t.Fatalf("add=%+v, err=%v", result, err)
+	}
+	gitTest(t, f.main, "branch", "existing")
+	opts := AddOptions{Dir: f.main, Name: "existing", Path: "../custom path", From: "HEAD"}
+	if _, err := Add(context.Background(), opts); err == nil {
+		t.Fatal("accepted --from with an existing branch")
+	}
+	opts.From = ""
+	result, err = Add(context.Background(), opts)
+	if err != nil || result.Path != filepath.Join(f.root, "custom path") || result.CreatedBranch ||
+		strings.TrimSpace(gitTest(t, result.Path, "branch", "--show-current")) != "existing" {
+		t.Fatalf("existing=%+v, err=%v", result, err)
+	}
+	for _, dest := range []string{result.Path, filepath.Join(f.main, "tracked.txt")} {
+		if _, err := Add(context.Background(), AddOptions{Dir: f.main, Name: "occupied", Path: dest}); err == nil {
+			t.Fatalf("accepted occupied path %q", dest)
+		}
+	}
+}
+
+func TestAddRejectsCopyLinks(t *testing.T) {
+	f := gitFixture(t, false)
+	put(t, f.main, "real/SKILL.md", "local")
+	mode, err := fsx.EnsureDirLink(f.main, "real", "alias", model.LinkModeAuto, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode == model.LinkModeCopy {
+		t.Fatal("test needs a symlink or junction")
+	}
+	configure(t, f, model.WorktreeConfig{CopyFiles: []string{"alias/SKILL.md"}})
+	opts := AddOptions{Dir: f.main, Name: "unsafe"}
+	if _, err := Add(context.Background(), opts); err == nil || !strings.Contains(err.Error(), "link") {
+		t.Fatalf("unexpected copy error: %v", err)
+	}
+	absent(t, filepath.Join(f.root, "repo-unsafe"))
+	configure(t, f, model.WorktreeConfig{CopyFiles: []string{"../outside.txt"}})
+	if _, err := Add(context.Background(), opts); err == nil || !strings.Contains(err.Error(), "copy_files") {
+		t.Fatalf("unexpected traversal error: %v", err)
+	}
+}
+
+func TestWorktreeHookProcess(t *testing.T) {
+	if os.Args[len(os.Args)-1] != "reifu-test-hook-child" {
+		return
+	}
+	if os.Getenv("REIFU_WORKTREE_NAME") == "hook-fails" {
+		os.Exit(9)
+	}
+	var values []string
+	for _, suffix := range []string{"PATH", "NAME", "BRANCH", "SOURCE", "BARE_ROOT"} {
+		values = append(values, os.Getenv("REIFU_WORKTREE_"+suffix))
+	}
+	if err := os.WriteFile("hook-result", []byte(strings.Join(values, "\n")), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPostCreate(t *testing.T) {
+	f := gitFixture(t, true)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := []string{exe, "-test.run=^TestWorktreeHookProcess$", "--", "reifu-test-hook-child"}
+	configure(t, f, model.WorktreeConfig{PostCreate: command})
+	opts := AddOptions{Dir: f.hub, Name: "hook-check", Branch: "feat/hook", From: "main", DryRun: true, HookOutput: io.Discard}
+	result, err := Add(context.Background(), opts)
+	if err != nil || result.HookRan || !slices.Equal(result.HookCommand, command) {
+		t.Fatalf("dry run=%+v, err=%v", result, err)
+	}
+	absent(t, result.Path)
+	opts.DryRun = false
+	result, err = Add(context.Background(), opts)
+	if err != nil || !result.HookRan {
+		t.Fatalf("run=%+v, err=%v", result, err)
+	}
+	if got, want := read(t, result.Path, "hook-result"), strings.Join([]string{result.Path, opts.Name, opts.Branch, f.main, f.hub}, "\n"); got != want {
+		t.Fatalf("hook env %q, want %q", got, want)
+	}
+	result, err = Add(context.Background(), AddOptions{Dir: f.main, Name: "no-hook", NoHook: true})
+	if err != nil || result.HookRan || len(result.HookCommand) != 0 {
+		t.Fatalf("no-hook=%+v, err=%v", result, err)
+	}
+	absent(t, filepath.Join(result.Path, "hook-result"))
+	result, err = Add(context.Background(), AddOptions{Dir: f.main, Name: "hook-fails"})
+	if err == nil || !strings.Contains(err.Error(), "post_create") || !exitCode(err, 9) || !result.HookRan {
+		t.Fatalf("failed hook=%+v, err=%v", result, err)
+	}
+	if _, err := os.Stat(result.Path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRemoveWorktree(t *testing.T) {
+	f := gitFixture(t, true)
+	added, err := Add(context.Background(), AddOptions{Dir: f.hub, Name: "task", Branch: "feat/remove"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, added.Path, "nested/untracked.txt", "dirty")
+	for _, opts := range []RemoveOptions{
+		{Dir: f.hub, Name: ".bare", Force: true},
+		{Dir: added.Path, Name: "task", Force: true},
+		{Dir: filepath.Join(added.Path, "nested"), Name: "feat/remove", Force: true},
+		{Dir: f.hub, Name: "task"},
+	} {
+		if _, err := Remove(context.Background(), opts); err == nil {
+			t.Fatalf("remove succeeded for %+v", opts)
+		}
+	}
+	plan, err := Remove(context.Background(), RemoveOptions{Dir: f.hub, Name: "feat/remove", Force: true, DeleteBranch: true, DryRun: true})
+	if err != nil || plan.Path != added.Path || !plan.BranchDeleted || read(t, added.Path, "nested/untracked.txt") != "dirty" {
+		t.Fatalf("plan=%+v, err=%v", plan, err)
+	}
+	got, err := Remove(context.Background(), RemoveOptions{Dir: f.hub, Name: added.Path, Force: true, DeleteBranch: true})
+	if err != nil || !got.BranchDeleted || got.Name != "task" {
+		t.Fatalf("remove=%+v, err=%v", got, err)
+	}
+	absent(t, got.Path)
+	if _, err := git(context.Background(), f.hub, "show-ref", "--verify", "--quiet", "refs/heads/feat/remove"); !exitCode(err, 1) {
+		t.Fatalf("branch still present: %v", err)
+	}
+	added, err = Add(context.Background(), AddOptions{Dir: f.hub, Name: "clean"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err = Remove(context.Background(), RemoveOptions{Dir: f.hub, Name: "clean", DeleteBranch: true})
+	if err != nil || !got.BranchDeleted || got.Path != added.Path {
+		t.Fatalf("remove by name=%+v, err=%v", got, err)
+	}
+}
+
+func TestWorktreeSelectionAmbiguity(t *testing.T) {
+	repo := Repo{
+		Dir: t.TempDir(),
+		Entries: []model.WorktreeEntry{
+			{Name: "same", Branch: "first", Path: filepath.Join("one", "same")},
+			{Name: "same", Branch: "second", Path: filepath.Join("two", "same")},
+			{Name: "third", Branch: "same", Path: "three"},
+		},
+	}
+	if _, err := repo.selectEntry("same"); err == nil || !strings.Contains(err.Error(), "ambiguous") {
+		t.Fatalf("unexpected selection result: %v", err)
+	}
+}
+
+func TestOpenWorktree(t *testing.T) {
+	f := gitFixture(t, false)
+	t.Setenv("REIFU_EDITOR", "")
+	opts := OpenOptions{Dir: f.main, Name: "main"}
+	if _, err := Open(context.Background(), opts); err == nil || !strings.Contains(err.Error(), "worktree.open_command") {
+		t.Fatalf("unexpected editor error: %v", err)
+	}
+	configure(t, f, model.WorktreeConfig{OpenCommand: []string{"config-editor", "-n"}})
+	var started []string
+	opts.StartFunc = func(argv []string) error { started = argv; return nil }
+	for _, item := range []struct {
+		editor, environment string
+		want                []string
+	}{
+		{"", "", []string{"config-editor", "-n"}},
+		{"", "env-editor 'two words'", []string{"env-editor", "two words"}},
+		{"\"C:\\Program Files\\editor.exe\" -n \"\"", "env-editor", []string{"C:\\Program Files\\editor.exe", "-n", ""}},
+	} {
+		t.Setenv("REIFU_EDITOR", item.environment)
+		opts.Editor = item.editor
+		want := append(item.want, f.main)
+		got, err := Open(context.Background(), opts)
+		if err != nil || !slices.Equal(got.Command, want) || !slices.Equal(started, want) {
+			t.Fatalf("open=%+v, started=%q, want=%q, err=%v", got, started, want, err)
+		}
+	}
+	opts.DryRun = true
+	opts.StartFunc = func([]string) error { t.Fatal("dry run started an editor"); return nil }
+	if _, err := Open(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	opts.Editor = "'unterminated"
+	if _, err := Open(context.Background(), opts); err == nil {
+		t.Fatal("accepted unterminated quote")
+	}
+}
+
+func TestSyncRoot(t *testing.T) {
+	f := gitFixture(t, true)
+	configure(t, f, model.WorktreeConfig{})
+	put(t, f.main, ".agents/skills/example/SKILL.md", "skill\n")
+	plan, err := SyncRoot(context.Background(), SyncRootOptions{Dir: f.hub, DryRun: true})
+	if err != nil || plan.SourceWorktree != f.main || plan.BareRoot != f.hub ||
+		!slices.Equal(plan.LinkedSkills, []string{"example"}) {
+		t.Fatalf("plan=%+v, err=%v", plan, err)
+	}
+	absent(t, filepath.Join(f.hub, ".agents"))
+	absent(t, filepath.Join(f.hub, "AGENTS.md"))
+	absent(t, filepath.Join(f.hub, ".reifu.lock"))
+	result, err := SyncRoot(context.Background(), SyncRootOptions{Dir: f.main})
+	if err != nil || !slices.Equal(result.WrittenFiles, plan.WrittenFiles) || !slices.Equal(result.LinkedSkills, plan.LinkedSkills) {
+		t.Fatalf("sync=%+v, err=%v", result, err)
+	}
+	for _, file := range []string{"AGENTS.md", "CLAUDE.md", "GEMINI.md", ".agents/rules/reifu-agent.md"} {
+		got := read(t, f.hub, file)
+		if !strings.Contains(got, "CORE.md") || !strings.Contains(got, "reifu worktree add") || len(got) > 900 {
+			t.Fatalf("unexpected entry %s: %q", file, got)
+		}
+	}
+	for _, file := range []string{".claude/settings.json", ".gemini/settings.json", ".codex/rules/reifu.rules"} {
+		data := read(t, f.hub, file)
+		if strings.Contains(data, "verify-from-source") || strings.Contains(data, "AfterAgent") ||
+			strings.Contains(data, "\"Stop\"") || (!strings.Contains(data, "git push") && !strings.Contains(data, "\"push\"")) {
+			t.Fatalf("unexpected guardrails in %s: %q", file, data)
+		}
+	}
+	if !strings.Contains(read(t, f.hub, ".gemini/settings.json"), "GEMINI.md") {
+		t.Fatal("Gemini entry not configured")
+	}
+	for _, target := range []string{".agents/skills", ".claude/skills"} {
+		if got := read(t, f.hub, filepath.Join(target, "example", "SKILL.md")); got != "skill\n" {
+			t.Fatalf("skill=%q", got)
+		}
+	}
+	for _, file := range []string{".reifu.jsonc", "CORE.md"} {
+		absent(t, filepath.Join(f.hub, file))
+	}
+	result, err = SyncRoot(context.Background(), SyncRootOptions{Dir: f.hub})
+	if err != nil || len(result.WrittenFiles) != 0 || len(result.LinkedSkills) != 0 {
+		t.Fatalf("repeat=%+v, err=%v", result, err)
+	}
+	put(t, f.hub, "AGENTS.md", "custom")
+	if _, err := SyncRoot(context.Background(), SyncRootOptions{Dir: f.hub}); err == nil ||
+		read(t, f.hub, "AGENTS.md") != "custom" {
+		t.Fatalf("expected existing entry conflict: %v", err)
+	}
+}
+
+func TestSyncRootRejectsNormalRepo(t *testing.T) {
+	f := gitFixture(t, false)
+	if _, err := SyncRoot(context.Background(), SyncRootOptions{Dir: f.main}); err == nil || !strings.Contains(err.Error(), "bare") {
+		t.Fatalf("unexpected sync error: %v", err)
+	}
+}

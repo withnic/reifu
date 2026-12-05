@@ -197,12 +197,12 @@ bare 構成の親ディレクトリ（`BareRoot`）からエージェントを�
 ## 4. 受け入れ基準
 
 ### 4.1 コア実装（Phase 40）
-- [ ] `internal/model` に `WorktreeConfig` とバリデーション（`copy_files` のパス境界・`post_create` / `open_command` の空コマンド検証）が実装され、`ReifuConfig.MarshalJSON` で未設定時に省略される
-- [ ] `internal/worktree` で bare 構成・通常リポジトリ双方の配置先解決と `git worktree list --porcelain` 解析が動作する
-- [ ] `Add` でワークツリー作成、`copy_files` の優先探索（bare ルート → 元ワークツリー）と非破壊コピー、シンボリックリンク・脱出パス拒否、`post_create` への `REIFU_WORKTREE_*` 環境変数渡し、`--no-hook`、`--dry-run` がテストで検証されている
-- [ ] `Remove` で名前・ブランチ・パス解決、bare 本体および現在地削除拒否、`--force`、`--delete-branch`、`--dry-run` がテストで検証されている
-- [ ] `Open` で `--editor` > `REIFU_EDITOR` > `worktree.open_command` の優先順位解決と起動コマンド組み立て（モック起動関数による非 GUI テスト）が検証されている
-- [ ] `SyncRoot` で bare ルートへの薄い入口ファイル・Stop フックなしガードレール設定・スキルリンク展開および non-bare 拒否がテストで検証されている
+- [x] `internal/model` に `WorktreeConfig` とバリデーション（`copy_files` のパス境界・`post_create` / `open_command` の空コマンド検証）が実装され、`ReifuConfig.MarshalJSON` で未設定時に省略される
+- [x] `internal/worktree` で bare 構成・通常リポジトリ双方の配置先解決と `git worktree list --porcelain` 解析が動作する
+- [x] `Add` でワークツリー作成、`copy_files` の優先探索（bare ルート → 元ワークツリー）と非破壊コピー、シンボリックリンク・脱出パス拒否、`post_create` への `REIFU_WORKTREE_*` 環境変数渡し、`--no-hook`、`--dry-run` がテストで検証されている
+- [x] `Remove` で名前・ブランチ・パス解決、bare 本体および現在地削除拒否、`--force`、`--delete-branch`、`--dry-run` がテストで検証されている
+- [x] `Open` で `--editor` > `REIFU_EDITOR` > `worktree.open_command` の優先順位解決と起動コマンド組み立て（モック起動関数による非 GUI テスト）が検証されている
+- [x] `SyncRoot` で bare ルートへの薄い入口ファイル・Stop フックなしガードレール設定・スキルリンク展開および non-bare 拒否がテストで検証されている
 
 ### 4.2 CLI 統合・ドキュメント（Phase 41）
 - [ ] `reifu worktree add` / `list` / `remove` / `open` / `sync-root` が CLI に登録され、ヘルプ表示・`--dry-run`・`--json`（`stdout` 非汚染）が動作する

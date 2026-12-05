@@ -286,6 +286,56 @@ func EnsureDirLink(root, source, target string, mode model.LinkMode, force bool)
 	return ensureDirLink(root, source, target, mode, force, os.Symlink, createJunction)
 }
 
+// SyncWorktreeSkill links a skill from a selected worktree into a separate
+// bare root. The source and destination parent are guarded independently.
+// A dry run checks for an existing destination without changing it.
+func SyncWorktreeSkill(sourceRoot, source, root, target string, dryRun bool) (bool, error) {
+	src, srcInfo, err := dirLinkSource(sourceRoot, source)
+	if err != nil {
+		return false, err
+	}
+	parent := filepath.Dir(target)
+	if _, err := PathWithoutLinks(root, parent); err != nil {
+		return false, err
+	}
+	dst, err := dirLinkDestination(root, target)
+	if err != nil {
+		return false, err
+	}
+	if err := ValidateDistinctPaths([]string{src}, []string{dst}); err != nil {
+		return false, err
+	}
+	if err := validateSkillTree(sourceRoot, src); err != nil {
+		return false, err
+	}
+	entry, err := os.Lstat(dst)
+	if err == nil {
+		if isDirReparsePoint(entry, dst) {
+			info, err := os.Stat(dst)
+			if err == nil && os.SameFile(srcInfo, info) {
+				return false, nil
+			}
+		} else if entry.IsDir() {
+			equal, err := sameDirContents(sourceRoot, src, dst)
+			if err != nil || equal {
+				return false, err
+			}
+		}
+		return false, fmt.Errorf("directory link destination %q: %w", dst, os.ErrExist)
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return false, err
+	}
+	if dryRun {
+		return true, nil
+	}
+	if err := EnsureDirWithinRoot(root, parent); err != nil {
+		return false, err
+	}
+	_, err = stageDirLink(sourceRoot, src, dst, model.LinkModeAuto, false, os.Symlink, createJunction)
+	return err == nil, err
+}
+
 func ensureDirLink(root, source, target string, mode model.LinkMode, force bool, symlink, junction func(string, string) error) (model.LinkMode, error) {
 	if mode == "" {
 		mode = model.LinkModeAuto
@@ -366,7 +416,7 @@ func stageDirLink(root, src, dst string, mode model.LinkMode, replace bool, syml
 		}
 		rel, err := filepath.Rel(parent, src)
 		if err != nil {
-			return "", fmt.Errorf("relative symlink from %q to %q: %w", dst, src, err)
+			rel = src
 		}
 		symErr = retrySharing(func() error { return symlink(rel, staged) })
 		switch {

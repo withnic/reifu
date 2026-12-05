@@ -58,6 +58,7 @@ type ReifuConfig struct {
 	Sandbox     SandboxModel     `json:"sandbox"`
 	Hooks       HooksModel       `json:"hooks"`
 	Workflow    WorkflowModel    `json:"workflow,omitempty"`
+	Worktree    WorktreeConfig   `json:"worktree,omitempty"`
 }
 
 // MarshalJSON omits optional sections when unset and preserves empty skill targets.
@@ -65,6 +66,10 @@ func (c ReifuConfig) MarshalJSON() ([]byte, error) {
 	type config ReifuConfig
 	var runner *RunnerConfig
 	var scan *ScanConfig
+	var worktree *WorktreeConfig
+	if !c.Worktree.empty() {
+		worktree = &c.Worktree
+	}
 	if c.Scan.Allow != nil {
 		scan = &c.Scan
 	}
@@ -86,10 +91,11 @@ func (c ReifuConfig) MarshalJSON() ([]byte, error) {
 	}
 	return json.Marshal(struct {
 		config
-		Scan   *ScanConfig   `json:"scan,omitempty"`
-		Runner *RunnerConfig `json:"runner,omitempty"`
-		Skills *skillsJSON   `json:"skills,omitempty"`
-	}{config: config(c), Scan: scan, Runner: runner, Skills: skills})
+		Scan     *ScanConfig     `json:"scan,omitempty"`
+		Runner   *RunnerConfig   `json:"runner,omitempty"`
+		Skills   *skillsJSON     `json:"skills,omitempty"`
+		Worktree *WorktreeConfig `json:"worktree,omitempty"`
+	}{config: config(c), Scan: scan, Runner: runner, Skills: skills, Worktree: worktree})
 }
 
 type ProjectMeta struct {
@@ -219,6 +225,9 @@ func (c ReifuConfig) Validate() error {
 		return err
 	}
 	if err := c.Runner.Validate(); err != nil {
+		return err
+	}
+	if err := c.Worktree.Validate(); err != nil {
 		return err
 	}
 	if c.Version != CurrentSchemaVersion {

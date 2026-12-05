@@ -29,6 +29,11 @@ func WriteNewFileAtomic(root, target string, data []byte) error {
 	return writeFileAtomic(root, target, data, false, true)
 }
 
+// WriteNewFileAtomicPreservingBytes publishes a private file verbatim without replacing an existing entry.
+func WriteNewFileAtomicPreservingBytes(root, target string, data []byte) error {
+	return writeFileAtomic(root, target, data, false, false)
+}
+
 func writeFileAtomic(root, target string, data []byte, replace, normalize bool) error {
 	path, err := withinRoot(root, target)
 	if err != nil {
