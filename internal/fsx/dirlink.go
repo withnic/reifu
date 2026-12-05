@@ -332,7 +332,7 @@ func SyncWorktreeSkill(sourceRoot, source, root, target string, dryRun bool) (bo
 	if err := EnsureDirWithinRoot(root, parent); err != nil {
 		return false, err
 	}
-	_, err = stageDirLink(sourceRoot, src, dst, model.LinkModeAuto, false, os.Symlink, createJunction)
+	_, err = stageDirLink(sourceRoot, src, dst, model.LinkModeAuto, false, true, os.Symlink, createJunction)
 	return err == nil, err
 }
 
@@ -398,10 +398,10 @@ func ensureDirLink(root, source, target string, mode model.LinkMode, force bool,
 			return "", err
 		}
 	}
-	return stageDirLink(root, src, dst, mode, exists, symlink, junction)
+	return stageDirLink(root, src, dst, mode, exists, false, symlink, junction)
 }
 
-func stageDirLink(root, src, dst string, mode model.LinkMode, replace bool, symlink, junction func(string, string) error) (used model.LinkMode, err error) {
+func stageDirLink(root, src, dst string, mode model.LinkMode, replace, allowAbsolute bool, symlink, junction func(string, string) error) (used model.LinkMode, err error) {
 	parent := filepath.Dir(dst)
 	staged, err := os.MkdirTemp(parent, ".reifu.tmp.*")
 	if err != nil {
@@ -416,6 +416,9 @@ func stageDirLink(root, src, dst string, mode model.LinkMode, replace bool, syml
 		}
 		rel, err := filepath.Rel(parent, src)
 		if err != nil {
+			if !allowAbsolute {
+				return "", fmt.Errorf("resolve relative link from %q to %q: %w", dst, src, err)
+			}
 			rel = src
 		}
 		symErr = retrySharing(func() error { return symlink(rel, staged) })

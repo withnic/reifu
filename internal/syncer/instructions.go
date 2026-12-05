@@ -66,8 +66,11 @@ func AgentInstructions(root string) (map[model.AgentName]string, error) {
 	return found, nil
 }
 
-func renderInstructions(agent model.AgentName, source []byte) []byte {
-	header := fmt.Sprintf("<!-- reifu: generated from %s. Edit the source and run reifu sync. -->\n\n", InstructionSource(agent))
+func renderInstructions(agent model.AgentName, source []byte, notice string) []byte {
+	if notice == "" {
+		notice = fmt.Sprintf("generated from %s. Edit the source and run reifu sync.", InstructionSource(agent))
+	}
+	header := "<!-- reifu: " + notice + " -->\n\n"
 	if agent == model.AgentAgy {
 		// Antigravity reads workspace rules only with an activation trigger.
 		header = "---\ntrigger: always_on\n---\n" + header
@@ -92,7 +95,7 @@ type instructionPlan struct {
 // remove. A generated file that was edited, or a file reifu did not write, is
 // reported as drifted and kept unless force is set.
 // sources, when it has an agent, replaces that agent's file on disk.
-func planInstructions(root string, cfg model.ReifuConfig, state *model.ReifuState, force bool, sources map[model.AgentName][]byte) (instructionPlan, error) {
+func planInstructions(root string, cfg model.ReifuConfig, state *model.ReifuState, options Options) (instructionPlan, error) {
 	var plan instructionPlan
 	var recorded map[string]string
 	if state != nil {
@@ -106,9 +109,11 @@ func planInstructions(root string, cfg model.ReifuConfig, state *model.ReifuStat
 		var desired []byte
 		if agent == model.AgentAgy || slices.Contains(cfg.Agents.Targets, agent) {
 			var source []byte
+			var notice string
 			var err error
-			if given, ok := sources[agent]; ok {
+			if given, ok := options.Instructions[agent]; ok {
 				source, err = checkInstructions(agent, given)
+				notice = options.InlineInstructionHeader
 			} else {
 				source, err = ReadInstructions(root, agent)
 			}
@@ -116,7 +121,7 @@ func planInstructions(root string, cfg model.ReifuConfig, state *model.ReifuStat
 				return plan, err
 			}
 			if source != nil {
-				desired = renderInstructions(agent, source)
+				desired = renderInstructions(agent, source, notice)
 			}
 		}
 		current, err := readOptional(root, target)
@@ -142,7 +147,7 @@ func planInstructions(root string, cfg model.ReifuConfig, state *model.ReifuStat
 			plan.drifted = append(plan.drifted, target)
 		}
 		plan.reports = append(plan.reports, report)
-		if report.Status != model.StatusInSync && (report.Status != model.StatusDrifted || force) {
+		if report.Status != model.StatusInSync && (report.Status != model.StatusDrifted || options.Force) {
 			plan.actions = append(plan.actions, instructionAction{path: target, data: desired, remove: desired == nil})
 		}
 		if desired != nil {
@@ -168,7 +173,7 @@ func planNewInstructions(cfg model.ReifuConfig, sources map[model.AgentName][]by
 		if err != nil {
 			return plan, err
 		}
-		desired := renderInstructions(agent, source)
+		desired := renderInstructions(agent, source, "")
 		plan.reports = append(plan.reports, model.InstructionReport{Agent: agent, Source: InstructionSource(agent), Path: target, Status: model.StatusMasterUpdated})
 		plan.actions = append(plan.actions, instructionAction{path: target, data: desired})
 		plan.managed = withEntry(plan.managed, target, SHA256(desired))

@@ -59,6 +59,12 @@ func Add(ctx context.Context, opts AddOptions) (model.WorktreeAddResult, error) 
 		result.Path = absoluteFrom(repo.Dir, opts.Path)
 	case repo.BareRoot != "":
 		result.Path = filepath.Join(repo.BareRoot, opts.Name)
+	case repo.PrimaryWorktree == "":
+		base := filepath.Base(repo.CommonDir)
+		if base != ".git" {
+			base = strings.TrimSuffix(base, ".git")
+		}
+		result.Path = filepath.Join(filepath.Dir(repo.CommonDir), base+"-"+opts.Name)
 	default:
 		result.Path = filepath.Join(filepath.Dir(repo.PrimaryWorktree), filepath.Base(repo.PrimaryWorktree)+"-"+opts.Name)
 	}

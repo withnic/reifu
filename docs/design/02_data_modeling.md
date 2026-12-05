@@ -21,6 +21,8 @@
 
 `.reifu.state.json` の任意フィールド `managed_skills` は、同期先ディレクトリをキーに管理済みスキル名の配列を保持する。削除済みの正本に対応するリンクのクリーンアップに使用する。検査対象がある場合に限り、`status --json` は `skills` にリンク状態を出力する。親エージェントディレクトリ（例: `.claude/`）がなく `agents.create_missing: false` の宛先は、`sync` がスキップするため `status` でも検査対象外とする（`link --check` は `link` が作成するので検査する）。
 
+`reifu worktree sync-root` は、元ワークツリーの設定から生成した出力の同期状態を bare ルート直下の `.reifu.state.json` に保存する。実行中の排他には同じディレクトリの `.reifu.lock` を使う。
+
 # **2\. `.reifu.jsonc` スキーマ定義**
 
 ## **2.1 ファイルフォーマット仕様**

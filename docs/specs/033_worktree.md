@@ -59,12 +59,13 @@ Git bare + worktree 構成（`.bare/` + `.git` + `main/` + 作業用ワークツ
 1. **リポジトリ種別の判定**:
    - `git rev-parse --git-common-dir` と `git config --bool --get core.bare`（および `git worktree list --porcelain`）から共通 Git ディレクトリと bare 構成かを判定する。
    - **bare 構成**（例: `<hub>/.bare` + `<hub>/.git` + `<hub>/main`）:
-     - `BareRoot` は `.bare` の親ディレクトリ（`<hub>`）。
+     - `BareRoot` は共通 Git ディレクトリの親（`<hub>`）。共通 Git ディレクトリ名が `.bare`、または親の `.git` ファイルがその共通 Git ディレクトリを指す場合に限る。
      - ワークツリー名 `<name>` の既定配置先は `<hub>/<name>`。
      - `<hub>` 直下から実行しても、`<hub>/main` などのワークツリー内から実行しても同じ `<hub>/<name>` に作成される。
    - **通常リポジトリ（non-bare）**（例: `<parent>/<repo>`）:
      - `BareRoot` は空。
      - 既定配置先は `<parent>/<repo>-<name>`。
+   - **単独の bare クローン**（例: `<parent>/<repo>.git`）では `BareRoot` は空で、`sync-root` はエラーになる。`add` の既定配置先は共通 Git ディレクトリ名の末尾の `.git` を除いた `<parent>/<repo>-<name>`。
    - `--path <dir>` が明示された場合は、そのパス（相対パスは呼び出し元 CWD 基準で絶対化）を配置先とする。
 
 2. **設定（`.reifu.jsonc`）とコピー元の解決**:
@@ -160,6 +161,7 @@ bare 構成の親ディレクトリ（`BareRoot`）からエージェントを�
      - `.claude/settings.json` / `.codex/config.toml` / `.codex/rules/reifu.rules` / `.gemini/settings.json` を `SourceWorktree` の `.reifu.jsonc` から生成（`--no-hooks` 相当で Stop / AfterAgent 検証フックは除外し、`deny_commands` / `deny_paths` 等の安全ガードレールのみ適用する）。
   3. **スキルリンク**:
      - `SourceWorktree` の `.agents/skills/` が存在する場合、`BareRoot/.agents/skills/` および（Claude 対象時）`BareRoot/.claude/skills/` に各スキルへのディレクトリリンク（junction / symlink / copy フォールバック）を張る。
+- **同期状態と排他**: `BareRoot/.reifu.state.json` に同期状態を保存し、実行中は `BareRoot/.reifu.lock` を取得する。
 - **`--dry-run`**: 生成・更新予定のパス一覧を返すのみで書き込まない。
 
 ### 3.8 JSON 出力スキーマ
@@ -188,6 +190,7 @@ bare 構成の親ディレクトリ（`BareRoot`）からエージェントを�
 ### 3.9 セキュリティ制約
 
 - `copy_files` は `..`・絶対パス・`.git` / `.bare` 配下を禁止し、探索元のファイル読み込み時も `os.Lstat` とルート境界チェックでシンボリックリンク経由の外部ファイル読み出しを拒否する。コピーもアトミック書き込み（`fsx.WriteFileAtomic`）で行う。
+- コピー先の権限は `0600` で作成し、元ファイルの実行ビットは引き継がない。
 - `post_create` と `open_command` はシェル非経由（`exec.Command`）で実行し、コマンドインジェクションを防ぐ。
 - `worktree remove` は bare 本体・現在地ワークツリー・Git 管理外ディレクトリの誤削除を拒否する。
 - `--json` 出力時は `stdout` に JSON 以外を一切混入させない。
@@ -202,7 +205,7 @@ bare 構成の親ディレクトリ（`BareRoot`）からエージェントを�
 - [x] `Add` でワークツリー作成、`copy_files` の優先探索（bare ルート → 元ワークツリー）と非破壊コピー、シンボリックリンク・脱出パス拒否、`post_create` への `REIFU_WORKTREE_*` 環境変数渡し、`--no-hook`、`--dry-run` がテストで検証されている
 - [x] `Remove` で名前・ブランチ・パス解決、bare 本体および現在地削除拒否、`--force`、`--delete-branch`、`--dry-run` がテストで検証されている
 - [x] `Open` で `--editor` > `REIFU_EDITOR` > `worktree.open_command` の優先順位解決と起動コマンド組み立て（モック起動関数による非 GUI テスト）が検証されている
-- [x] `SyncRoot` で bare ルートへの薄い入口ファイル・Stop フックなしガードレール設定・スキルリンク展開および non-bare 拒否がテストで検証されている
+- [x] `SyncRoot` で bare ルートへの薄い入口ファイル・Stop フックなしガードレール設定・スキルリンク展開、通常リポジトリと単独 bare クローンの拒否、単独 bare クローンの親への書き込み防止がテストで検証されている
 
 ### 4.2 CLI 統合・ドキュメント（Phase 41）
 - [ ] `reifu worktree add` / `list` / `remove` / `open` / `sync-root` が CLI に登録され、ヘルプ表示・`--dry-run`・`--json`（`stdout` 非汚染）が動作する

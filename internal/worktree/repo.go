@@ -74,8 +74,12 @@ func ResolveRepo(ctx context.Context, dir string) (Repo, error) {
 		return Repo{}, err
 	}
 	repo := Repo{Dir: dir, CommonDir: common, Entries: entries}
-	if strings.TrimSpace(bare) == "true" || (len(entries) != 0 && entries[0].Bare) {
-		repo.BareRoot = filepath.Dir(common)
+	isBare := strings.TrimSpace(bare) == "true" || (len(entries) != 0 && entries[0].Bare)
+	if isBare {
+		root := filepath.Dir(common)
+		if filepath.Base(common) == ".bare" || hasHubGitFile(ctx, root, common) {
+			repo.BareRoot = root
+		}
 	} else if len(entries) != 0 {
 		repo.PrimaryWorktree = entries[0].Path
 	}
@@ -106,7 +110,7 @@ func ResolveRepo(ctx context.Context, dir string) (Repo, error) {
 		}
 	}
 	repo.SourceWorktree = current
-	if current == "" && repo.BareRoot != "" {
+	if current == "" && isBare {
 		for _, candidate := range []string{main, master, fallback} {
 			if candidate != "" {
 				repo.SourceWorktree = candidate
@@ -115,6 +119,21 @@ func ResolveRepo(ctx context.Context, dir string) (Repo, error) {
 		}
 	}
 	return repo, nil
+}
+
+// A gitfile provides an explicit hub entry point for a differently named bare directory.
+func hasHubGitFile(ctx context.Context, root, common string) bool {
+	path := filepath.Join(root, ".git")
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	target, err := git(ctx, root, "rev-parse", "--resolve-git-dir", path)
+	if err != nil {
+		return false
+	}
+	target, err = sysenv.ResolvePath(absoluteFrom(root, strings.TrimSuffix(strings.TrimSuffix(target, "\n"), "\r")))
+	return err == nil && sysenv.NormalizeProjectPath(target) == sysenv.NormalizeProjectPath(common)
 }
 
 func containsPath(parent, child string) bool {

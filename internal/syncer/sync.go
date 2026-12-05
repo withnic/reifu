@@ -39,6 +39,8 @@ type Options struct {
 	// Instructions replaces docs/agents/<agent>.md for the agents it lists,
 	// so init can preview sync with sources it has not written yet.
 	Instructions map[model.AgentName][]byte
+	// InlineInstructionHeader replaces the source-file notice for supplied instructions.
+	InlineInstructionHeader string
 }
 
 type Result struct {
@@ -83,7 +85,7 @@ func Inspect(root string) (Result, error) {
 	if err != nil {
 		return snapshot.result, err
 	}
-	instructions, err := planInstructions(root, snapshot.config, snapshot.state, false, nil)
+	instructions, err := planInstructions(root, snapshot.config, snapshot.state, Options{})
 	snapshot.result.Instructions = instructions.reports
 	snapshot.result.HasInstructionIssues = len(instructions.drifted) != 0
 	return snapshot.result, err
@@ -141,7 +143,7 @@ func sync(root string, options Options, proposed []byte) (result Result, err err
 			return err
 		}
 		result.Skills = skills.reports
-		instructions, err := planInstructions(root, snapshot.config, snapshot.state, options.Force, options.Instructions)
+		instructions, err := planInstructions(root, snapshot.config, snapshot.state, options)
 		if err != nil {
 			return err
 		}

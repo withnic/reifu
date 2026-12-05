@@ -170,7 +170,7 @@ func TestSyncDryRunUsesGivenInstructionSources(t *testing.T) {
 		t.Fatalf("dry run without a given source = %+v (%v)", res, err)
 	}
 	// The same content passes, and the given source is normalized like a file.
-	writeFixture(t, root, ".agents/rules/reifu-agent.md", string(renderInstructions(model.AgentAgy, []byte("Antigravity only.\n"))))
+	writeFixture(t, root, ".agents/rules/reifu-agent.md", string(renderInstructions(model.AgentAgy, []byte("Antigravity only.\n"), "")))
 	if res, err := Sync(root, Options{Create: true, DryRun: true, Instructions: given}); err != nil || res.HasInstructionIssues {
 		t.Fatalf("dry run with matching content = %+v (%v)", res, err)
 	}

@@ -92,7 +92,7 @@ func Open(ctx context.Context, opts OpenOptions) (model.WorktreeOpenResult, erro
 	}
 	result.Name, result.Path = entry.Name, entry.Path
 	var configured []string
-	if opts.Editor == "" && os.Getenv("REIFU_EDITOR") == "" {
+	if strings.TrimSpace(opts.Editor) == "" && strings.TrimSpace(os.Getenv("REIFU_EDITOR")) == "" {
 		cfg, _, err := loadConfig(repo.SourceWorktree)
 		if err != nil {
 			return result, err
@@ -107,8 +107,9 @@ func Open(ctx context.Context, opts OpenOptions) (model.WorktreeOpenResult, erro
 }
 
 func editorCommand(editor string, configured []string, path string) ([]string, error) {
+	editor = strings.TrimSpace(editor)
 	if editor == "" {
-		editor = os.Getenv("REIFU_EDITOR")
+		editor = strings.TrimSpace(os.Getenv("REIFU_EDITOR"))
 	}
 	argv := slices.Clone(configured)
 	if editor != "" {
