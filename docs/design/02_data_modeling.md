@@ -501,6 +501,7 @@ type ReifuConfig struct {
 | `reifu phase list [dir]` | `--json` | 現在のフェーズごとに台帳とラン履歴から完了／未完了と決め手（`ledger` / `run` / `none`）と実装・レビューのコミットを表示。台帳のみに残る項目は `orphans` として出力。 |
 | `reifu phase mark <name>...` | `--dir <dir>` / `--no-commit` / `--dry-run` / `--json` | 指定フェーズを `prompts/phases/completed.json` に `completed`（`source: "manual"`）で記録し、既定では台帳ファイルのみを固定メッセージ `chore(phase): mark completed <name>[, ...]` でコミット。 |
 | `reifu phase unmark <name>...` | `--dir <dir>` / `--no-commit` / `--dry-run` / `--json` | 指定フェーズを `prompts/phases/completed.json` に `pending`（`source: "manual"`）で記録し、既定では台帳ファイルのみを固定メッセージ `chore(phase): mark pending <name>[, ...]` でコミット。 |
+| `reifu worktree <add\|list\|remove\|open>` | `add`: `-b <branch>` / `--from <ref>` / `--path <dir>` / `--trust` / `--no-trust` / `--no-hook` / `--open` / `--editor <cmd>` / `--dry-run` / `--json`<br>`list`: `--json`<br>`remove`: `--force` / `--delete-branch` / `--dry-run` / `--json`<br>`open`: `--editor <cmd>` / `--dry-run` / `--json` | Git ワークツリーの作成・一覧・削除・エディタ起動を統合管理（仕様 033）。bare 構成・通常構成の両対応で、`add` 時に `worktree.copy_files` のコピー、`reifu link` / `reifu sync`、`reifu trust`、`worktree.post_create` フック実行、エディタ起動まで一括で行う。 |
 | `reifu version --check` | `--json` | GitHub Releases の最新正式版と現在の版を比較する。 |
 | `reifu update` | `--dry-run` / `--json` | 最新版の配布物を SHA-256 で照合し、実行ファイルを交換して起動確認する。 |
 

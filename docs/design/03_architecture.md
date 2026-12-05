@@ -78,6 +78,7 @@ reifu/
 │   │   ├── logs_cmd.go
 │   │   ├── lessons_cmd.go
 │   │   ├── phase_cmd.go
+│   │   ├── worktree_cmd.go             # `reifu worktree`（add / list / remove / open）の CLI
 │   │   └── version_cmd.go
 │   ├── runner/
 │   │   ├── runner.go                   # フェーズ実行→レビュー（差し戻し/--fix）→コミット自動ループ・中断再開・レポート生成
