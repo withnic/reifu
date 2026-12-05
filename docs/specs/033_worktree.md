@@ -43,7 +43,8 @@ Git bare + worktree 構成（`.bare/` + `.git` + `main/` + 作業用ワークツ
   "copy_files": [".env", ".env.local"],
   "trust": true,
   "post_create": ["pwsh", "-File", "./scripts/worktree-setup.ps1"],
-  "open_command": ["zed", "-n"]
+  "open_command": ["zed", "-n"],
+  "protected_branches": ["main", "develop"]
 }
 ```
 
@@ -53,6 +54,7 @@ Git bare + worktree 構成（`.bare/` + `.git` + `main/` + 作業用ワークツ
 | `trust` | `bool` | `false` | `true` のとき、`worktree add` 時に新ワークツリーに対して `reifu trust` 相当（対象エージェントの信頼登録）を自動実行する。 |
 | `post_create` | `[]string` | `[]` | `worktree add` の最後に新ワークツリーを CWD としてシェル非経由で実行するコマンド引数配列。`len > 0` で `argv[0]` が空白のみならエラー。 |
 | `open_command` | `[]string` | `[]` | `worktree open` / `worktree add --open` でワークツリーを開くコマンド引数配列。`len > 0` で `argv[0]` が空白のみならエラー。起動時に末尾へワークツリーの絶対パスを 1 引数として付加する。 |
+| `protected_branches` | `[]string` | `["main", "master"]` | `worktree remove` での削除を禁止するブランチ名一覧。空文字・空白のみの要素はエラー。未設定時は `main`・`master`（および bare 構成の `HEAD` 参照先ブランチ）を保護する。 |
 
 ### 3.2 リポジトリ・配置先・設定元の解決（`internal/worktree`）
 

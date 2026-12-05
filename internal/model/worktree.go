@@ -6,14 +6,24 @@ import (
 )
 
 type WorktreeConfig struct {
-	CopyFiles   []string `json:"copy_files,omitempty"`
-	Trust       bool     `json:"trust,omitempty"`
-	PostCreate  []string `json:"post_create,omitempty"`
-	OpenCommand []string `json:"open_command,omitempty"`
+	CopyFiles         []string `json:"copy_files,omitempty"`
+	Trust             bool     `json:"trust,omitempty"`
+	PostCreate        []string `json:"post_create,omitempty"`
+	OpenCommand       []string `json:"open_command,omitempty"`
+	ProtectedBranches []string `json:"protected_branches,omitempty"`
 }
 
 func (c WorktreeConfig) empty() bool {
-	return len(c.CopyFiles) == 0 && !c.Trust && len(c.PostCreate) == 0 && len(c.OpenCommand) == 0
+	return len(c.CopyFiles) == 0 && !c.Trust && len(c.PostCreate) == 0 && len(c.OpenCommand) == 0 && len(c.ProtectedBranches) == 0
+}
+
+// EffectiveProtectedBranches returns configured protected branches, or the
+// default set ("main", "master") when worktree.protected_branches is unset.
+func (c WorktreeConfig) EffectiveProtectedBranches() []string {
+	if len(c.ProtectedBranches) > 0 {
+		return c.ProtectedBranches
+	}
+	return []string{"main", "master"}
 }
 
 func (c WorktreeConfig) Validate() error {
@@ -34,6 +44,11 @@ func (c WorktreeConfig) Validate() error {
 	}{{"post_create", c.PostCreate}, {"open_command", c.OpenCommand}} {
 		if len(command.argv) != 0 && strings.TrimSpace(command.argv[0]) == "" {
 			return invalid("worktree."+command.key+"[0]", fmt.Errorf("must start with a command"))
+		}
+	}
+	for i, branch := range c.ProtectedBranches {
+		if strings.TrimSpace(branch) == "" {
+			return invalid(fmt.Sprintf("worktree.protected_branches[%d]", i), fmt.Errorf("branch name must not be empty"))
 		}
 	}
 	return nil

@@ -278,6 +278,7 @@ func TestRemoveWorktree(t *testing.T) {
 	put(t, added.Path, "nested/untracked.txt", "dirty")
 	for _, opts := range []RemoveOptions{
 		{Dir: f.hub, Name: ".bare", Force: true},
+		{Dir: f.hub, Name: "main", Force: true},
 		{Dir: added.Path, Name: "task", Force: true},
 		{Dir: filepath.Join(added.Path, "nested"), Name: "feat/remove", Force: true},
 		{Dir: f.hub, Name: "task"},
@@ -285,6 +286,19 @@ func TestRemoveWorktree(t *testing.T) {
 		if _, err := Remove(context.Background(), opts); err == nil {
 			t.Fatalf("remove succeeded for %+v", opts)
 		}
+	}
+	// Custom protected_branches protects configured branches such as develop.
+	configure(t, f, model.WorktreeConfig{ProtectedBranches: []string{"main", "develop"}})
+	dev, err := Add(context.Background(), AddOptions{Dir: f.hub, Name: "develop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Remove(context.Background(), RemoveOptions{Dir: f.hub, Name: "develop", Force: true, DeleteBranch: true}); err == nil || !strings.Contains(err.Error(), "protected branch") {
+		t.Fatalf("expected protected branch error for develop, got %v", err)
+	}
+	configure(t, f, model.WorktreeConfig{})
+	if _, err := Remove(context.Background(), RemoveOptions{Dir: f.hub, Name: dev.Path, Force: true, DeleteBranch: true}); err != nil {
+		t.Fatalf("remove unprotected develop: %v", err)
 	}
 	plan, err := Remove(context.Background(), RemoveOptions{Dir: f.hub, Name: "feat/remove", Force: true, DeleteBranch: true, DryRun: true})
 	if err != nil || plan.Path != added.Path || !plan.BranchDeleted || read(t, added.Path, "nested/untracked.txt") != "dirty" {

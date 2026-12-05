@@ -9,10 +9,10 @@ import (
 
 func TestWorktreeConfigJSON(t *testing.T) {
 	var cfg ReifuConfig
-	if err := json.Unmarshal([]byte("{\"worktree\":{\"copy_files\":[\"local.txt\"],\"trust\":true,\"post_create\":[\"setup\"],\"open_command\":[\"editor\",\"-n\"]}}"), &cfg); err != nil {
+	if err := json.Unmarshal([]byte("{\"worktree\":{\"copy_files\":[\"local.txt\"],\"trust\":true,\"post_create\":[\"setup\"],\"open_command\":[\"editor\",\"-n\"],\"protected_branches\":[\"main\",\"develop\"]}}"), &cfg); err != nil {
 		t.Fatal(err)
 	}
-	want := WorktreeConfig{CopyFiles: []string{"local.txt"}, Trust: true, PostCreate: []string{"setup"}, OpenCommand: []string{"editor", "-n"}}
+	want := WorktreeConfig{CopyFiles: []string{"local.txt"}, Trust: true, PostCreate: []string{"setup"}, OpenCommand: []string{"editor", "-n"}, ProtectedBranches: []string{"main", "develop"}}
 	if !reflect.DeepEqual(cfg.Worktree, want) {
 		t.Fatalf("got %#v, want %#v", cfg.Worktree, want)
 	}
@@ -38,6 +38,7 @@ func TestWorktreeConfigValidation(t *testing.T) {
 	for _, config := range []WorktreeConfig{
 		{PostCreate: []string{" \t", "arg"}},
 		{OpenCommand: []string{""}},
+		{ProtectedBranches: []string{"main", " \t"}},
 	} {
 		cfg.Worktree = config
 		if err := cfg.Validate(); err == nil {

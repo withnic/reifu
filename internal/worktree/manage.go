@@ -47,6 +47,15 @@ func Remove(ctx context.Context, opts RemoveOptions) (model.WorktreeRemoveResult
 	if containsPath(target, repo.Dir) || containsPath(target, cwd) {
 		return result, fmt.Errorf("cannot remove worktree %q containing the current directory", entry.Path)
 	}
+	if !entry.Detached && entry.Branch != "" {
+		cfg, _, err := loadConfig(repo.SourceWorktree)
+		if err != nil {
+			return result, err
+		}
+		if isProtectedBranch(ctx, repo, cfg.Worktree, entry.Branch) {
+			return result, fmt.Errorf("cannot remove protected branch worktree %q (branch %q); adjust worktree.protected_branches in .reifu.jsonc if intentional", entry.Path, entry.Branch)
+		}
+	}
 	deleteBranch := opts.DeleteBranch && !entry.Detached && entry.Branch != ""
 	if opts.DryRun {
 		result.BranchDeleted = deleteBranch
@@ -74,6 +83,18 @@ func Remove(ctx context.Context, opts RemoveOptions) (model.WorktreeRemoveResult
 		result.BranchDeleted = true
 	}
 	return result, nil
+}
+
+func isProtectedBranch(ctx context.Context, repo Repo, cfg model.WorktreeConfig, branch string) bool {
+	if slices.Contains(cfg.EffectiveProtectedBranches(), branch) {
+		return true
+	}
+	if len(cfg.ProtectedBranches) == 0 && repo.BareRoot != "" {
+		if head, err := git(ctx, repo.CommonDir, "symbolic-ref", "--short", "HEAD"); err == nil && strings.TrimSpace(head) == branch {
+			return true
+		}
+	}
+	return false
 }
 
 // StartFunc starts an editor with the given argv, including the worktree path.

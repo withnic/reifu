@@ -207,7 +207,8 @@ reifu worktree remove topic --delete-branch
     "copy_files": [".env", ".env.local"],
     "trust": false,
     "post_create": ["pwsh", "-File", "./scripts/worktree-setup.ps1"],
-    "open_command": ["zed", "-n"]
+    "open_command": ["zed", "-n"],
+    "protected_branches": ["main", "develop"]
   }
 }
 ```
