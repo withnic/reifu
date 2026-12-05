@@ -127,7 +127,8 @@ Usage: reifu worktree remove <name> [--force] [--delete-branch] [--dry-run] [--j
   1. ワークツリーパスのベース名（ディレクトリ名）完全一致
   2. ブランチ名完全一致
   3. 正規化したパス一致
-  - 複数に一致する場合は曖昧エラー（Exit 1）。bare 本体や現在の作業ディレクトリ自身（その配下を含む）は誤削除防止のため Exit 1 で拒否する。
+  - 複数に一致する場合は曖昧エラー（Exit 1）。bare 本体・現在の作業ディレクトリ自身（その配下を含む）・保護ブランチ（`worktree.protected_branches`、既定は `main` / `master` / bare の `HEAD` 参照先）のワークツリーは誤削除防止のため Exit 1 で拒否する。
+  - `--force` 未指定時は、対象ブランチ（または detached HEAD）が保護ブランチのいずれかへ取り込み済み（`git merge-base --is-ancestor`）でない場合、ワークツリー自体を削除する前に Exit 1 で拒否する。
 - `git worktree remove [--force] <path>` を実行する。
 - `--delete-branch` 指定時は、削除対象ワークツリーに紐付いていたブランチ（detached 以外）を `git branch -d`（`--force` 併用時は `git branch -D`）で削除する。
 

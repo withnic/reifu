@@ -47,13 +47,16 @@ func Remove(ctx context.Context, opts RemoveOptions) (model.WorktreeRemoveResult
 	if containsPath(target, repo.Dir) || containsPath(target, cwd) {
 		return result, fmt.Errorf("cannot remove worktree %q containing the current directory", entry.Path)
 	}
-	if !entry.Detached && entry.Branch != "" {
-		cfg, _, err := loadConfig(repo.SourceWorktree)
-		if err != nil {
+	cfg, _, err := loadConfig(repo.SourceWorktree)
+	if err != nil {
+		return result, err
+	}
+	if !entry.Detached && entry.Branch != "" && isProtectedBranch(ctx, repo, cfg.Worktree, entry.Branch) {
+		return result, fmt.Errorf("cannot remove protected branch worktree %q (branch %q); adjust worktree.protected_branches in .reifu.jsonc if intentional", entry.Path, entry.Branch)
+	}
+	if !opts.Force {
+		if err := ensureMerged(ctx, repo, cfg.Worktree, entry); err != nil {
 			return result, err
-		}
-		if isProtectedBranch(ctx, repo, cfg.Worktree, entry.Branch) {
-			return result, fmt.Errorf("cannot remove protected branch worktree %q (branch %q); adjust worktree.protected_branches in .reifu.jsonc if intentional", entry.Path, entry.Branch)
 		}
 	}
 	deleteBranch := opts.DeleteBranch && !entry.Detached && entry.Branch != ""
@@ -95,6 +98,52 @@ func isProtectedBranch(ctx context.Context, repo Repo, cfg model.WorktreeConfig,
 		}
 	}
 	return false
+}
+
+func ensureMerged(ctx context.Context, repo Repo, cfg model.WorktreeConfig, entry model.WorktreeEntry) error {
+	ref := entry.Head
+	label := entry.Head
+	if !entry.Detached && entry.Branch != "" {
+		ref = "refs/heads/" + entry.Branch
+		label = entry.Branch
+	}
+	if ref == "" {
+		return nil
+	}
+	bases := mergeBaseCandidates(ctx, repo, cfg)
+	if len(bases) == 0 {
+		return nil
+	}
+	for _, base := range bases {
+		if _, err := git(ctx, repo.CommonDir, "merge-base", "--is-ancestor", ref, "refs/heads/"+base); err == nil {
+			return nil
+		} else if !exitCode(err, 1) {
+			return fmt.Errorf("check merge status of %q against %q: %w", label, base, err)
+		}
+	}
+	return fmt.Errorf("worktree %q (%s) is not merged into %s; merge it first or pass --force", entry.Name, label, strings.Join(bases, "/"))
+}
+
+func mergeBaseCandidates(ctx context.Context, repo Repo, cfg model.WorktreeConfig) []string {
+	var candidates []string
+	add := func(name string) {
+		name = strings.TrimSpace(name)
+		if name == "" || slices.Contains(candidates, name) {
+			return
+		}
+		if _, err := git(ctx, repo.CommonDir, "show-ref", "--verify", "--quiet", "refs/heads/"+name); err == nil {
+			candidates = append(candidates, name)
+		}
+	}
+	if repo.BareRoot != "" {
+		if head, err := git(ctx, repo.CommonDir, "symbolic-ref", "--short", "HEAD"); err == nil {
+			add(head)
+		}
+	}
+	for _, branch := range cfg.EffectiveProtectedBranches() {
+		add(branch)
+	}
+	return candidates
 }
 
 // StartFunc starts an editor with the given argv, including the worktree path.

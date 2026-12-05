@@ -320,6 +320,24 @@ func TestRemoveWorktree(t *testing.T) {
 	if err != nil || !got.BranchDeleted || got.Path != added.Path {
 		t.Fatalf("remove by name=%+v, err=%v", got, err)
 	}
+	// Unmerged commits block removal by default until merged or --force is passed.
+	unmerged, err := Add(context.Background(), AddOptions{Dir: f.hub, Name: "unmerged"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, unmerged.Path, "feature.txt", "work\n")
+	gitTest(t, unmerged.Path, "add", "feature.txt")
+	gitTest(t, unmerged.Path, "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "-m", "unmerged work")
+	if _, err := Remove(context.Background(), RemoveOptions{Dir: f.hub, Name: "unmerged"}); err == nil || !strings.Contains(err.Error(), "not merged") {
+		t.Fatalf("expected unmerged error, got %v", err)
+	}
+	if _, err := os.Stat(unmerged.Path); err != nil {
+		t.Fatalf("unmerged worktree should remain intact: %v", err)
+	}
+	if _, err := Remove(context.Background(), RemoveOptions{Dir: f.hub, Name: "unmerged", Force: true, DeleteBranch: true}); err != nil {
+		t.Fatalf("forced remove of unmerged worktree failed: %v", err)
+	}
+	absent(t, unmerged.Path)
 }
 
 func TestWorktreeSelectionAmbiguity(t *testing.T) {
