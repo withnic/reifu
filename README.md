@@ -189,6 +189,10 @@ Claude は `--permission-mode acceptEdits`（`read-only` のときは付けま�
 
 何を作るかが決まっていないときは `minimal` で作ります。`minimal` の Phase 0 では、エージェントが技術の方針に合う組み込みプリセットを勧め、決めた名前を `docs/design/01_project_overview.md` に `<!-- reifu:preset=<name> -->` として記録します。`reifu status` に勧めのプリセットが表示されたら、内容を確認してから `reifu preset apply <name>` で切り替えます。名前・エージェント・リンク・`sandbox`・`scan`・`runner` は残り、元の設定は `.reifu.jsonc.bak` に保存されます。
 
+## reifu コマンドの実行を AI に任せる
+
+Codex に reifu の実行・監視・エラー対応を任せるときは、対話用の Codex を `codex --sandbox workspace-write --ask-for-approval on-request` で起動します。reifu の実行に追加の権限が要るときは、その場で承認してください。reifu が起動するヘッドレス側のエージェントは、これまでどおりの設定で動きます。
+
 ## コミット・push 前の機密チェック
 
 `reifu scan` はステージ済み・未ステージ・未追跡の変更を、`reifu scan --unpushed` は未 push の各コミットを検査します。`--range main..HEAD` で範囲を指定できます。結果にはルール、場所、伏せた値が出ます。エラーは終了コード `2` です。警告だけの場合は `0` を返し、`--strict` で `2` にできます。
