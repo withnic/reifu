@@ -73,5 +73,9 @@
       "/reifu.exe",
       "*.exe"
     ]
+  },
+  "worktree": {
+    // 新しいワークツリーで shiori の索引（.gitignore 済みの .shiori/）を作る
+    "post_create": ["shiori", "init"]
   }
 }
