@@ -260,6 +260,12 @@ func switchPresetConfig(raw []byte, current, preset model.ReifuConfig) ([]byte, 
 			deny = append(deny, command)
 		}
 	}
+	denyPaths := slices.Clone(current.Permissions.DenyPaths)
+	for _, denyPath := range preset.Permissions.DenyPaths {
+		if !slices.Contains(denyPaths, denyPath) {
+			denyPaths = append(denyPaths, denyPath)
+		}
+	}
 	// Keep the current agent overrides and add the preset's for agents that
 	// have none yet.
 	if len(preset.Agents.Overrides) != 0 {
@@ -288,6 +294,7 @@ func switchPresetConfig(raw []byte, current, preset model.ReifuConfig) ([]byte, 
 		set(permissions, "allow_commands", "permissions.allow_commands", preset.Permissions.AllowCommands),
 		set(permissions, "strict_allow_commands", "permissions.strict_allow_commands", preset.Permissions.StrictAllowCommands),
 		set(permissions, "deny_commands", "permissions.deny_commands", deny),
+		set(permissions, "deny_paths", "permissions.deny_paths", denyPaths),
 		set(master, "hooks", "hooks", preset.Hooks),
 		set(master, "workflow", "workflow", preset.Workflow),
 	); err != nil {

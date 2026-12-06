@@ -86,7 +86,7 @@ reifu init --preset ts-web
 
 | フラグ | 説明 |
 | :---- | :---- |
-| `--preset <name>` | プリセット名（省略時: `minimal`、内蔵: `minimal` / `go-cli` / `ts-web` / `ts-electron` / `rust-cli`） |
+| `--preset <name>` | プリセット名（省略時: `minimal`、内蔵: `minimal` / `go-cli` / `ts-web` / `ts-electron` / `rust-cli` / `kotlin-android`） |
 | `--name <str>` | プロジェクト名（省略時はディレクトリ名） |
 | `--spec <file>` | 既存仕様書を `docs/specs/000_source_spec.md` へ取り込む（`--no-docs` と併用不可） |
 | `--agents <csv>` | 対象エージェントを絞る（例: `--agents claude,codex`） |
@@ -274,9 +274,9 @@ Claude Code 専用スキルは、共有スキルとは別の名前で `.claude/s
 
 何を作るかが決まっていないときは、`reifu new <dir> --preset minimal` で作って Phase 0 を始めます。
 
-1. `minimal` の Phase 0 では、エージェントが技術の方針に合う組み込みプリセット（`go-cli`・`rust-cli`・`ts-web`・`ts-electron`）を勧め、決めた名前を `docs/design/01_project_overview.md` に `<!-- reifu:preset=<name> -->` として記録します。エージェントはプリセットを切り替えません。
+1. `minimal` の Phase 0 では、エージェントが技術の方針に合う組み込みプリセット（`go-cli`・`rust-cli`・`ts-web`・`ts-electron`・`kotlin-android`）を勧め、決めた名前を `docs/design/01_project_overview.md` に `<!-- reifu:preset=<name> -->` として記録します。エージェントはプリセットを切り替えません。
 2. `reifu status` に「Phase 0 で勧めたプリセット」が出たら、`reifu preset apply <name> --dry-run` で変わるファイルとキーを確認します。
-3. `reifu preset apply <name>` で切り替えます。プリセットで決まる設定（`project.preset`、許可コマンド、`hooks`、`workflow`）が新しくなり、`deny_commands` は今の設定と新しいプリセットを合わせたものになります。`CORE.md` は `## Development commands` の節だけを置き換え（`CORE.md` に節がない古い構成では `AGENTS.md` の節を置き換えて `links.targets` のリンクを張り直し）、入口のファイル（`CLAUDE.md`・`AGENTS.md`・`GEMINI.md`）は書き換えず、`.gitignore` には足りない行だけを足します。`prompts/add_feature.md`・`prompts/spec_review.md`・`prompts/README.md`（および `reifu subagent init` で導入済みの `.agents/agents/neon-specialist.md`・委譲ルール）は生成したときのままなら描き直し、直してあれば残して注意を出します。元の `.reifu.jsonc` は `.reifu.jsonc.bak` に保存されます。
+3. `reifu preset apply <name>` で切り替えます。プリセットで決まる設定（`project.preset`、許可コマンド、`hooks`、`workflow`）が新しくなり、`deny_commands` と `deny_paths` は今の設定と新しいプリセットを合わせたものになります。`CORE.md` は `## Development commands` の節だけを置き換え（`CORE.md` に節がない古い構成では `AGENTS.md` の節を置き換えて `links.targets` のリンクを張り直し）、入口のファイル（`CLAUDE.md`・`AGENTS.md`・`GEMINI.md`）は書き換えず、`.gitignore` には足りない行だけを足します。`prompts/add_feature.md`・`prompts/spec_review.md`・`prompts/README.md`（および `reifu subagent init` で導入済みの `.agents/agents/neon-specialist.md`・委譲ルール）は生成したときのままなら描き直し、直してあれば残して注意を出します。元の `.reifu.jsonc` は `.reifu.jsonc.bak` に保存されます。
 4. 変更を確認して、設計と一緒にコミットします。
 
 合うプリセットがない場合（Python など）は `minimal` のまま進め、必要なら `.reifu.jsonc` の `workflow.verify_steps` を自分で設定してください。
@@ -344,7 +344,7 @@ Codex のサンドボックスの中では動かない検査（Electron の E2E 
 * `reifu run --dry-run` と `reifu status` にもゲートが出ます。
 * `workflow.verify_steps` はエージェントへの指示で、reifu は検査しません。`verify_steps` があってゲートが空のときは、`reifu run` の始まりに警告が出ます。検証をコミットの条件にしたいときは、同じコマンドを `gate_steps` にも書いて承認してください。
 
-エージェントの 1 回の呼び出し（実装・レビュー・ゲートの直し）の制限時間は `workflow.step_timeout` です。プリセットの既定は minimal・go-cli・rust-cli が 30 分、ts-web が 45 分、ts-electron が 60 分です。時間切れで止まったフェーズは `timeout` として記録されるので、`reifu run --resume --timeout 90m` のように時間を延ばして続けます。Phase 0・機能追加のプロンプトは、この時間に収まる大きさにフェーズを分けるよう指示します。
+エージェントの 1 回の呼び出し（実装・レビュー・ゲートの直し）の制限時間は `workflow.step_timeout` です。プリセットの既定は minimal・go-cli・rust-cli が 30 分、ts-web が 45 分、ts-electron・kotlin-android が 60 分です。時間切れで止まったフェーズは `timeout` として記録されるので、`reifu run --resume --timeout 90m` のように時間を延ばして続けます。Phase 0・機能追加のプロンプトは、この時間に収まる大きさにフェーズを分けるよう指示します。
 
 ### Codex でプロジェクトを信頼する
 
@@ -375,9 +375,9 @@ Codex 以外のエージェントも、信頼していないフォルダーで�
 
 ## 3. クロスプラットフォーム検証フック（`reifu hook verify`）
 
-`go-cli` / `ts-web` / `ts-electron` / `rust-cli` プリセットでは、Claude Code の `Stop` フックおよび Gemini CLI の `AfterAgent` フックに `"reifu hook verify"` が設定されます。
+`go-cli` / `ts-web` / `ts-electron` / `rust-cli` / `kotlin-android` プリセットでは、Claude Code の `Stop` フックおよび Gemini CLI の `AfterAgent` フックに `"reifu hook verify"` が設定されます。
 
-* `.reifu.jsonc` の `workflow.verify_steps`（コマンド＋引数配列）をシェル非経由で直接実行するため、Windows（PowerShell / cmd / Git Bash）・WSL2・macOS・Linux すべてで同一動作します。
+* `.reifu.jsonc` の `workflow.verify_steps`（コマンド＋引数配列）をシェル非経由で直接実行するため、Windows（PowerShell / cmd / Git Bash）・WSL2・macOS・Linux すべてで同一動作します（先頭要素に `./gradlew` のようなプロジェクトルート相対ラッパーを含む場合はルート境界を検証したうえで解決し、Windows で拡張子省略時は同一ルート内の `.bat` / `.cmd` / `.exe` を検証付きで補完して起動します）。
 * すべてのコマンド出力を `stderr` へ流し、`stdout` を汚染しません。
 * 以下のいずれかに該当する場合は Exit `0` で自動スキップします：
   * 標準入力 JSON に `"stop_hook_active": true` が含まれる（無限ループ防止）

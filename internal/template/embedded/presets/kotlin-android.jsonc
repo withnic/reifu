@@ -1,0 +1,113 @@
+{
+  "version": 1,
+  "project": {
+    "name": "",
+    "preset": "kotlin-android"
+  },
+  "agents": {
+    "targets": [
+      "claude",
+      "codex",
+      "gemini"
+    ],
+    "create_missing": false,
+    "gemini_context_file": "GEMINI.md"
+  },
+  "links": {
+    "mode": "auto",
+    "targets": []
+  },
+  "permissions": {
+    "allow_commands": [
+      "*"
+    ],
+    "strict_allow_commands": [
+      "./gradlew *",
+      "gradlew.bat *",
+      ".\\gradlew.bat *",
+      "reifu version",
+      "reifu status*",
+      "reifu link --check",
+      "reifu hook verify"
+    ],
+    "deny_commands": [
+      "reifu codex trust*", "reifu trust*", "reifu limits clear*", "reifu gate approve*",
+      "reifu preset apply*",
+      "reifu update*",
+      "git push *",
+      "git push*",
+      "git reset --hard*",
+      "git clean*",
+      "git checkout -- *",
+      "git branch -D*",
+      "rm -rf *",
+      "Remove-Item*-Recurse*",
+      "rd /s*",
+      "rmdir /s*",
+      "del /s*"
+    ],
+    "deny_paths": [
+      ".env",
+      ".env.*",
+      "**/.env",
+      "**/.env.*",
+      "local.properties",
+      "**/local.properties",
+      "keystore.properties",
+      "**/keystore.properties",
+      "*.jks",
+      "**/*.jks",
+      "*.keystore",
+      "**/*.keystore",
+      "google-services.json",
+      "app/google-services.json",
+      "**/google-services.json"
+    ]
+  },
+  "sandbox": {
+    "mode": "workspace-write",
+    "approval_policy": "never",
+    "network_access": true
+  },
+  "hooks": {
+    "verify_command": "reifu hook verify"
+  },
+  "workflow": {
+    "step_timeout": "60m",
+    "stack": "Kotlin / Android (Jetpack Compose / Gradle Kotlin DSL)",
+    "linter": "Android Lint (./gradlew lintDebug) / ktlint（任意）",
+    "setup_note": "Phase 1 で Gradle Kotlin DSL（`settings.gradle.kts`・`build.gradle.kts`・`app/build.gradle.kts`・Gradle Wrapper `gradlew` / `gradlew.bat`）と Kotlin + Jetpack Compose の最小アプリ骨格を作成します。署名設定や `local.properties` / `keystore.properties` / `*.jks` / `google-services.json` はコミットしないでください。単体テスト（`testDebugUnitTest`）はエミュレータ不要の JVM テストとして構成してください。Windows 環境で手動実行する場合は `./gradlew` の代わりに `.\\gradlew.bat` を使用してください（`reifu hook verify` は `./gradlew` を自動解決します）。",
+    "require_files": [
+      "settings.gradle.kts",
+      "gradlew"
+    ],
+    "commands": [
+      { "step": "Setup", "run": "./gradlew dependencies" },
+      { "step": "Run",   "run": "./gradlew installDebug" },
+      { "step": "Lint",  "run": "./gradlew lintDebug" },
+      { "step": "Test",  "run": "./gradlew testDebugUnitTest" },
+      { "step": "Build", "run": "./gradlew assembleDebug" }
+    ],
+    "verify_steps": [
+      ["./gradlew", "testDebugUnitTest"],
+      ["./gradlew", "lintDebug"]
+    ],
+    "gitignore": [
+      "local.properties",
+      "keystore.properties",
+      "*.jks",
+      "*.keystore",
+      "google-services.json",
+      ".gradle/",
+      "build/",
+      "app/build/",
+      "*/build/",
+      ".idea/",
+      "*.iml",
+      "captures/",
+      ".cxx/",
+      "*.apk",
+      "*.aab"
+    ]
+  }
+}

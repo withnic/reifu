@@ -479,3 +479,40 @@ func TestPresetApplyDelegationRules(t *testing.T) {
 		}
 	})
 }
+
+func TestPresetApplyMergesDenyPathsForKotlinAndroid(t *testing.T) {
+	s := newMinimalPresetProject(t)
+	master := strings.Replace(s.read(presetMasterPath), `"deny_paths": [`, `"deny_paths": ["private/secret.txt",`, 1)
+	s.write(presetMasterPath, master)
+	s.run(0, "sync", "--json")
+
+	dryOut, _ := s.run(0, "preset", "apply", "kotlin-android", "--dry-run", "--json")
+	contains(t, dryOut, `"permissions.deny_paths"`)
+
+	out, _ := s.run(0, "preset", "apply", "kotlin-android", "--json")
+	contains(t, out, `"preset":"kotlin-android"`)
+
+	updated := presetConfig(t, s.read(presetMasterPath))
+	for _, want := range []string{
+		"private/secret.txt",
+		".env",
+		".env.*",
+		"local.properties",
+		"**/local.properties",
+		"keystore.properties",
+		"**/keystore.properties",
+		"*.jks",
+		"**/*.jks",
+		"*.keystore",
+		"**/*.keystore",
+		"google-services.json",
+		"app/google-services.json",
+		"**/google-services.json",
+	} {
+		if !slices.Contains(updated.Permissions.DenyPaths, want) {
+			t.Fatalf("merged deny_paths missing %q: %v", want, updated.Permissions.DenyPaths)
+		}
+	}
+	contains(t, s.read(".gitignore"), "# Preset-specific ignores (kotlin-android)\nlocal.properties\n")
+	contains(t, s.read("CORE.md"), "./gradlew testDebugUnitTest")
+}

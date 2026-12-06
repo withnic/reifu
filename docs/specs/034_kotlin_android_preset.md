@@ -132,11 +132,11 @@
 
 ## 4. 受け入れ基準
 
-* [ ] `reifu preset list` に `kotlin-android`（`builtin`）が含まれ、`reifu new <dir> --preset kotlin-android`、`reifu init --preset kotlin-android`、`reifu preset export kotlin-android`、`reifu preset apply kotlin-android` が成功する
-* [ ] `kotlin-android` プリセットの `workflow.step_timeout` が `"60m"`、`gate_steps` が空、`require_files` が `["settings.gradle.kts", "gradlew"]`、`verify_steps` が `["./gradlew", "testDebugUnitTest"]` と `["./gradlew", "lintDebug"]` である
-* [ ] `kotlin-android` の `permissions.deny_paths` と `workflow.gitignore` に Android 固有のファイル（`local.properties`・`keystore.properties`・`*.jks`・`*.keystore`・`google-services.json` 等）が含まれ、`--strict` 指定時に `strict_allow_commands` が展開される。また `reifu preset apply kotlin-android` 時に既存のユーザー定義 `deny_paths` を保持しつつ Android 固有の `deny_paths` が追加マージされる
-* [ ] `reifu hook verify` がプロジェクトルート相対の `./gradlew` を `fsx.ValidateWithinRoot` 付きで解決し、Windows 判定時は `gradlew.bat` を `sysenv.PrepareCommand` 経由で安全に実行でき、ルート外パス・ドライブ相対パス（`C:gradlew`）・ルート外シムリンク（`.bat` 候補境界違反時はフォールバックせず即拒否）・不正バッチトークンを拒否する（実 Gradle・実時間待機なしでテスト通過）
-* [ ] `sandbox.network_access: false` の `kotlin-android` プロジェクトで `reifu run --dry-run` が依存ダウンロードの注意を `stderr` に出力する
-* [ ] `phase0.md.tmpl`（`minimal` 時）・`03_architecture.md.tmpl`・`04_architecture_rules.md.tmpl`・`neon-specialist.md.tmpl`・`subagent_rules.md.tmpl` に `kotlin-android` が反映され、他プリセットの生成物に不要なキーワードが漏れない
-* [ ] 既存プリセット（`minimal` / `go-cli` / `rust-cli` / `ts-web` / `ts-electron`）のテストがすべて回帰なく通る
-* [ ] `README.md`・`HOWTO.md`・`docs/design/01_project_overview.md` 〜 `03_architecture.md` が最新状態と一致している
+* [x] `reifu preset list` に `kotlin-android`（`builtin`）が含まれ、`reifu new <dir> --preset kotlin-android`、`reifu init --preset kotlin-android`、`reifu preset export kotlin-android`、`reifu preset apply kotlin-android` が成功する
+* [x] `kotlin-android` プリセットの `workflow.step_timeout` が `"60m"`、`gate_steps` が空、`require_files` が `["settings.gradle.kts", "gradlew"]`、`verify_steps` が `["./gradlew", "testDebugUnitTest"]` と `["./gradlew", "lintDebug"]` である
+* [x] `kotlin-android` の `permissions.deny_paths` と `workflow.gitignore` に Android 固有のファイル（`local.properties`・`keystore.properties`・`*.jks`・`*.keystore`・`google-services.json` 等）が含まれ、`--strict` 指定時に `strict_allow_commands` が展開される。また `reifu preset apply kotlin-android` 時に既存のユーザー定義 `deny_paths` を保持しつつ Android 固有の `deny_paths` が追加マージされる
+* [x] `reifu hook verify` がプロジェクトルート相対の `./gradlew` を `fsx.ValidateWithinRoot` 付きで解決し、Windows 判定時は `gradlew.bat` を `sysenv.PrepareCommand` 経由で安全に実行でき、ルート外パス・ドライブ相対パス（`C:gradlew`）・ルート外シムリンク（`.bat` 候補境界違反時はフォールバックせず即拒否）・不正バッチトークンを拒否する（実 Gradle・実時間待機なしでテスト通過）
+* [x] `sandbox.network_access: false` の `kotlin-android` プロジェクトで `reifu run --dry-run` が依存ダウンロードの注意を `stderr` に出力する
+* [x] `phase0.md.tmpl`（`minimal` 時）・`03_architecture.md.tmpl`・`04_architecture_rules.md.tmpl`・`neon-specialist.md.tmpl`・`subagent_rules.md.tmpl` に `kotlin-android` が反映され、他プリセットの生成物に不要なキーワードが漏れない
+* [x] 既存プリセット（`minimal` / `go-cli` / `rust-cli` / `ts-web` / `ts-electron`）のテストがすべて回帰なく通る
+* [x] `README.md`・`HOWTO.md`・`docs/design/01_project_overview.md` 〜 `03_architecture.md` が最新状態と一致している

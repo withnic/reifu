@@ -174,7 +174,7 @@ func TestSandboxNetworkHomeDir(t *testing.T) {
 }
 
 func TestRunNetworkNotice(t *testing.T) {
-	for _, preset := range []string{"minimal", "go-cli", "rust-cli", "ts-web", "ts-electron"} {
+	for _, preset := range []string{"minimal", "go-cli", "rust-cli", "ts-web", "ts-electron", "kotlin-android"} {
 		t.Run(preset, func(t *testing.T) {
 			s := phaseCLI(t)
 			s.write(networkMaster, strings.Replace(s.read(networkMaster), `"preset":"minimal"`, `"preset":"`+preset+`"`, 1))
@@ -202,4 +202,38 @@ func TestRunNetworkNotice(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestKotlinAndroidPresetCLI(t *testing.T) {
+	tmp := t.TempDir()
+	root := filepath.Join(tmp, "android-app")
+	s := cliTest{t: t, root: root, workDir: tmp, homeDir: tmp, presets: filepath.Join(tmp, "presets")}
+	s.run(0, "new", root, "--preset", "kotlin-android", "--strict")
+	contains(t, s.read(".reifu.jsonc"), `"preset":"kotlin-android"`)
+	contains(t, s.read(".reifu.jsonc"), `"local.properties"`)
+	contains(t, s.read(".reifu.jsonc"), `"app/google-services.json"`)
+	contains(t, s.read(".claude/settings.json"), "Bash(./gradlew *)")
+	if strings.Contains(s.read(".claude/settings.json"), "Bash(*)") {
+		t.Fatalf("--strict should not emit Bash(*): %s", s.read(".claude/settings.json"))
+	}
+	contains(t, s.read("docs/design/03_architecture.md"), "「D. Kotlin（Android）」")
+	contains(t, s.read("docs/design/04_architecture_rules.md"), "### D. Kotlin（Android）")
+	contains(t, s.read(".gitignore"), "local.properties")
+	contains(t, s.read(".gitignore"), "app/build/")
+
+	exported := filepath.Join(tmp, "exported")
+	s.run(0, "preset", "export", "kotlin-android", "--out", exported)
+	raw, err := os.ReadFile(filepath.Join(exported, "kotlin-android.jsonc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains(t, string(raw), `"step_timeout": "60m"`)
+
+	initRoot := filepath.Join(tmp, "existing-android")
+	if err := os.MkdirAll(initRoot, 0755); err != nil {
+		t.Fatal(err)
+	}
+	si := cliTest{t: t, root: initRoot, workDir: initRoot, homeDir: tmp, presets: s.presets}
+	si.run(0, "init", "--preset", "kotlin-android")
+	contains(t, si.read(".reifu.jsonc"), `"preset":"kotlin-android"`)
 }
