@@ -37,6 +37,7 @@ description: reifu CLI の使い方（機能の設計 reifu feature、フェー�
   * `.claude/skills/<name>` → 正本は `.agents/skills/<name>/`
 * **行動規範の置き場所**: 全エージェント共通は `CORE.md`。`CLAUDE.md`・`AGENTS.md`（Codex）・`GEMINI.md`・`docs/agents/agy.md` はエージェントごとの追加だけを書く。
 * **`reifu run` の担当として呼ばれているとき**（実装・レビューのステップの中）は、`reifu run` / `reifu feature` / `reifu phase mark` を呼ばない。ランは reifu が進める。
+* **`reifu run` / `reifu spec review` / `reifu feature` をバックグラウンド実行している間**は、子エージェントが作業ツリーのファイルを編集・コミットするため、完了するまで親側では読み取り・相談のみに留め、ファイルを編集しない。
 
 ## 止まったとき
 

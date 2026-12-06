@@ -72,22 +72,23 @@ func TestLoadLessons(t *testing.T) {
 func TestCollectAndInspectReviewHistory(t *testing.T) {
 	root := t.TempDir()
 	for _, kind := range []lessonKind{codeLessons, specLessons} {
-		name := func(id string) string { return strings.Replace(kind.pattern, "*", id, 1) }
+		source := kind.sources[0]
+		name := func(id string) string { return strings.Replace(source.pattern, "*", id, 1) }
 		first, second := name("01"), name("02")
 		large := "prefix-" + strings.Repeat("日", maxReviewBytes/3+10) + "."
-		put(t, root, kind.dir+"/2026/"+second, "second")
-		put(t, root, kind.dir+"/2026/"+first, large)
-		put(t, root, kind.dir+"/2025/"+first, "old")
-		put(t, root, kind.dir+"/2026/review_01_review_prompt.md", "spilled prompt")
+		put(t, root, source.dir+"/2026/"+second, "second")
+		put(t, root, source.dir+"/2026/"+first, large)
+		put(t, root, source.dir+"/2025/"+first, "old")
+		put(t, root, source.dir+"/2026/review_01_review_prompt.md", "spilled prompt")
 		reports, err := CollectReviewHistory(root, kind.name, 2)
-		if err != nil || len(reports) != 2 || reports[0].Path != kind.dir+"/2026/"+first ||
+		if err != nil || len(reports) != 2 || reports[0].Path != source.dir+"/2026/"+first ||
 			reports[1].Content != "second" || len(reports[0].Content) > maxReviewBytes ||
 			!strings.HasSuffix(large, reports[0].Content) || !utf8.ValidString(reports[0].Content) ||
 			strings.Contains(reports[0].Content, "prefix") {
 			t.Fatalf("%s history has wrong order or tail: %d reports, %v", kind.name, len(reports), err)
 		}
 		for i := range 20 {
-			put(t, root, kind.dir+"/2027/"+name(fmt.Sprintf("%02d", i)), strings.Repeat("a", maxReviewBytes))
+			put(t, root, source.dir+"/2027/"+name(fmt.Sprintf("%02d", i)), strings.Repeat("a", maxReviewBytes))
 		}
 		reports, err = CollectReviewHistory(root, kind.name, 0)
 		total := 0
@@ -107,6 +108,44 @@ func TestCollectAndInspectReviewHistory(t *testing.T) {
 		!report.Spec.Exists || report.Spec.Bytes != 0 || report.Spec.HistoryReports != 23 {
 		t.Fatalf("inspect got %+v, %v", report, err)
 	}
+}
+
+func TestCollectAndInspectSpecReviews(t *testing.T) {
+	t.Run("spec-reviews-only", func(t *testing.T) {
+		root := t.TempDir()
+		put(t, root, specReviewsDir+"/20261206T035806Z-aaaa/review.md", "older")
+		put(t, root, specReviewsDir+"/20261206T051320Z-bbbb/review.md", "newer")
+		put(t, root, specReviewsDir+"/20261206T051320Z-bbbb/review.json", "{}")
+		report, err := InspectLessons(root)
+		if err != nil || report.Spec.HistoryReports != 2 {
+			t.Fatalf("inspect spec-only got %+v, %v", report.Spec, err)
+		}
+		reports, err := CollectReviewHistory(root, "spec", 0)
+		if err != nil || len(reports) != 2 ||
+			reports[0].Path != specReviewsDir+"/20261206T051320Z-bbbb/review.md" ||
+			reports[1].Path != specReviewsDir+"/20261206T035806Z-aaaa/review.md" {
+			t.Fatalf("collect spec-only got %+v, %v", reports, err)
+		}
+	})
+
+	t.Run("mixed-features-and-spec-reviews", func(t *testing.T) {
+		root := t.TempDir()
+		put(t, root, featureDir+"/20261206T034145Z-aaaa/review_01.md", "feat-old")
+		put(t, root, specReviewsDir+"/20261206T045514Z-bbbb/review.md", "spec-mid")
+		put(t, root, featureDir+"/20261206T050000Z-cccc/review_01.md", "feat-new")
+		put(t, root, specReviewsDir+"/20261206T051320Z-dddd/review.md", "spec-newest")
+		report, err := InspectLessons(root)
+		if err != nil || report.Spec.HistoryReports != 4 {
+			t.Fatalf("inspect mixed got %+v, %v", report.Spec, err)
+		}
+		reports, err := CollectReviewHistory(root, "spec", 3)
+		if err != nil || len(reports) != 3 ||
+			reports[0].Path != specReviewsDir+"/20261206T051320Z-dddd/review.md" ||
+			reports[1].Path != featureDir+"/20261206T050000Z-cccc/review_01.md" ||
+			reports[2].Path != specReviewsDir+"/20261206T045514Z-bbbb/review.md" {
+			t.Fatalf("collect mixed got %+v, %v", reports, err)
+		}
+	})
 }
 
 func TestHelperLessonsAgent(t *testing.T) {
