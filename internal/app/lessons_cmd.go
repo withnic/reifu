@@ -56,7 +56,7 @@ func (c CLI) lessonsShow(args []string) error {
 		return writeJSON(c.Stdout, report)
 	}
 	_, err = fmt.Fprint(c.Stdout, formatLessonsFile(report.Code, ".reifu/runs/")+"\n"+
-		formatLessonsFile(report.Spec, ".reifu/features/"))
+		formatLessonsFile(report.Spec, ".reifu/features/, .reifu/spec-reviews/"))
 	return err
 }
 

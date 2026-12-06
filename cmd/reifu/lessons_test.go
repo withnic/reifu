@@ -59,7 +59,7 @@ func TestLessonsShowCLI(t *testing.T) {
 	out, _ = relative.run(model.ExitOK, "lessons", "./"+filepath.Base(root))
 	contains(t, out, lessonText)
 	contains(t, out, ".reifu/runs/: 2 reports")
-	contains(t, out, ".reifu/features/: 1 reports")
+	contains(t, out, ".reifu/features/, .reifu/spec-reviews/: 1 reports")
 	contains(t, out, fmt.Sprintf("%s (present, 2 items, %d bytes)", runner.CodeLessonsPath, len(lessonText)))
 	contains(t, out, runner.SpecLessonsPath+" (present, 0 items, 0 bytes)")
 	explicit, _ := s.run(model.ExitOK, "lessons", "show")

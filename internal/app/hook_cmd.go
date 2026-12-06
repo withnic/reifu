@@ -99,6 +99,9 @@ func (c CLI) hookVerify(args []string) error {
 	if err := cfg.Validate(); err != nil {
 		return fmt.Errorf("validate %s: %w", syncer.MasterPath, err)
 	}
+	if err := checkUVNoSync(cfg); err != nil {
+		return err
+	}
 	pkgScripts := readPackageScripts(root)
 	for _, step := range cfg.Workflow.VerifySteps {
 		if shouldSkipNodeScript(step, pkgScripts) {
@@ -117,6 +120,42 @@ func (c CLI) hookVerify(args []string) error {
 		}
 	}
 	return nil
+}
+
+// checkUVNoSync refuses python-uv verification before any step starts when a
+// `uv run --locked` step would inherit a non-empty UV_NO_SYNC, which makes uv
+// skip syncing the isolated environment (spec 034 §3.8). The value is never
+// printed.
+func checkUVNoSync(cfg model.ReifuConfig) error {
+	if cfg.Project.Preset != "python-uv" || os.Getenv("UV_NO_SYNC") == "" {
+		return nil
+	}
+	for _, step := range cfg.Workflow.VerifySteps {
+		if isLockedUVRun(step) {
+			return &model.ExitError{
+				Code: model.ExitDrift,
+				Err:  errors.New("UV_NO_SYNC is set, so `uv run --locked` verification would skip syncing; unset UV_NO_SYNC (POSIX: `unset UV_NO_SYNC`, PowerShell: `Remove-Item Env:UV_NO_SYNC`) and run again"),
+			}
+		}
+	}
+	return nil
+}
+
+func isLockedUVRun(step []string) bool {
+	if len(step) < 2 || strings.TrimSuffix(strings.ToLower(filepath.Base(step[0])), ".exe") != "uv" {
+		return false
+	}
+	for i, arg := range step[1:] {
+		if arg == "run" {
+			for _, rest := range step[i+2:] {
+				if rest == "--locked" {
+					return true
+				}
+			}
+			return false
+		}
+	}
+	return false
 }
 
 const hookStdinTimeout = 100 * time.Millisecond

@@ -181,6 +181,11 @@ func escapeWindowsArg(s string) string {
 func lookPath(root string, a AgentCommand) (string, error) {
 	path, err := resolveExecutable(root, a.Argv[0])
 	if err != nil {
+		if !a.IsCustom {
+			if fallback, ok := sysenv.FallbackAgentExecutable(a.Name); ok {
+				return fallback, nil
+			}
+		}
 		return "", fmt.Errorf("runner agent %q executable %q: %w", a.Name, a.Argv[0], err)
 	}
 	return path, nil

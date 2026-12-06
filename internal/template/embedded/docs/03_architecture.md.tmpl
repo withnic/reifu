@@ -12,7 +12,7 @@
 
 ## 2. コンポーネント分割と依存方向
 
-共通アーキテクチャ規約（`docs/design/04_architecture_rules.md`）の 3 層（Presentation → Core ← Infra）と機能ごとの縦割りに従う。[[ if eq .Preset "go-cli" ]]配置は規約の「A. Go」。[[ else if eq .Preset "rust-cli" ]]配置は規約の「B. Rust」。[[ else if or (eq .Preset "ts-electron") (eq .Preset "ts-web") ]]配置は規約の「C. TypeScript」。[[ else ]]配置は Phase 0 で決めた言語の節（規約の A〜C）。[[ end ]]
+共通アーキテクチャ規約（`docs/design/04_architecture_rules.md`）の 3 層（Presentation → Core ← Infra）と機能ごとの縦割りに従う。[[ if eq .Preset "go-cli" ]]配置は規約の「A. Go」。[[ else if eq .Preset "rust-cli" ]]配置は規約の「B. Rust」。[[ else if eq .Preset "python-uv" ]]配置は規約の「D. Python」。[[ else if or (eq .Preset "ts-electron") (eq .Preset "ts-web") ]]配置は規約の「C. TypeScript」。[[ else ]]配置は Phase 0 で決めた言語の節（規約の A〜D）。[[ end ]]
 
 <!-- 機能（features/）の一覧と、各機能の Presentation / Core / Infra に何を置くかを書く -->
 
