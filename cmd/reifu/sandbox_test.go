@@ -174,7 +174,7 @@ func TestSandboxNetworkHomeDir(t *testing.T) {
 }
 
 func TestRunNetworkNotice(t *testing.T) {
-	for _, preset := range []string{"minimal", "go-cli", "rust-cli", "ts-web", "ts-electron"} {
+	for _, preset := range []string{"minimal", "go-cli", "rust-cli", "ts-web", "ts-electron", "python-uv"} {
 		t.Run(preset, func(t *testing.T) {
 			s := phaseCLI(t)
 			s.write(networkMaster, strings.Replace(s.read(networkMaster), `"preset":"minimal"`, `"preset":"`+preset+`"`, 1))

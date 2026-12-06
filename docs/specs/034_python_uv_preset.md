@@ -182,23 +182,23 @@ uv 0.8.0 以降を対応対象とする。セットアップは `uv --version` �
 
 ### 4.1 プリセットと実行（Phase 42）
 
-- [ ] `reifu preset list` に `python-uv	builtin` が出て、内蔵プリセットは 6 つになる。
-- [ ] `Presets.Load("python-uv")` が成功し、検査（`Validate`）に通る。描いた `.reifu.jsonc` も読み直して検査に通り、`strict_allow_commands` を含まない。
-- [ ] `python-uv` の `allow_commands` は `["*"]`、`network_access` は `true`、`step_timeout` は `30m`、`gate_steps` は空、`deny_commands` に他の内蔵プリセットと同じ必須の拒否が入る。
-- [ ] §3.2 の `deny_paths` を同期すると `.claude/settings.json` の `permissions.deny` に全パターンの `Read(...)` と `Edit(...)` が出る。内蔵 agy の変換ではルート相対の 3 リテラルが `read_file(...)` の拒否に入り、glob が入らない。Claude Code での実効性は §4.3 で確認する。
-- [ ] `workflow.verify_steps` が §3.2 の 3 つで、`hooks.verify_command` が `reifu hook verify`。`new` / `init` の `--strict` で §3.2 の一覧を `allow_commands` に展開する。初期化・依存の追加と削除・軽量検証のコマンドが入り、`pip`・`uv pip` は入らない。
-- [ ] `.gitignore` に `.venv/`・`__pycache__/`・`.pytest_cache/`・`.ruff_cache/`・`credentials.json`・`token.json` が入る。
-- [ ] `python-uv` の `docs/design/03_architecture.md` が「D. Python」を指す。全プリセットの `04_architecture_rules.md` に「### D. Python」と `tests/test_architecture.py` の検査の説明が入る。
-- [ ] `minimal` の Phase 0 の Step 1 に「`python-uv` — Python」の勧めが出て、他のプリセットには出ない。`python-uv` の Phase 0 では `setup_note` が Phase 1 への転記、`--no-workspace`、既存 `pyproject.toml` の分岐を案内する。
-- [ ] `python-uv` の `CORE.md`・`prompts/phase0.md`・`prompts/add_feature.md`・`03_architecture.md` に、他のスタックの語（`npm init`・`package.json`・`TypeScript`・`go mod`・`go.mod`・`gofmt`・`Cargo.toml`・`cargo `）が出ない。
-- [ ] `sandbox.network_access: false` の `python-uv` のプロジェクトで `reifu run`（dry-run を含む）が既存と同じネットワークの注意を stderr に出す。
-- [ ] 一時ディレクトリの `PATH` 先頭に Windows では `uv.exe`、POSIX では実行可能な `uv` の即時終了スタブを置く。生成した `.reifu.jsonc` のまま `pyproject.toml` を置いて `hook verify` を実行し、全ステップの argv が §3.2 どおりで `not slow` が一引数であること、実行順、各ステップの cwd がプロジェクトルートであること、Exit 0、空の stdout を確認する。
-- [ ] `python-uv` の `hook verify` は `pyproject.toml` なしで Exit 0、`uv` の起動失敗と pytest の Exit 5 で Exit 2。スキップ時はステップを実行せず、失敗時は後続ステップを起動せず、いずれも stdout は空。テスト用実行ファイルの即時応答で確かめ、実際の `uv` を起動しない。
+- [x] `reifu preset list` に `python-uv	builtin` が出て、内蔵プリセットは 6 つになる。
+- [x] `Presets.Load("python-uv")` が成功し、検査（`Validate`）に通る。描いた `.reifu.jsonc` も読み直して検査に通り、`strict_allow_commands` を含まない。
+- [x] `python-uv` の `allow_commands` は `["*"]`、`network_access` は `true`、`step_timeout` は `30m`、`gate_steps` は空、`deny_commands` に他の内蔵プリセットと同じ必須の拒否が入る。
+- [x] §3.2 の `deny_paths` を同期すると `.claude/settings.json` の `permissions.deny` に全パターンの `Read(...)` と `Edit(...)` が出る。内蔵 agy の変換ではルート相対の 3 リテラルが `read_file(...)` の拒否に入り、glob が入らない。Claude Code での実効性は §4.3 で確認する。
+- [x] `workflow.verify_steps` が §3.2 の 3 つで、`hooks.verify_command` が `reifu hook verify`。`new` / `init` の `--strict` で §3.2 の一覧を `allow_commands` に展開する。初期化・依存の追加と削除・軽量検証のコマンドが入り、`pip`・`uv pip` は入らない。
+- [x] `.gitignore` に `.venv/`・`__pycache__/`・`.pytest_cache/`・`.ruff_cache/`・`credentials.json`・`token.json` が入る。
+- [x] `python-uv` の `docs/design/03_architecture.md` が「D. Python」を指す。全プリセットの `04_architecture_rules.md` に「### D. Python」と `tests/test_architecture.py` の検査の説明が入る。
+- [x] `minimal` の Phase 0 の Step 1 に「`python-uv` — Python」の勧めが出て、他のプリセットには出ない。`python-uv` の Phase 0 では `setup_note` が Phase 1 への転記、`--no-workspace`、既存 `pyproject.toml` の分岐を案内する。
+- [x] `python-uv` の `CORE.md`・`prompts/phase0.md`・`prompts/add_feature.md`・`03_architecture.md` に、他のスタックの語（`npm init`・`package.json`・`TypeScript`・`go mod`・`go.mod`・`gofmt`・`Cargo.toml`・`cargo `）が出ない。
+- [x] `sandbox.network_access: false` の `python-uv` のプロジェクトで `reifu run`（dry-run を含む）が既存と同じネットワークの注意を stderr に出す。
+- [x] 一時ディレクトリの `PATH` 先頭に Windows では `uv.exe`、POSIX では実行可能な `uv` の即時終了スタブを置く。生成した `.reifu.jsonc` のまま `pyproject.toml` を置いて `hook verify` を実行し、全ステップの argv が §3.2 どおりで `not slow` が一引数であること、実行順、各ステップの cwd がプロジェクトルートであること、Exit 0、空の stdout を確認する。
+- [x] `python-uv` の `hook verify` は `pyproject.toml` なしで Exit 0、`uv` の起動失敗と pytest の Exit 5 で Exit 2。スキップ時はステップを実行せず、失敗時は後続ステップを起動せず、いずれも stdout は空。テスト用実行ファイルの即時応答で確かめ、実際の `uv` を起動しない。
 
-- [ ] 一時 Git リポジトリにスキャナーが検出するダミーを置き、`pyproject.toml` がなければ Exit 0、追加すると機密スキャンで Exit 2 となることを確認する。両方とも uv の起動記録は空。リンクを作れる環境ではルート外を指す `pyproject.toml` も同じく uv の起動前に拒否されることを確認する。
+- [x] 一時 Git リポジトリにスキャナーが検出するダミーを置き、`pyproject.toml` がなければ Exit 0、追加すると機密スキャンで Exit 2 となることを確認する。両方とも uv の起動記録は空。リンクを作れる環境ではルート外を指す `pyproject.toml` も同じく uv の起動前に拒否されることを確認する。
 
-- [ ] `python-uv` の `uv run --locked` を含む手順で `UV_NO_SYNC` を指定すると Exit 2 になり、診断に設定値が出ず、ステップは起動しない。他プリセットの環境継承は従来どおり。
-- [ ] Phase 42 の成果物だけで、切り替え後の `CORE.md` に §3.3 のセットアップ手順が出る。`minimal` からの適用でその節が更新されることを CLI テストで確認する。
+- [x] `python-uv` の `uv run --locked` を含む手順で `UV_NO_SYNC` を指定すると Exit 2 になり、診断に設定値が出ず、ステップは起動しない。他プリセットの環境継承は従来どおり。
+- [x] Phase 42 の成果物だけで、切り替え後の `CORE.md` に §3.3 のセットアップ手順が出る。`minimal` からの適用でその節が更新されることを CLI テストで確認する。
 
 ### 4.2 生成する決まりと文書（Phase 43）
 

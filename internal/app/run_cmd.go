@@ -210,7 +210,7 @@ func (c CLI) runPhases(args []string) (runErr error) {
 	}
 	if !opts.Config.Sandbox.NetworkAccess {
 		switch opts.Config.Project.Preset {
-		case "go-cli", "rust-cli", "ts-web", "ts-electron":
+		case "go-cli", "rust-cli", "ts-web", "ts-electron", "python-uv":
 			fmt.Fprintln(c.Stderr, "エージェントのネットワークが許されていません（sandbox.network_access: false）。依存をダウンロードできずに止まることがあります。許すには `reifu sandbox network on` を実行してください。")
 		}
 	}

@@ -442,6 +442,44 @@ func TestPresetApplyDevelopmentSectionTarget(t *testing.T) {
 	})
 }
 
+func TestPresetApplyPythonUVDevelopmentSection(t *testing.T) {
+	s := newMinimalPresetProject(t)
+	before := s.read("CORE.md")
+	if strings.Contains(before, "uv init --package") {
+		t.Fatalf("minimal CORE.md already has the python-uv setup:\n%s", before)
+	}
+	s.run(0, "preset", "apply", "python-uv", "--json")
+	got := s.read("CORE.md")
+	_, section, found := strings.Cut(got, "## Development commands")
+	if !found {
+		t.Fatalf("CORE.md lost the Development commands section:\n%s", got)
+	}
+	for _, want := range []string{
+		"`pyproject.toml`",
+		"- Setup — `uv lock --project .`",
+		"**Phase 1 の初期セットアップ**",
+		"`uv init --package --no-workspace --author-from none .`",
+		"`uv add --project . --no-sync --group reifu-verify ruff pytest`",
+		"`[tool.uv.workspace]`",
+		"`src/<package>/__main__.py`",
+		"`reifu preset apply` で切り替えたプロジェクトでは、この手順を Phase 1 のタスクに追記",
+		"`UV_CACHE_DIR`",
+		"@pytest.mark.slow",
+		"-m \"not slow\"",
+	} {
+		if !strings.Contains(section, want) {
+			t.Errorf("Development commands after apply lacks %q:\n%s", want, section)
+		}
+	}
+	if !strings.HasPrefix(got, before[:strings.Index(before, "## Development commands")]) {
+		t.Fatal("preset apply changed CORE.md outside the Development commands section")
+	}
+	cfg := presetConfig(t, s.read(presetMasterPath))
+	if cfg.Project.Preset != "python-uv" || !slices.Equal(cfg.Permissions.AllowCommands, []string{"*"}) {
+		t.Fatalf("unexpected config after apply: %+v", cfg)
+	}
+}
+
 func TestPresetApplyDelegationRules(t *testing.T) {
 	const heading = "## サブエージェント自動委譲ルール（Orchestrator 運用）"
 	t.Run("CORE.md layout", func(t *testing.T) {
