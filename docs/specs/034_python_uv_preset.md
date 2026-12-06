@@ -202,13 +202,13 @@ uv 0.8.0 以降を対応対象とする。セットアップは `uv --version` �
 
 ### 4.2 生成する決まりと文書（Phase 43）
 
-- [ ] `python-uv` の `CORE.md` の `## Development commands` の節の中に、`uv` への統一（`pip` を使わない）・`ruff`・`@pytest.mark.slow`・`-m "not slow"` の決まりが出る。他のプリセットの `CORE.md` には出ない。
-- [ ] Python の決まりは設定キー（`hooks.verify_command`・`workflow.verify_steps`）を指し、内蔵プリセットの値を例として書く。
-- [ ] `minimal` → `python-uv` → `go-cli` で Development commands に Phase 1 のセットアップ・04 の D 節がない場合の参照先・収集時の規約が入り、切り替え後に消える。現行の `CORE.md` と旧 `AGENTS.md` 構成で確認する。`phase0.md`・既存フェーズ・04・既存の `deny_paths` と `sandbox` は切り替え前後で保持する。既存の `allow_commands` を `["uv sync","reifu hook verify"]` のような限定リストにして、`preset apply python-uv` で正本の値が `["*"]` に置き換わることを確認する。
-- [ ] `preset apply --json` の同期を意図的に衝突で失敗させ、`synced: false`、切り替え済みの正本、バックアップを確認する。衝突解消と限定リストの復元後に `reifu sync` が成功し、生成設定に限定リストが反映されることを確認する。
-- [ ] `subagent init` 済みの場合は、前の描画と一致する定義・委譲節が切り替わり、編集済みの定義・委譲節と、更新対象節以外の本文が保持される。
-- [ ] `reifu subagent init` で描く `python-uv` の `neon-specialist` が「Python における」・`asyncio`・`uv run --project . --no-env-file --locked --isolated --no-default-groups --group reifu-verify pytest -m "not slow"` を含み、`goroutine`・`` `go test ``・`TypeScript`・`cargo test` を含まない。委譲ルールも `python-uv` の分岐を使う。
-- [ ] `README.md`・`HOWTO.md` の内蔵プリセットの一覧・フックの説明・`step_timeout` の既定の説明に `python-uv` が入る。HOWTO に Phase 1 の起動確認と依存の配置、ネットワークを無効にした場合の事前同期、切り替え後の手順と限定リストの復元、pytest の収集時の規約、§3.9 の適用範囲を載せる。
+- [x] `python-uv` の `CORE.md` の `## Development commands` の節の中に、`uv` への統一（`pip` を使わない）・`ruff`・`@pytest.mark.slow`・`-m "not slow"` の決まりが出る。他のプリセットの `CORE.md` には出ない。
+- [x] Python の決まりは設定キー（`hooks.verify_command`・`workflow.verify_steps`）を指し、内蔵プリセットの値を例として書く。
+- [x] `minimal` → `python-uv` → `go-cli` で Development commands に Phase 1 のセットアップ・04 の D 節がない場合の参照先・収集時の規約が入り、切り替え後に消える。現行の `CORE.md` と旧 `AGENTS.md` 構成で確認する。`phase0.md`・既存フェーズ・04・既存の `deny_paths` と `sandbox` は切り替え前後で保持する。既存の `allow_commands` を `["uv sync","reifu hook verify"]` のような限定リストにして、`preset apply python-uv` で正本の値が `["*"]` に置き換わることを確認する。
+- [x] `preset apply --json` の同期を意図的に衝突で失敗させ、`synced: false`、切り替え済みの正本、バックアップを確認する。衝突解消と限定リストの復元後に `reifu sync` が成功し、生成設定に限定リストが反映されることを確認する。
+- [x] `subagent init` 済みの場合は、前の描画と一致する定義・委譲節が切り替わり、編集済みの定義・委譲節と、更新対象節以外の本文が保持される。
+- [x] `reifu subagent init` で描く `python-uv` の `neon-specialist` が「Python における」・`asyncio`・`uv run --project . --no-env-file --locked --isolated --no-default-groups --group reifu-verify pytest -m "not slow"` を含み、`goroutine`・`` `go test ``・`TypeScript`・`cargo test` を含まない。委譲ルールも `python-uv` の分岐を使う。
+- [x] `README.md`・`HOWTO.md` の内蔵プリセットの一覧・フックの説明・`step_timeout` の既定の説明に `python-uv` が入る。HOWTO に Phase 1 の起動確認と依存の配置、ネットワークを無効にした場合の事前同期、切り替え後の手順と限定リストの復元、pytest の収集時の規約、§3.9 の適用範囲を載せる。
 
 ### 4.3 手動確認
 

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -312,25 +313,68 @@ func TestPythonUVPreset(t *testing.T) {
 		}
 	}
 	core := string(files["CORE.md"])
-	_, section, _ := strings.Cut(core, "## Development commands")
-	for _, want := range []string{"`uv init --package --no-workspace --author-from none .`", "`uv add --project . --no-sync --group reifu-verify ruff pytest`", "@pytest.mark.slow", "`hooks.verify_command`", "`workflow.verify_steps`"} {
+	section := devCommandsSection(core)
+	if section == "" {
+		t.Fatalf("CORE.md lacks Development commands:\n%s", core)
+	}
+	for _, want := range []string{
+		// uv への統一・ruff・slow の分離（§3.3）
+		"`uv add --project . --no-sync`", "`pip install`", "`python -m pip`", "ruff format", "`--fix`",
+		"@pytest.mark.slow", "`-m \"not slow\"`", "`hooks.verify_command`", "`workflow.verify_steps`", "`reifu hook verify`",
+		// Phase 1 の初期セットアップと既存 pyproject.toml の分岐
+		"`uv init --package --no-workspace --author-from none .`", "`uv add --project . --no-sync --group reifu-verify ruff pytest`",
+		"既存ファイルがあれば再初期化せず", "`UV_CACHE_DIR`", "Phase 1 のタスクに追記",
+		// 04 に D 節がない場合の参照先
+		"D 節がない場合", "§3.4", "docs/specs/034_python_uv_preset.md",
+		// 収集時の規約
+		"`conftest.py` を読み込んでから", "`conftest.py` のトップレベル", "そのテストだけが明示的に使う fixture の本体",
+		// 対象ファイルを指定する例
+		"pytest -m \"not slow\" tests/test_x.py",
+	} {
 		if !strings.Contains(section, want) {
 			t.Errorf("CORE.md Development commands lacks %q:\n%s", want, section)
 		}
 	}
-	for _, other := range []string{"go-cli", "minimal"} {
+	if strings.Contains(section, "\n## Python") || !strings.Contains(section, "\n### Python（uv / ruff / pytest）の決まり\n") {
+		t.Errorf("python-uv rules must be a ### subsection of Development commands:\n%s", section)
+	}
+	for _, other := range []string{"go-cli", "rust-cli", "ts-web", "ts-electron", "minimal"} {
 		_, otherCfg, err := presets.Load(other)
 		if err != nil {
 			t.Fatal(err)
 		}
+		otherCfg.Project.Name = "other"
 		otherFiles, err := Render(otherCfg, false)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if bytes.Contains(otherFiles["CORE.md"], []byte("uv init")) {
-			t.Errorf("%s CORE.md has the python-uv rules", other)
+		otherCore := string(otherFiles["CORE.md"])
+		for _, leaked := range []string{"uv init", "@pytest.mark.slow", "### Python"} {
+			if strings.Contains(otherCore, leaked) {
+				t.Errorf("%s CORE.md has the python-uv rule %q", other, leaked)
+			}
+		}
+		// 他のプリセットの描画（空行を含む）は Phase 42 以前と同じく、コマンド一覧の最終行と末尾の空行で終わる。
+		var last model.CommandStep
+		if n := len(otherCfg.Workflow.Commands); n > 0 {
+			last = otherCfg.Workflow.Commands[n-1]
+		}
+		if want := "- " + last.Step + " — `" + last.Run + "`\n\n"; last.Step == "" || !strings.HasSuffix(otherCore, want) {
+			t.Errorf("%s CORE.md tail changed, want suffix %q:\n%s", other, want, strconv.Quote(otherCore[max(0, len(otherCore)-120):]))
 		}
 	}
+}
+
+// devCommandsSection は CORE.md の `## Development commands` から次の `## ` 見出しの前までを返す。
+func devCommandsSection(core string) string {
+	_, rest, ok := strings.Cut(core, "\n## Development commands\n")
+	if !ok {
+		return ""
+	}
+	if i := strings.Index(rest, "\n## "); i >= 0 {
+		rest = rest[:i+1]
+	}
+	return rest
 }
 
 func TestPresetsOverrideAndSecurity(t *testing.T) {
@@ -637,6 +681,13 @@ func TestRenderNeonSpecialistSubagent(t *testing.T) {
 			forbid: []string{"goroutine", "`go test", "TypeScript", "Promise", "Electron"},
 		},
 		{
+			preset: "python-uv",
+			wants: []string{"name: neon-specialist", "model: pro", "effort: medium", "subagent: true", "Python における", "あなたは Python の", "asyncio", "multiprocessing",
+				"可変の既定引数", "循環 import", "Core への I/O・モデルの読み込みの混入",
+				"`uv run --project . --no-env-file --locked --isolated --no-default-groups --group reifu-verify pytest -m \"not slow\" <対象のテストファイル>`"},
+			forbid: []string{"goroutine", "`go test", "TypeScript", "Promise", "Electron", "cargo test", "Rust"},
+		},
+		{
 			preset: "minimal",
 			wants:  []string{"name: neon-specialist", "model: pro", "effort: medium", "subagent: true", "並行・非同期処理", "対象プロジェクトの"},
 			forbid: []string{"goroutine", "`go test", "TypeScript", "Electron", "cargo test"},
@@ -688,6 +739,19 @@ func TestRenderNeonSpecialistSubagent(t *testing.T) {
 				if !strings.Contains(rules, want) {
 					t.Errorf("%s subagent rules missing %q", tc.preset, want)
 				}
+			}
+			ruleWants := map[string][]string{
+				"python-uv": {"Python の公開関数・クラス・`Protocol`・パッケージ境界のシグネチャ", "`asyncio` のタスク・スレッドのデッドロック", "型・import のエラー"},
+				"rust-cli":  {"Rust の `trait`"},
+				"go-cli":    {"Go の `interface`"},
+			}[tc.preset]
+			for _, want := range ruleWants {
+				if !strings.Contains(rules, want) {
+					t.Errorf("%s subagent rules missing %q:\n%s", tc.preset, want, rules)
+				}
+			}
+			if tc.preset != "python-uv" && strings.Contains(rules, "Protocol") {
+				t.Errorf("%s subagent rules leaked the python-uv branch:\n%s", tc.preset, rules)
 			}
 			for _, bad := range tc.forbid {
 				if strings.Contains(rules, bad) {
