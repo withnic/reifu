@@ -228,6 +228,12 @@
       "status": "completed",
       "at": "2026-12-05T08:55:20Z",
       "source": "manual"
+    },
+    "42_python_uv_preset_core": {
+      "status": "completed",
+      "at": "2026-12-06T06:54:10Z",
+      "source": "run",
+      "run_id": "20261206T062809Z-001c68685041876c"
     }
   }
 }
