@@ -42,7 +42,7 @@
   // プロジェクト基本メタデータ
   "project": {
     "name": "my-app",
-    // "go-cli" | "ts-web" | "minimal" | カスタムプリセット名
+    // "go-cli" | "ts-web" | "ts-electron" | "rust-cli" | "kotlin-android" | "minimal" | カスタムプリセット名
     "preset": "go-cli"
   },
 
@@ -493,10 +493,10 @@ type ReifuConfig struct {
 | `reifu status [dir]` | `--quiet` / `--json` | 環境判定・リンク状態・設定同期状態の診断出力。`--json` 時は `stdout` に単一 JSON のみ出力。 |
 | `reifu preset list` | （なし） | 内蔵およびユーザー設定ディレクトリ（`os.UserConfigDir()/reifu/presets/`）のプリセット一覧を表示（オーバーライド元も明示）。 |
 | `reifu preset export <name>` | `--out <dir>` / `--force` | 指定プリセット `<name>` を出力先ディレクトリ（省略時は `os.UserConfigDir()/reifu/presets/`）へ `<name>.jsonc` として書き出す。既存ファイルがある場合は `--force` なしならエラー。 |
-| `reifu preset apply <name> [dir]` | `--dry-run`, `--json` | プリセットで決まる設定（`project.preset`・`allow_commands`・`strict_allow_commands`・`hooks`・`workflow`）を新しいプリセットにし、`deny_commands` を合わせる。ほかのキーは残す。元の設定を `.reifu.jsonc.bak` に保存し、`CORE.md` の Development commands の節（`CORE.md` に節がなく `AGENTS.md` にあれば `AGENTS.md`。そのときだけリンクも張り直す。新しい節は新プリセットで描いた `CORE.md` から取り出し、取り出せなければ書き換えない）・`.gitignore`・生成時のままの `prompts/add_feature.md`・`prompts/spec_review.md`・`prompts/README.md`（および `subagent init` 済みの `.agents/agents/neon-specialist.md` と、前のプリセットの描画と同じままの委譲ルール。委譲ルールは `CORE.md`、なければ `AGENTS.md` のものを描き直す）とプリセット固有の `docs/agents/<agent>.md`（ないときだけ。共通の `docs/agents/agy.md` は作らない）を更新して sync する。入口のファイルは書き換えない。 |
+| `reifu preset apply <name> [dir]` | `--dry-run`, `--json` | プリセットで決まる設定（`project.preset`・`allow_commands`・`strict_allow_commands`・`hooks`・`workflow`）を新しいプリセットにし、`deny_commands` を合わせる（既存項目は残しつつ不足分を追加）。`deny_paths`・`sandbox`・ほかのキーは残す。元の設定を `.reifu.jsonc.bak` に保存し、`CORE.md` の Development commands の節（`CORE.md` に節がなく `AGENTS.md` にあれば `AGENTS.md`。そのときだけリンクも張り直す。新しい節は新プリセットで描いた `CORE.md` から取り出し、取り出せなければ書き換えない）・`.gitignore`・生成時のままの `prompts/add_feature.md`・`prompts/spec_review.md`・`prompts/README.md`（および `subagent init` 済みの `.agents/agents/neon-specialist.md` と、前のプリセットの描画と同じままの委譲ルール。委譲ルールは `CORE.md`、なければ `AGENTS.md` のものを描き直す）とプリセット固有の `docs/agents/<agent>.md`（ないときだけ。共通の `docs/agents/agy.md` は作らない）を更新して sync する。入口のファイルは書き換えない。 |
 | `reifu subagent init [dir]` | `--model <name>` / `--effort <low\|medium\|high>` / `--force` / `--dry-run` / `--json` | オプトインで Antigravity 用サブエージェント `.agents/agents/neon-specialist.md`（既定 `model: pro`・`effort: medium`、プリセット別言語出し分け）を配置し、`CORE.md`（ないときは `AGENTS.md`。そのときだけハードリンク・コピーも同期）へ委譲ルールを追記。 |
 | `reifu scan [dir]` | `--range <rev>..<rev>` または `--unpushed` / `--strict` / `--json` | 作業ツリーまたはコミットごとの追加行と追加ファイル名を検査し、伏せた値を返す。 |
-| `reifu hook verify [dir]` | （なし） | `.reifu.jsonc` の `workflow.verify_steps` をシェル非経由で順次実行するクロスプラットフォーム検証フック。`stop_hook_active: true`、`BLOCKED_REPORT.md` 存在、`workflow.require_files` 未存在時は機密スキャンと検証ステップの前に Exit `0`。Git 作業ツリーではステップの前に機密チェックを行う。未定義 npm スクリプトは該当ステップをスキップする。`python-uv` の `uv run --locked` ステップでは空でない `UV_NO_SYNC` が継承されていると起動前に診断（値は非表示）を `stderr` へ出して Exit `2` で終了する。ステップの起動失敗または非ゼロ終了時は `stderr` へ診断を出して Exit `2` で終了し、後続ステップは実行しない。`stdout` は空に保つ。 |
+| `reifu hook verify [dir]` | （なし） | `.reifu.jsonc` の `workflow.verify_steps` をシェル非経由で順次実行するクロスプラットフォーム検証フック。`stop_hook_active: true`、`BLOCKED_REPORT.md` 存在、`workflow.require_files` 未存在時は機密スキャンと検証ステップの前に Exit `0`。Git 作業ツリーではステップの前に機密チェックを行う。未定義 npm スクリプトは該当ステップをスキップする。`python-uv` の `uv run --locked` ステップでは空でない `UV_NO_SYNC` が継承されていると起動前に診断（値は非表示）を `stderr` へ出して Exit `2` で終了する。先頭要素に `/`・`\`・`:` を含むステップは `fsx.ValidateWithinRoot` でルート境界を検証して `root` 基準で解決し、Windows で拡張子なしのときは同一ルート内の `.bat` / `.cmd` / `.exe` を検証付きで解決して `sysenv.PrepareCommand` 経由で実行する。ステップの起動失敗または非ゼロ終了時は `stderr` へ診断を出して Exit `2` で終了し、後続ステップは実行しない。`stdout` は空に保つ。 |
 | `reifu feature [request...]` | `--dir <dir>` / `--file <path>` / `--agent <agent>` / `--reviewer <agent>` / `--no-review` / `--fix` / `--review-retries <N>` / `--no-commit` / `--allow-dirty` / `--resume` / `--session <id>` / `--reply <text>` / `--reply-file <path>` / `--single-turn` / `--timeout <dur>` / `--notify[=mode]` / `--dry-run` / `--json` / `--stream-json` / `--cancel-on-stdin-eof` | 機能追加の対話 Q&A → 仕様書（`docs/specs/`）・設計書更新・フェーズ計画（`prompts/phases/`）生成 → 設計レビュー（既定は読み取り専用＆差し戻しリトライ、`--fix` で直接修正）→ 機密スキャン → 自動コミット。セッションを `.reifu/features/` に保存し、CLI 対話とコンパニオンの 1 ターン往復（`waiting_input` → `--resume --reply`）に両対応（仕様 028）。`--cancel-on-stdin-eof` は、対話モードや要件を `stdin` から読む実行とは併用できない（Exit 1）。 |
 | `reifu spec review [dir]` | `--agent <agent>` / `--reviewer <agent>` / `--phase <name>` / `--spec <path>` / `--fix` / `--review-retries <N>` / `--no-commit` / `--allow-dirty` / `--timeout <dur>` / `--notify[=mode]` / `--dry-run` / `--json` / `--stream-json` / `--cancel-on-stdin-eof` | 未完了フェーズ（`pending`）とフェーズ本文から参照される `docs/specs/*.md`・`docs/design/*.md` を `prompts/spec_review.md` で単独レビュー（既定は読み取り専用＆差し戻しリトライ、`--fix` で直接修正）。修正差分がある場合のみ機密スキャン後に自動コミットし、履歴を `.reifu/spec-reviews/<review-id>/` へ保存（仕様 030）。 |
 | `reifu run [dir]` | `--agent <agent>`（エイリアス `--implementer`） / `--reviewer <agent>` / `--fix` / `--review-retries <N>` / `--phase <name>` / `--from <name>` / `--force` / `--no-review` / `--no-commit` / `--allow-dirty` / `--resume` / `--timeout <dur>` / `--notify[=mode]` / `--dry-run` / `--json` / `--stream-json` | `prompts/phases/*.md` を辞書順に「実装 → コミット → `prompts/review.md` レビュー（既定は指摘のみ＆差し戻しリトライ、`--fix` で直接修正）→ コミット」で自動実行。既定で完了済みフェーズをスキップし、再実行する場合は `--force` を付ける。`claude` / `codex` / `gemini` / `agy`（`antigravity`）対応。進捗を `.reifu.run.json`、ログ・レビュー結果を `.reifu/runs/<run-id>/` へ保存。`--notify` で完了／停止時の通知音・OS 通知に対応。 |
@@ -662,7 +662,7 @@ type ReifuConfig struct {
 
 コマンドは起動環境を受け継ぎ、`REIFU_RUN_ID`、`REIFU_ROOT`、`REIFU_RUN_STATUS`、`REIFU_EXIT_CODE`、`REIFU_COMPLETED`、`REIFU_TOTAL` を同じ値で受け取る。エージェントの起動環境からは `REIFU_ON_FINISH` を除く。
 
-`go-cli`、`rust-cli`、`ts-web`、`ts-electron`、`python-uv` で `sandbox.network_access` が `false` の場合、`run` は依存ダウンロードに関する注意を stderr に出して続行する。注意は dry-run でも表示する。
+`go-cli`、`rust-cli`、`ts-web`、`ts-electron`、`python-uv`、`kotlin-android` で `sandbox.network_access` が `false` の場合、`run` は依存ダウンロードに関する注意を stderr に出して続行する。注意は dry-run でも表示する。
 
 ## `RunEvent` の NDJSON スキーマ
 

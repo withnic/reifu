@@ -19,10 +19,10 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != 6 {
+	if len(list) != 7 {
 		t.Fatalf("unexpected builtin count: %+v", list)
 	}
-	for _, name := range []string{"go-cli", "ts-web", "ts-electron", "rust-cli", "python-uv", "minimal"} {
+	for _, name := range []string{"go-cli", "ts-web", "ts-electron", "rust-cli", "python-uv", "kotlin-android", "minimal"} {
 		t.Run(name, func(t *testing.T) {
 			_, cfg, err := presets.Load(name)
 			if err != nil {
@@ -57,7 +57,7 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 				t.Error("missing prompts/phases/.gitkeep")
 			}
 			// Phases are sized to the step timeout and, with a gate, its fixes (ADR-017).
-			timeout := map[string]string{"go-cli": "30m", "rust-cli": "30m", "python-uv": "30m", "minimal": "30m", "ts-web": "45m", "ts-electron": "60m"}[name]
+			timeout := map[string]string{"go-cli": "30m", "rust-cli": "30m", "python-uv": "30m", "minimal": "30m", "ts-web": "45m", "ts-electron": "60m", "kotlin-android": "60m"}[name]
 			if cfg.Workflow.StepTimeout != timeout {
 				t.Errorf("step_timeout = %q, want %q", cfg.Workflow.StepTimeout, timeout)
 			}
@@ -102,13 +102,56 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 				!bytes.Contains(files["prompts/review.md"], []byte("04_architecture_rules.md` の 3 層を破っていないか")) {
 				t.Errorf("%s lacks the layered architecture rule", name)
 			}
+			if name == "kotlin-android" {
+				if !slices.Equal(cfg.Workflow.RequireFiles, []string{"settings.gradle.kts", "gradlew"}) {
+					t.Errorf("kotlin-android require_files = %v", cfg.Workflow.RequireFiles)
+				}
+				wantVerify := [][]string{{"./gradlew", "testDebugUnitTest"}, {"./gradlew", "lintDebug"}}
+				if len(cfg.Workflow.VerifySteps) != len(wantVerify) ||
+					!slices.Equal(cfg.Workflow.VerifySteps[0], wantVerify[0]) ||
+					!slices.Equal(cfg.Workflow.VerifySteps[1], wantVerify[1]) {
+					t.Errorf("kotlin-android verify_steps = %v, want %v", cfg.Workflow.VerifySteps, wantVerify)
+				}
+				for _, p := range []string{
+					"local.properties", "**/local.properties",
+					"keystore.properties", "**/keystore.properties",
+					"*.jks", "**/*.jks", "*.keystore", "**/*.keystore",
+					"google-services.json", "app/google-services.json", "**/google-services.json",
+				} {
+					if !slices.Contains(cfg.Permissions.DenyPaths, p) {
+						t.Errorf("kotlin-android deny_paths missing %q", p)
+					}
+				}
+				for _, ig := range []string{
+					"local.properties", "keystore.properties", "*.jks", "*.keystore",
+					"google-services.json", ".gradle/", "app/build/", "*.apk", "*.aab",
+				} {
+					if !slices.Contains(cfg.Workflow.Gitignore, ig) || !bytes.Contains(files[".gitignore"], []byte(ig+"\n")) {
+						t.Errorf("kotlin-android gitignore missing %q", ig)
+					}
+				}
+			}
 			rules := files["docs/design/04_architecture_rules.md"]
-			for _, part := range []string{"# 共通アーキテクチャ規約", "### A. Go", "### B. Rust", "### C. TypeScript", "### D. Python", "tests/test_architecture.py", "## 4. AIエージェント実装時の行動規範", "`shared/` を物置にしない", "## 5. 依存の向きを機械で検査する", "dependency-cruiser", "disallowed-methods"} {
+			for _, part := range []string{
+				"# 共通アーキテクチャ規約", "### A. Go", "### B. Rust", "### C. TypeScript",
+				"### D. Python", "tests/test_architecture.py",
+				"### E. Kotlin（Android / Jetpack Compose）", "### E. Kotlin（Android）", "testDebugUnitTest",
+				"## 4. AIエージェント実装時の行動規範", "`shared/` を物置にしない", "## 5. 依存の向きを機械で検査する",
+				"dependency-cruiser", "disallowed-methods",
+			} {
 				if !bytes.Contains(rules, []byte(part)) {
 					t.Errorf("%s 04_architecture_rules.md lacks %q", name, part)
 				}
 			}
-			section := map[string]string{"go-cli": "「A. Go」", "rust-cli": "「B. Rust」", "python-uv": "「D. Python」", "ts-electron": "「C. TypeScript」", "ts-web": "「C. TypeScript」", "minimal": "Phase 0 で決めた言語の節"}[name]
+			section := map[string]string{
+				"go-cli":         "「A. Go」",
+				"rust-cli":       "「B. Rust」",
+				"ts-electron":    "「C. TypeScript」",
+				"ts-web":         "「C. TypeScript」",
+				"python-uv":      "「D. Python」",
+				"kotlin-android": "「E. Kotlin（Android）」",
+				"minimal":        "Phase 0 で決めた言語の節",
+			}[name]
 			if arch := files["docs/design/03_architecture.md"]; section == "" || !bytes.Contains(arch, []byte(section)) {
 				t.Errorf("%s 03_architecture lacks %q:\n%s", name, section, arch)
 			}
@@ -138,27 +181,33 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 			joinedDocs := string(files["CORE.md"]) + "\n" + string(files["prompts/phase0.md"]) + "\n" + string(files["prompts/add_feature.md"]) + "\n" + string(files["docs/design/03_architecture.md"])
 			switch name {
 			case "go-cli":
-				for _, unwanted := range []string{"npm init", "package.json", "TypeScript", "ESLint", "Biome"} {
+				for _, unwanted := range []string{"npm init", "package.json", "TypeScript", "ESLint", "Biome", "gradlew", "Jetpack Compose"} {
 					if strings.Contains(joinedDocs, unwanted) {
 						t.Errorf("go-cli docs leaked unrelated stack keyword %q", unwanted)
 					}
 				}
 			case "ts-web", "ts-electron":
-				for _, unwanted := range []string{"go mod", "go.mod", "gofmt", "go vet", "Cargo.toml", "cargo "} {
+				for _, unwanted := range []string{"go mod", "go.mod", "gofmt", "go vet", "Cargo.toml", "cargo ", "gradlew", "Jetpack Compose"} {
 					if strings.Contains(joinedDocs, unwanted) {
 						t.Errorf("%s docs leaked unrelated stack keyword %q", name, unwanted)
 					}
 				}
 			case "rust-cli":
-				for _, unwanted := range []string{"npm init", "package.json", "TypeScript", "go mod", "go.mod", "gofmt"} {
+				for _, unwanted := range []string{"npm init", "package.json", "TypeScript", "go mod", "go.mod", "gofmt", "gradlew", "Jetpack Compose"} {
 					if strings.Contains(joinedDocs, unwanted) {
 						t.Errorf("rust-cli docs leaked unrelated stack keyword %q", unwanted)
 					}
 				}
 			case "python-uv":
-				for _, unwanted := range []string{"npm init", "package.json", "TypeScript", "go mod", "go.mod", "gofmt", "Cargo.toml", "cargo "} {
+				for _, unwanted := range []string{"npm init", "package.json", "TypeScript", "go mod", "go.mod", "gofmt", "Cargo.toml", "cargo ", "gradlew", "Jetpack Compose"} {
 					if strings.Contains(joinedDocs, unwanted) {
 						t.Errorf("python-uv docs leaked unrelated stack keyword %q", unwanted)
+					}
+				}
+			case "kotlin-android":
+				for _, unwanted := range []string{"go mod", "go.mod", "gofmt", "Cargo.toml", "cargo ", "npm init", "package.json", "TypeScript", "ESLint", "Biome", "Electron", "uv sync", "pyproject.toml"} {
+					if strings.Contains(joinedDocs, unwanted) {
+						t.Errorf("kotlin-android docs leaked unrelated stack keyword %q", unwanted)
 					}
 				}
 			}
@@ -507,7 +556,7 @@ func TestRenderSourceSpecMode(t *testing.T) {
 
 func TestPhase0PresetRecommendationTemplate(t *testing.T) {
 	presets := Presets{Dir: t.TempDir()}
-	for _, name := range []string{"minimal", "go-cli", "rust-cli", "python-uv", "ts-web", "ts-electron"} {
+	for _, name := range []string{"minimal", "go-cli", "rust-cli", "python-uv", "ts-web", "ts-electron", "kotlin-android"} {
 		t.Run(name, func(t *testing.T) {
 			_, cfg, err := presets.Load(name)
 			if err != nil {
@@ -526,6 +575,7 @@ func TestPhase0PresetRecommendationTemplate(t *testing.T) {
 			for _, text := range []string{
 				"`go-cli` — Go の CLI", "`rust-cli` — Rust の CLI", "`python-uv` — Python",
 				"`ts-web` — TypeScript の Web アプリ", "`ts-electron` — TypeScript / Electron",
+				"`kotlin-android` — Kotlin / Android アプリ（Jetpack Compose / Gradle）",
 				"ユーザーと決めてください", "合うものがなければ", "先頭の見出しの直後",
 				"<!-- reifu:preset=<name> -->", "のままの場合も記録", "切り替えはユーザーが行います",
 				"を書き換えたりしないでください", "reifu preset apply <name>", "shikiban では設計のコミットのとき",
@@ -663,22 +713,27 @@ func TestRenderNeonSpecialistSubagent(t *testing.T) {
 		{
 			preset: "go-cli",
 			wants:  []string{"name: neon-specialist", "model: pro", "effort: medium", "subagent: true", "Go における", "go test -race", "goroutine", "全体テスト（`go test ./...`）"},
-			forbid: []string{"TypeScript", "Promise", "Electron", "Rust", "cargo test"},
+			forbid: []string{"TypeScript", "Promise", "Electron", "Rust", "cargo test", "Coroutines", "gradlew"},
 		},
 		{
 			preset: "ts-web",
 			wants:  []string{"name: neon-specialist", "model: pro", "effort: medium", "subagent: true", "TypeScript（Web / Node.js）", "Promise", "ジェネリクス", "全体テスト（`npm test`）"},
-			forbid: []string{"goroutine", "`go test", "Electron", "Rust", "cargo test"},
+			forbid: []string{"goroutine", "`go test", "Electron", "Rust", "cargo test", "Coroutines", "gradlew"},
 		},
 		{
 			preset: "ts-electron",
 			wants:  []string{"name: neon-specialist", "model: pro", "effort: medium", "subagent: true", "TypeScript / Electron", "IPC", "contextIsolation: true", "workflow.gate_steps"},
-			forbid: []string{"goroutine", "`go test", "Rust", "cargo test"},
+			forbid: []string{"goroutine", "`go test", "Rust", "cargo test", "Coroutines", "gradlew"},
 		},
 		{
 			preset: "rust-cli",
 			wants:  []string{"name: neon-specialist", "model: pro", "effort: medium", "subagent: true", "Rust における", "Send` / `Sync`", "cargo test <target>", "clippy"},
-			forbid: []string{"goroutine", "`go test", "TypeScript", "Promise", "Electron"},
+			forbid: []string{"goroutine", "`go test", "TypeScript", "Promise", "Electron", "Coroutines", "gradlew"},
+		},
+		{
+			preset: "kotlin-android",
+			wants:  []string{"name: neon-specialist", "model: pro", "effort: medium", "subagent: true", "Kotlin / Android", "Coroutines", "StateFlow", "./gradlew :app:testDebugUnitTest --tests <TestClass>", "lintDebug"},
+			forbid: []string{"goroutine", "`go test", "TypeScript", "Promise", "Electron", "Rust", "cargo test"},
 		},
 		{
 			preset: "python-uv",
@@ -690,7 +745,7 @@ func TestRenderNeonSpecialistSubagent(t *testing.T) {
 		{
 			preset: "minimal",
 			wants:  []string{"name: neon-specialist", "model: pro", "effort: medium", "subagent: true", "並行・非同期処理", "対象プロジェクトの"},
-			forbid: []string{"goroutine", "`go test", "TypeScript", "Electron", "cargo test"},
+			forbid: []string{"goroutine", "`go test", "TypeScript", "Electron", "cargo test", "Coroutines", "gradlew"},
 		},
 	}
 	for _, tc := range cases {
@@ -913,7 +968,7 @@ func TestRenderEntryFileHooks(t *testing.T) {
 
 func TestBuiltinPresetsUseCoreLayout(t *testing.T) {
 	presets := Presets{Dir: filepath.Join(t.TempDir(), "presets")}
-	for _, name := range []string{"minimal", "go-cli", "rust-cli", "python-uv", "ts-web", "ts-electron"} {
+	for _, name := range []string{"minimal", "go-cli", "rust-cli", "python-uv", "ts-web", "ts-electron", "kotlin-android"} {
 		_, cfg, err := presets.Load(name)
 		if err != nil {
 			t.Fatal(err)

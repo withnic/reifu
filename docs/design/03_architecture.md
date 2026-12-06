@@ -158,6 +158,7 @@ reifu/
 │   │           ├── ts-electron.jsonc
 │   │           ├── rust-cli.jsonc
 │   │           ├── python-uv.jsonc
+│   │           ├── kotlin-android.jsonc
 │   │           └── minimal.jsonc
 │   ├── sysenv/
 │   │   ├── detect.go
@@ -445,6 +446,13 @@ Windows では、状態ファイル（`.reifu.run.json` / `run.json`）のアト
 * 上限で止まったフェーズは普通の失敗と同じ扱い（Exit 1・同じ手順から再開）にし、ほかのエージェントへの自動の切り替えはしない。始めるときに断るのは、同じところで止まるのが分かっているため。
 * エージェントに解除させないため、全プリセットの `deny_commands` に `reifu limits clear*` を入れる。
 
+### ADR-029 — Android プリセット（`kotlin-android`）と `hook verify` 相対ラッパー解決（2026-12-06）
+
+* **背景**: Android（Kotlin + Jetpack Compose + Gradle Kotlin DSL）プロジェクトを `reifu new` / `init` で立ち上げる内蔵プリセットがなく、また Gradle Wrapper（`./gradlew`）は Windows では `gradlew.bat` として存在するため、`reifu hook verify` でそのまま `exec.Command("./gradlew", ...)` を呼ぶと Windows で起動できない。
+* **決定**:
+  1. `kotlin-android` プリセット（`step_timeout: "60m"`、`require_files: ["settings.gradle.kts", "gradlew"]`、`verify_steps: [["./gradlew", "testDebugUnitTest"], ["./gradlew", "lintDebug"]]`）を追加し、Android 固有のローカル設定・署名鍵（`local.properties`・`keystore.properties`・`*.jks`・`*.keystore`・`google-services.json`）を `deny_paths` と `gitignore` に含める（仕様 035）。エミュレータ／実機不要な単体テストと Android Lint に絞るため `gate_steps` は設定しない。
+  2. `reifu hook verify` は `verify_steps` 先頭要素に `/`・`\`・`:` を含む相対パスが指定された場合、`fsx.ValidateWithinRoot` でプロジェクトルート境界とシンボリックリンク脱出・ドライブ相対パスを検証したうえで `root` 基準に解決し、Windows では拡張子省略時に `.bat` / `.cmd` / `.exe` を検証付きで補完して `sysenv.PrepareCommand` 経由で起動する。
+
 ### ADR-028 — Python の内蔵プリセット `python-uv` と重いテストの分離（2026-12-06）
 
 * Python の内蔵プリセットには `python-uv` を採用し、`hooks.verify_command: "reifu hook verify"` と argv 配列の `workflow.verify_steps` を使う。OS 共通の実行と既存の機密スキャンを利用する（仕様 034）。
@@ -524,4 +532,4 @@ Windows では、状態ファイル（`.reifu.run.json` / `run.json`）のアト
 * 直す回数は `AGENTS.md` の段階的エスカレーション修復に合わせて 3 段階 × 最大 3 回（既定 9 回）とし、プロジェクト内の `docs/prompts/stage1_local.md`〜`stage3_pivot.md`（未存在時は内蔵テンプレートへフォールバック）へ `{{TASK_SPEC}}`・`{{TARGET_FILES}}`・`{{NG_HISTORY}}`・`{{ERROR_LOG}}` を展開して渡す。エージェントが最終行に `FAIL_REASON:` を出力したか同一エラーが続いた場合は失敗履歴を引き継いで即座に次 Level へ昇格し、Level 3 で `FAIL_REASON:` が出た場合は早期打ち切りする。直しきれないときは失敗にして作業ツリーを残す。reifu は `BLOCKED_REPORT.md` を書かない（書くと `--resume` で再開できなくなる）。
 * ゲートはサンドボックスの外で動くので、エージェントが `.reifu.jsonc` を書き換えればサンドボックスを抜けられる。`reifu sync` はエージェントも使うので禁止せず、承認の記録をプロジェクトの外（利用者のキャッシュのフォルダー）に置き、記録と違うゲートではランを始めない。サンドボックスの中のエージェントはプロジェクトの外に書けない。サンドボックスのないエージェントはもともと何でも動かせるので、全プリセットの deny に `reifu gate approve*` を入れ、Claude Code には記録のフォルダーの `Edit` の deny を OS ごとに書き出すにとどめる。記録のフォルダーは利用者ごとに場所が違うので、正本の `deny_paths` には入れない。
 * プリセットを選ぶのは人なので、`new`・`init`・`preset apply` で入ったゲートは承認済みにする。設定はランを始めたときの値を使い、途中の書き換えは次のランの承認で止める。
-* エージェントの 1 回の呼び出しの制限時間は、プリセットごとに `workflow.step_timeout` で決める（minimal・go-cli・rust-cli・python-uv 30m、ts-web 45m、ts-electron 60m）。これまでのランの実装とレビューは合わせて 6〜27 分だった。Electron はビルドと E2E の直しで長くなる。CLI の `--timeout` が優先し、`--timeout 0` で無制限のまま。フェーズがこの時間に収まるよう、Phase 0・add_feature のプロンプトに制限時間とゲートを入れて分け方を指示する。
+* エージェントの 1 回の呼び出しの制限時間は、プリセットごとに `workflow.step_timeout` で決める（minimal・go-cli・rust-cli・python-uv 30m、ts-web 45m、ts-electron・kotlin-android 60m）。これまでのランの実装とレビューは合わせて 6〜27 分だった。Electron はビルドと E2E の直しで、Android は Gradle 初回依存解決とビルドで長くなる。CLI の `--timeout` が優先し、`--timeout 0` で無制限のまま。フェーズがこの時間に収まるよう、Phase 0・add_feature のプロンプトに制限時間とゲートを入れて分け方を指示する。

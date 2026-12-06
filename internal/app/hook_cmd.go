@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/withnic/reifu/internal/model"
 	"github.com/withnic/reifu/internal/scan"
 	"github.com/withnic/reifu/internal/syncer"
+	"github.com/withnic/reifu/internal/sysenv"
 )
 
 type hookStdinPayload struct {
@@ -107,7 +109,20 @@ func (c CLI) hookVerify(args []string) error {
 		if shouldSkipNodeScript(step, pkgScripts) {
 			continue
 		}
-		cmd := exec.Command(step[0], step[1:]...)
+		var cmd *exec.Cmd
+		if strings.ContainsAny(step[0], `/\:`) {
+			resolved, err := resolveVerifyCommand(root, step[0], runtime.GOOS)
+			if err != nil {
+				return err
+			}
+			factory, err := sysenv.PrepareCommand(resolved, step[1:])
+			if err != nil {
+				return err
+			}
+			cmd = factory(ctx)
+		} else {
+			cmd = exec.Command(step[0], step[1:]...)
+		}
 		cmd.Dir = root
 		// Keep stdout completely clean for agent hook JSON protocols.
 		cmd.Stdout = c.Stderr
@@ -120,6 +135,28 @@ func (c CLI) hookVerify(args []string) error {
 		}
 	}
 	return nil
+}
+
+func resolveVerifyCommand(root, raw, goos string) (string, error) {
+	if err := fsx.ValidateWithinRoot(root, raw); err != nil {
+		return "", err
+	}
+	normalized := strings.ReplaceAll(raw, "\\", "/")
+	resolved := filepath.Join(root, filepath.FromSlash(normalized))
+	if goos == "windows" && filepath.Ext(resolved) == "" {
+		for _, ext := range []string{".bat", ".cmd", ".exe"} {
+			candidateRel := raw + ext
+			if err := fsx.ValidateWithinRoot(root, candidateRel); err != nil {
+				return "", err
+			}
+			candidateAbs := filepath.Join(root, filepath.FromSlash(normalized+ext))
+			info, err := os.Stat(candidateAbs)
+			if err == nil && info.Mode().IsRegular() {
+				return candidateAbs, nil
+			}
+		}
+	}
+	return resolved, nil
 }
 
 // checkUVNoSync refuses python-uv verification before any step starts when a

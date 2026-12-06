@@ -718,3 +718,26 @@ func TestPresetApplyDelegationRules(t *testing.T) {
 		}
 	})
 }
+
+func TestPresetApplyPreservesDenyPathsForKotlinAndroid(t *testing.T) {
+	s := newMinimalPresetProject(t)
+	master := strings.Replace(s.read(presetMasterPath), `"deny_paths": [`, `"deny_paths": ["private/secret.txt",`, 1)
+	s.write(presetMasterPath, master)
+	s.run(0, "sync", "--json")
+	original := presetConfig(t, s.read(presetMasterPath))
+
+	dryOut, _ := s.run(0, "preset", "apply", "kotlin-android", "--dry-run", "--json")
+	if strings.Contains(dryOut, `"permissions.deny_paths"`) {
+		t.Fatalf("dry-run should preserve permissions.deny_paths: %s", dryOut)
+	}
+
+	out, _ := s.run(0, "preset", "apply", "kotlin-android", "--json")
+	contains(t, out, `"preset":"kotlin-android"`)
+
+	updated := presetConfig(t, s.read(presetMasterPath))
+	if !slices.Equal(updated.Permissions.DenyPaths, original.Permissions.DenyPaths) {
+		t.Fatalf("deny_paths = %v, want preserved %v", updated.Permissions.DenyPaths, original.Permissions.DenyPaths)
+	}
+	contains(t, s.read(".gitignore"), "# Preset-specific ignores (kotlin-android)\nlocal.properties\n")
+	contains(t, s.read("CORE.md"), "./gradlew testDebugUnitTest")
+}

@@ -1425,7 +1425,7 @@ func TestProjectWorkflow(t *testing.T) {
 	}
 
 	out, _ = s.run(0, "preset", "list")
-	for _, name := range []string{"go-cli", "minimal", "python-uv", "rust-cli", "ts-electron", "ts-web"} {
+	for _, name := range []string{"go-cli", "kotlin-android", "minimal", "python-uv", "rust-cli", "ts-electron", "ts-web"} {
 		contains(t, out, name+"\tbuiltin")
 	}
 	s.run(0, "preset", "export", "go-cli")
