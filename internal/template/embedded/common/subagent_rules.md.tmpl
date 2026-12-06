@@ -16,6 +16,8 @@
    - 永続化・DB スキーマ変更に伴うリポジトリ層〜サービス層（Infra〜Core）のパイプライン構造の修正。
 [[ else if eq .Preset "rust-cli" ]]   - 3ファイル以上にまたがる公開インターフェース（Rust の `trait` / 公開型・クレート境界のシグネチャ）の変更や新規設計。
    - 永続化・DB スキーマ変更に伴うリポジトリ層〜サービス層（Infra〜Core）のパイプライン構造の修正。
+[[ else if eq .Preset "python-uv" ]]   - 3ファイル以上にまたがる公開インターフェース（Python の公開関数・クラス・`Protocol`・パッケージ境界のシグネチャ）の変更や新規設計。
+   - 永続化・DB スキーマ変更に伴うリポジトリ層〜サービス層（Infra〜Core）のパイプライン構造の修正。
 [[ else if eq .Preset "kotlin-android" ]]   - 3ファイル以上にまたがる公開インターフェース（共有モジュール・`ViewModel` / `UiState` 契約・DI 境界のシグネチャ）の変更や新規設計。
    - 永続化・Room / DataStore スキーマ変更に伴うリポジトリ層〜ユースケース層（Infra〜Core）のパイプライン構造の修正。
 [[ else ]]   - 3ファイル以上にまたがる公開インターフェース（共有型・API スキーマ・モジュール境界のシグネチャ）の変更や新規設計。
@@ -25,6 +27,7 @@
 [[ else if eq .Preset "ts-web" ]]   - 原因が即座に特定できない複雑な型推論エラー、および非同期処理（Promise / `async`-`await`）のタイミング依存バグ（Flaky test）。
 [[ else if eq .Preset "ts-electron" ]]   - 原因が即座に特定できない複雑な型推論エラー、および非同期処理・IPC のタイミング依存バグ（Flaky test）。
 [[ else if eq .Preset "rust-cli" ]]   - 原因が即座に特定できない所有権・ライフタイム・借用エラー、`Send` / `Sync` 境界や `async` タスク・ロックのデッドロック調査。
+[[ else if eq .Preset "python-uv" ]]   - `asyncio` のタスク・スレッドのデッドロック、および原因が即座に特定できない型・import のエラーの調査。
 [[ else if eq .Preset "kotlin-android" ]]   - Kotlin Coroutines / Flow の構造化並行性・`StateFlow` 競合・ライフサイクル漏れ、および Gradle マルチモジュール・DI 境界に起因する難解なバグやタイミング依存バグ（Flaky test）の調査。
 [[ else ]]   - 並行・非同期処理の競合状態やデッドロック、原因が即座に特定できない複雑な型エラー・タイミング依存バグ（Flaky test）の調査。
 [[ end ]]

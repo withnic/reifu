@@ -17,6 +17,9 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	if log := os.Getenv(fakeUVLogEnv); log != "" && strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe") == "uv" {
+		os.Exit(fakeUV(log))
+	}
 	if home := os.Getenv("REIFU_TEST_FAKE_CODEX_HOME"); home != "" && strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe") == "codex" {
 		want := []string{"exec", "-s", "workspace-write", "-c", "sandbox_workspace_write.network_access=true", "-c", `approval_policy="on-request"`, "-"}
 		if !slices.Equal(os.Args[1:], want) || os.Getenv("CODEX_HOME") != home {

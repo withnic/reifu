@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -23,14 +24,34 @@ const (
 	maxHistoryBytes     = 128 << 10
 )
 
-type lessonKind struct {
-	name, file, dir, pattern, heading, scope string
+type reviewSource struct {
+	dir, pattern string
 }
 
-var codeLessons = lessonKind{"code", CodeLessonsPath, ".reifu/runs", "*_review.md",
-	"過去のコードレビューからの学び", "コード実装・レビュー"}
-var specLessons = lessonKind{"spec", SpecLessonsPath, featureDir, "review_*.md",
-	"過去の仕様・設計レビューからの学び", "仕様・設計・フェーズ分割"}
+type lessonKind struct {
+	name, file string
+	sources    []reviewSource
+	heading    string
+	scope      string
+}
+
+var codeLessons = lessonKind{
+	name:    "code",
+	file:    CodeLessonsPath,
+	sources: []reviewSource{{dir: ".reifu/runs", pattern: "*_review.md"}},
+	heading: "過去のコードレビューからの学び",
+	scope:   "コード実装・レビュー",
+}
+var specLessons = lessonKind{
+	name: "spec",
+	file: SpecLessonsPath,
+	sources: []reviewSource{
+		{dir: featureDir, pattern: "review_*.md"},
+		{dir: specReviewsDir, pattern: "review.md"},
+	},
+	heading: "過去の仕様・設計レビューからの学び",
+	scope:   "仕様・設計・フェーズ分割",
+}
 
 // errLessons marks a step stopped by an invalid lessons file. Other validation
 // errors inside a step remain safe stops.
@@ -117,25 +138,43 @@ type ReviewHistoryReport struct {
 }
 
 // visitReviewHistory yields matching regular files in newest directory order.
+type reviewDirEntry struct {
+	name, relDir, pattern string
+}
+
 func visitReviewHistory(root string, kind lessonKind, visit func(string) (bool, error)) error {
-	location, err := fsx.PathWithoutLinks(root, kind.dir)
-	if err != nil {
-		return err
-	}
-	dirs, err := os.ReadDir(location)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	for i := len(dirs) - 1; i >= 0; i-- {
-		dir := dirs[i]
-		if !dir.IsDir() {
+	var dirs []reviewDirEntry
+	for _, source := range kind.sources {
+		location, err := fsx.PathWithoutLinks(root, source.dir)
+		if err != nil {
+			return err
+		}
+		entries, err := os.ReadDir(location)
+		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
-		relDir := path.Join(kind.dir, dir.Name())
-		location, err := fsx.PathWithoutLinks(root, relDir)
+		if err != nil {
+			return err
+		}
+		for _, dir := range entries {
+			if !dir.IsDir() {
+				continue
+			}
+			dirs = append(dirs, reviewDirEntry{
+				name:    dir.Name(),
+				relDir:  path.Join(source.dir, dir.Name()),
+				pattern: source.pattern,
+			})
+		}
+	}
+	slices.SortFunc(dirs, func(a, b reviewDirEntry) int {
+		if a.name != b.name {
+			return strings.Compare(b.name, a.name)
+		}
+		return strings.Compare(b.relDir, a.relDir)
+	})
+	for _, item := range dirs {
+		location, err := fsx.PathWithoutLinks(root, item.relDir)
 		if err != nil {
 			return err
 		}
@@ -144,11 +183,11 @@ func visitReviewHistory(root string, kind lessonKind, visit func(string) (bool, 
 			return err
 		}
 		for _, entry := range entries {
-			matched, _ := path.Match(kind.pattern, entry.Name())
+			matched, _ := path.Match(item.pattern, entry.Name())
 			// Long prompts are spilled beside feature reports as
 			// review_01_review_prompt.md; they are not reviews.
 			if matched && !strings.HasSuffix(entry.Name(), "_prompt.md") && entry.Type().IsRegular() {
-				stop, err := visit(path.Join(relDir, entry.Name()))
+				stop, err := visit(path.Join(item.relDir, entry.Name()))
 				if stop || err != nil {
 					return err
 				}

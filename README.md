@@ -53,7 +53,7 @@ reifu help
 プロジェクト作成から設計・全フェーズの自動実装＆レビュー完了まで、次の流れで完結できます。
 
 ```sh
-# 1. 新規プロジェクトを作成して Git 初期化（内蔵プリセット: minimal / go-cli / ts-web / ts-electron / rust-cli / kotlin-android）
+# 1. 新規プロジェクトを作成して Git 初期化（内蔵プリセット: minimal / go-cli / ts-web / ts-electron / rust-cli / python-uv / kotlin-android）
 #    既定は allow_commands: ["*"] ＋破壊コマンド deny 構成。厳格ホワイトリスト運用にしたい場合は --strict を付与
 reifu new my-app --preset go-cli
 cd my-app && git init

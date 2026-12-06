@@ -174,7 +174,7 @@ func TestSandboxNetworkHomeDir(t *testing.T) {
 }
 
 func TestRunNetworkNotice(t *testing.T) {
-	for _, preset := range []string{"minimal", "go-cli", "rust-cli", "ts-web", "ts-electron", "kotlin-android"} {
+	for _, preset := range []string{"minimal", "go-cli", "rust-cli", "ts-web", "ts-electron", "python-uv", "kotlin-android"} {
 		t.Run(preset, func(t *testing.T) {
 			s := phaseCLI(t)
 			s.write(networkMaster, strings.Replace(s.read(networkMaster), `"preset":"minimal"`, `"preset":"`+preset+`"`, 1))
@@ -216,8 +216,8 @@ func TestKotlinAndroidPresetCLI(t *testing.T) {
 	if strings.Contains(s.read(".claude/settings.json"), "Bash(*)") {
 		t.Fatalf("--strict should not emit Bash(*): %s", s.read(".claude/settings.json"))
 	}
-	contains(t, s.read("docs/design/03_architecture.md"), "「D. Kotlin（Android）」")
-	contains(t, s.read("docs/design/04_architecture_rules.md"), "### D. Kotlin（Android）")
+	contains(t, s.read("docs/design/03_architecture.md"), "「E. Kotlin（Android）」")
+	contains(t, s.read("docs/design/04_architecture_rules.md"), "### E. Kotlin（Android）")
 	contains(t, s.read(".gitignore"), "local.properties")
 	contains(t, s.read(".gitignore"), "app/build/")
 

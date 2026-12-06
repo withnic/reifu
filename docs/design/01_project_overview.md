@@ -30,6 +30,8 @@
    * `prompts/phase0.md` / `add_feature.md` / `spec_review.md` / `review.md`（初回設計・機能追加・仕様/設計レビュー・コード実装レビュー用プロンプト）
 4. Phase 0 で作成した仕様書・設計書・フェーズ計画をコミットし、`reifu spec review` でレビューしてから `reifu run` で実装する。機能追加後に単独でレビューする場合も、既定では未完了フェーズとその参照先の仕様書が対象になる。
 
+`python-uv` では Phase 1 の同じ作業単位で Python の初期化、軽量依存の同期、エントリーポイントの起動確認、軽量テストの作成を行う。Phase 0 の後で `minimal` から切り替えた利用者は、更新された Development commands の手順を作成済みの Phase 1 に取り込む。詳細は [仕様 034](../specs/034_python_uv_preset.md) §3.3・§3.7 を参照する。
+
 ## **2.2 日常開発と設定ドリフト同期（`reifu status` / `reifu sync`）**
 
 1. 開発者が Claude Code / Codex CLI / Gemini CLI を切り替えながら開発を進める。
@@ -48,7 +50,7 @@
 | 区分 | 項目 | 内容・仕様 |
 | :---- | :---- | :---- |
 | **In-Scope** | サブコマンド (10種+) | **`reifu new <dir>`**: 新規ディレクトリを作成して雛形生成・リンク生成・初期コンパイル（`<dir>` 必須・既存ディレクトリ拒否）<br>**`reifu init [dir]`**: 既存ディレクトリへの導入・OS/FS自動判別・リンク生成・初期コンパイル<br>**`reifu link [dir]`**: スキルのリンクと `links.targets`（古い構成の `AGENTS.md` からのリンク）の検証・再構築<br>**`reifu sync [dir]`**: 各設定への非破壊コンパイル出力・`--import` による逆取り込み<br>**`reifu status [dir]`**: 状態・ドリフト診断レポート出力（`--quiet` / `--json` 対応）<br>**`reifu preset list / export / apply`**: プリセット一覧表示・ローカル書き出し・既存プロジェクトへの適用<br>**`reifu hook verify [dir]`**: クロスプラットフォーム検証フックのシェル非経由実行<br>**`reifu feature [request...]`**: 機能追加の対話 Q&A → 仕様書（`docs/specs/`）・設計書更新・フェーズ計画（`prompts/phases/`）生成 → レビュー（既定は差し戻しリトライ、`--fix` で直接修正）→ 自動コミット（テキスト引数・`--file`・TTY 対話・パイプ入力・コンパニオン向け `--json` / `--stream-json` 対応）<br>**`reifu spec review [dir]`**: 未完了フェーズ（`pending`）に紐づく仕様書（`docs/specs/*.md`）・設計書・フェーズ計画を `prompts/spec_review.md` で単独レビュー（既定は読み取り専用指摘＆差し戻しリトライ、`--fix` で直接修正、修正時のみスキャン＆自動コミット、`--phase` / `--spec` 絞り込み対応）<br>**`reifu run [dir]`**: `prompts/phases/*.md` の実装 → コミット → `prompts/review.md` レビュー（既定は指摘のみ＆差し戻しリトライ、`--fix` でレビューワー直接修正）→ コミットを複数エージェント間で自動オーケストレーション実行（`--agent` / `--reviewer`、`claude` / `codex` / `gemini` / `agy` 対応、`--resume`・リアルタイム進捗＆ハートビート・ログ／レビュー履歴保存対応）<br>**`reifu logs [dir]`**: `reifu run` の進捗サマリー・実装ログ・レビューレポートの安全な読み取り専用閲覧（`--list` / `--run` / `--phase` / `--review` / `-f` 追従 / `--json` 対応）<br>**`reifu ps [dir]` / `reifu cancel [id|pid|dir]`**: 実行中の `reifu` 長時間プロセス（`run` / `feature` / `spec review` / `lessons extract`）の一覧表示（ディレクトリ・経過時間・状態）および別端末からの協調キャンセル・強制終了（`--all` / `--wait` / `--force` / `--json` 対応）<br>**`reifu lessons [show|extract] [dir]`**: コードレビュー・仕様レビューの再発防止知見（`docs/lessons/code_review.md`・`spec_review.md`）の表示、および過去レビュー履歴（`.reifu/runs/`・`.reifu/features/`）からの振り返り抽出・自動コミット |
-|  | 内蔵プリセット | `minimal`（標準・言語非依存）、`go-cli`、`ts-web`、`ts-electron`、`rust-cli`、`kotlin-android` |
+|  | 内蔵プリセット | `minimal`（標準・言語非依存）、`go-cli`、`ts-web`、`ts-electron`、`rust-cli`、`python-uv`（uv / ruff / pytest）、`kotlin-android` |
 |  | アーキテクチャ | Go 1.23+ 標準ライブラリのみで完結（外部依存なし、JSONC/簡易TOML実装を内製） |
 |  | プラットフォーム | Windows 11（PowerShell 7）、WSL2（Ubuntu）、macOS、Linux |
 | **Out-of-Scope** | グローバル管理 | `~/.claude/` 等のホームディレクトリ配下設定の書き換え・管理非対応 |

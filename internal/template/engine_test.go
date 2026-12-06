@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -18,10 +19,10 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != 6 {
+	if len(list) != 7 {
 		t.Fatalf("unexpected builtin count: %+v", list)
 	}
-	for _, name := range []string{"go-cli", "ts-web", "ts-electron", "rust-cli", "kotlin-android", "minimal"} {
+	for _, name := range []string{"go-cli", "ts-web", "ts-electron", "rust-cli", "python-uv", "kotlin-android", "minimal"} {
 		t.Run(name, func(t *testing.T) {
 			_, cfg, err := presets.Load(name)
 			if err != nil {
@@ -56,7 +57,7 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 				t.Error("missing prompts/phases/.gitkeep")
 			}
 			// Phases are sized to the step timeout and, with a gate, its fixes (ADR-017).
-			timeout := map[string]string{"go-cli": "30m", "rust-cli": "30m", "minimal": "30m", "ts-web": "45m", "ts-electron": "60m", "kotlin-android": "60m"}[name]
+			timeout := map[string]string{"go-cli": "30m", "rust-cli": "30m", "python-uv": "30m", "minimal": "30m", "ts-web": "45m", "ts-electron": "60m", "kotlin-android": "60m"}[name]
 			if cfg.Workflow.StepTimeout != timeout {
 				t.Errorf("step_timeout = %q, want %q", cfg.Workflow.StepTimeout, timeout)
 			}
@@ -133,7 +134,8 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 			rules := files["docs/design/04_architecture_rules.md"]
 			for _, part := range []string{
 				"# 共通アーキテクチャ規約", "### A. Go", "### B. Rust", "### C. TypeScript",
-				"### D. Kotlin（Android / Jetpack Compose）", "### D. Kotlin（Android）", "testDebugUnitTest",
+				"### D. Python", "tests/test_architecture.py",
+				"### E. Kotlin（Android / Jetpack Compose）", "### E. Kotlin（Android）", "testDebugUnitTest",
 				"## 4. AIエージェント実装時の行動規範", "`shared/` を物置にしない", "## 5. 依存の向きを機械で検査する",
 				"dependency-cruiser", "disallowed-methods",
 			} {
@@ -146,7 +148,8 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 				"rust-cli":       "「B. Rust」",
 				"ts-electron":    "「C. TypeScript」",
 				"ts-web":         "「C. TypeScript」",
-				"kotlin-android": "「D. Kotlin（Android）」",
+				"python-uv":      "「D. Python」",
+				"kotlin-android": "「E. Kotlin（Android）」",
 				"minimal":        "Phase 0 で決めた言語の節",
 			}[name]
 			if arch := files["docs/design/03_architecture.md"]; section == "" || !bytes.Contains(arch, []byte(section)) {
@@ -195,8 +198,14 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 						t.Errorf("rust-cli docs leaked unrelated stack keyword %q", unwanted)
 					}
 				}
+			case "python-uv":
+				for _, unwanted := range []string{"npm init", "package.json", "TypeScript", "go mod", "go.mod", "gofmt", "Cargo.toml", "cargo ", "gradlew", "Jetpack Compose"} {
+					if strings.Contains(joinedDocs, unwanted) {
+						t.Errorf("python-uv docs leaked unrelated stack keyword %q", unwanted)
+					}
+				}
 			case "kotlin-android":
-				for _, unwanted := range []string{"go mod", "go.mod", "gofmt", "Cargo.toml", "cargo ", "npm init", "package.json", "TypeScript", "ESLint", "Biome", "Electron"} {
+				for _, unwanted := range []string{"go mod", "go.mod", "gofmt", "Cargo.toml", "cargo ", "npm init", "package.json", "TypeScript", "ESLint", "Biome", "Electron", "uv sync", "pyproject.toml"} {
 					if strings.Contains(joinedDocs, unwanted) {
 						t.Errorf("kotlin-android docs leaked unrelated stack keyword %q", unwanted)
 					}
@@ -256,6 +265,165 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPythonUVPreset(t *testing.T) {
+	presets := Presets{Dir: filepath.Join(t.TempDir(), "presets")}
+	_, cfg, err := presets.Load("python-uv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Project.Name = "py-app"
+	prefix := []string{"uv", "run", "--project", ".", "--no-env-file", "--locked", "--isolated", "--no-default-groups", "--group", "reifu-verify"}
+	steps := [][]string{
+		append(slices.Clone(prefix), "ruff", "format", "--check", "."),
+		append(slices.Clone(prefix), "ruff", "check", "."),
+		append(slices.Clone(prefix), "pytest", "-m", "not slow"),
+	}
+	if !slices.EqualFunc(cfg.Workflow.VerifySteps, steps, slices.Equal) {
+		t.Errorf("verify_steps = %q", cfg.Workflow.VerifySteps)
+	}
+	if cfg.Hooks.VerifyCommand != "reifu hook verify" || !slices.Equal(cfg.Workflow.RequireFiles, []string{"pyproject.toml"}) ||
+		len(cfg.Workflow.GateSteps) != 0 || cfg.Sandbox.Mode != "workspace-write" || !cfg.Sandbox.NetworkAccess {
+		t.Errorf("unexpected hooks/workflow/sandbox: %+v / %+v / %+v", cfg.Hooks, cfg.Workflow, cfg.Sandbox)
+	}
+	denyPaths := []string{
+		"/.env", "/.env.*", "/credentials.json", "/token.json",
+		"/**/.env", "/**/.env.*", "/**/credentials.json", "/**/token.json",
+		".env", "credentials.json", "token.json",
+	}
+	if !slices.Equal(cfg.Permissions.DenyPaths, denyPaths) {
+		t.Errorf("deny_paths = %q", cfg.Permissions.DenyPaths)
+	}
+	strict := []string{
+		"uv --version",
+		"uv init --package --no-workspace --author-from none .",
+		"uv sync --project .*",
+		"uv lock --project .*",
+		"uv add --project . --no-sync *",
+		"uv remove --project . --no-sync *",
+		"uv run --project . --no-env-file --locked --isolated --no-default-groups --group reifu-verify ruff *",
+		"uv run --project . --no-env-file --locked --isolated --no-default-groups --group reifu-verify pytest*",
+		"uv run --project . --no-env-file --locked --isolated --no-default-groups --group reifu-verify python *",
+		"reifu version",
+		"reifu status*",
+		"reifu link --check",
+		"reifu hook verify",
+	}
+	if !slices.Equal(cfg.Permissions.StrictAllowCommands, strict) {
+		t.Errorf("strict_allow_commands = %q", cfg.Permissions.StrictAllowCommands)
+	}
+	for _, rule := range cfg.Permissions.StrictAllowCommands {
+		if strings.HasPrefix(rule, "pip") || strings.HasPrefix(rule, "uv pip") {
+			t.Errorf("strict list contains %q", rule)
+		}
+	}
+
+	files, err := Render(cfg, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ignore := strings.Split(string(files[".gitignore"]), "\n")
+	for _, want := range []string{".venv/", "__pycache__/", "*.py[cod]", ".pytest_cache/", ".ruff_cache/", "*.egg-info/", "dist/", ".coverage", "htmlcov/", "credentials.json", "token.json"} {
+		if !slices.Contains(ignore, want) {
+			t.Errorf(".gitignore lacks %q:\n%s", want, files[".gitignore"])
+		}
+	}
+	var parsed model.ReifuConfig
+	if err := jsonc.Unmarshal(files[".reifu.jsonc"], &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(parsed.Permissions.AllowCommands, []string{"*"}) || !slices.Equal(parsed.Permissions.DenyPaths, denyPaths) ||
+		!slices.EqualFunc(parsed.Workflow.VerifySteps, steps, slices.Equal) {
+		t.Errorf("rendered permissions/workflow = %+v / %+v", parsed.Permissions, parsed.Workflow.VerifySteps)
+	}
+
+	strictCfg := cfg
+	strictCfg.Permissions.AllowCommands = slices.Clone(cfg.Permissions.StrictAllowCommands)
+	strictFiles, err := Render(strictCfg, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var strictParsed model.ReifuConfig
+	if err := jsonc.Unmarshal(strictFiles[".reifu.jsonc"], &strictParsed); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(strictParsed.Permissions.AllowCommands, strict) {
+		t.Errorf("--strict allow_commands = %q", strictParsed.Permissions.AllowCommands)
+	}
+
+	phase0 := string(files["prompts/phase0.md"])
+	for _, want := range []string{"Phase 1 の計画に同じ作業単位として転記", "既存の `pyproject.toml` があれば再初期化せず", "--no-workspace", "Phase 0 の実行中は初期化しません"} {
+		if !strings.Contains(phase0, want) {
+			t.Errorf("phase0 lacks %q:\n%s", want, phase0)
+		}
+	}
+	core := string(files["CORE.md"])
+	section := devCommandsSection(core)
+	if section == "" {
+		t.Fatalf("CORE.md lacks Development commands:\n%s", core)
+	}
+	for _, want := range []string{
+		// uv への統一・ruff・slow の分離（§3.3）
+		"`uv add --project . --no-sync`", "`pip install`", "`python -m pip`", "ruff format", "`--fix`",
+		"@pytest.mark.slow", "`-m \"not slow\"`", "`hooks.verify_command`", "`workflow.verify_steps`", "`reifu hook verify`",
+		// Phase 1 の初期セットアップと既存 pyproject.toml の分岐
+		"`uv init --package --no-workspace --author-from none .`", "`uv add --project . --no-sync --group reifu-verify ruff pytest`",
+		"既存ファイルがあれば再初期化せず", "`UV_CACHE_DIR`", "Phase 1 のタスクに追記",
+		// 04 に D 節がない場合の参照先
+		"D 節がない場合", "§3.4", "docs/specs/034_python_uv_preset.md",
+		// 収集時の規約
+		"`conftest.py` を読み込んでから", "`conftest.py` のトップレベル", "そのテストだけが明示的に使う fixture の本体",
+		// 対象ファイルを指定する例
+		"pytest -m \"not slow\" tests/test_x.py",
+	} {
+		if !strings.Contains(section, want) {
+			t.Errorf("CORE.md Development commands lacks %q:\n%s", want, section)
+		}
+	}
+	if strings.Contains(section, "\n## Python") || !strings.Contains(section, "\n### Python（uv / ruff / pytest）の決まり\n") {
+		t.Errorf("python-uv rules must be a ### subsection of Development commands:\n%s", section)
+	}
+	for _, other := range []string{"go-cli", "rust-cli", "ts-web", "ts-electron", "minimal"} {
+		_, otherCfg, err := presets.Load(other)
+		if err != nil {
+			t.Fatal(err)
+		}
+		otherCfg.Project.Name = "other"
+		otherFiles, err := Render(otherCfg, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		otherCore := string(otherFiles["CORE.md"])
+		for _, leaked := range []string{"uv init", "@pytest.mark.slow", "### Python"} {
+			if strings.Contains(otherCore, leaked) {
+				t.Errorf("%s CORE.md has the python-uv rule %q", other, leaked)
+			}
+		}
+		// 他のプリセットの描画（空行を含む）は Phase 42 以前と同じく、コマンド一覧の最終行と末尾の空行で終わる。
+		var last model.CommandStep
+		if n := len(otherCfg.Workflow.Commands); n > 0 {
+			last = otherCfg.Workflow.Commands[n-1]
+		}
+		if want := "- " + last.Step + " — `" + last.Run + "`\n\n"; last.Step == "" || !strings.HasSuffix(otherCore, want) {
+			t.Errorf("%s CORE.md tail changed, want suffix %q:\n%s", other, want, strconv.Quote(otherCore[max(0, len(otherCore)-120):]))
+		}
+	}
+}
+
+// devCommandsSection は CORE.md の `## Development commands` から次の `## ` 見出しの前までを返す。
+func devCommandsSection(core string) string {
+	_, rest, ok := strings.Cut(core, "\n## Development commands\n")
+	if !ok {
+		return ""
+	}
+	if i := strings.Index(rest, "\n## "); i >= 0 {
+		rest = rest[:i+1]
+	}
+	return rest
 }
 
 func TestPresetsOverrideAndSecurity(t *testing.T) {
@@ -388,7 +556,7 @@ func TestRenderSourceSpecMode(t *testing.T) {
 
 func TestPhase0PresetRecommendationTemplate(t *testing.T) {
 	presets := Presets{Dir: t.TempDir()}
-	for _, name := range []string{"minimal", "go-cli", "rust-cli", "ts-web", "ts-electron", "kotlin-android"} {
+	for _, name := range []string{"minimal", "go-cli", "rust-cli", "python-uv", "ts-web", "ts-electron", "kotlin-android"} {
 		t.Run(name, func(t *testing.T) {
 			_, cfg, err := presets.Load(name)
 			if err != nil {
@@ -405,7 +573,7 @@ func TestPhase0PresetRecommendationTemplate(t *testing.T) {
 				t.Fatal("missing Phase 0 step boundaries")
 			}
 			for _, text := range []string{
-				"`go-cli` — Go の CLI", "`rust-cli` — Rust の CLI",
+				"`go-cli` — Go の CLI", "`rust-cli` — Rust の CLI", "`python-uv` — Python",
 				"`ts-web` — TypeScript の Web アプリ", "`ts-electron` — TypeScript / Electron",
 				"`kotlin-android` — Kotlin / Android アプリ（Jetpack Compose / Gradle）",
 				"ユーザーと決めてください", "合うものがなければ", "先頭の見出しの直後",
@@ -568,6 +736,13 @@ func TestRenderNeonSpecialistSubagent(t *testing.T) {
 			forbid: []string{"goroutine", "`go test", "TypeScript", "Promise", "Electron", "Rust", "cargo test"},
 		},
 		{
+			preset: "python-uv",
+			wants: []string{"name: neon-specialist", "model: pro", "effort: medium", "subagent: true", "Python における", "あなたは Python の", "asyncio", "multiprocessing",
+				"可変の既定引数", "循環 import", "Core への I/O・モデルの読み込みの混入",
+				"`uv run --project . --no-env-file --locked --isolated --no-default-groups --group reifu-verify pytest -m \"not slow\" <対象のテストファイル>`"},
+			forbid: []string{"goroutine", "`go test", "TypeScript", "Promise", "Electron", "cargo test", "Rust"},
+		},
+		{
 			preset: "minimal",
 			wants:  []string{"name: neon-specialist", "model: pro", "effort: medium", "subagent: true", "並行・非同期処理", "対象プロジェクトの"},
 			forbid: []string{"goroutine", "`go test", "TypeScript", "Electron", "cargo test", "Coroutines", "gradlew"},
@@ -619,6 +794,19 @@ func TestRenderNeonSpecialistSubagent(t *testing.T) {
 				if !strings.Contains(rules, want) {
 					t.Errorf("%s subagent rules missing %q", tc.preset, want)
 				}
+			}
+			ruleWants := map[string][]string{
+				"python-uv": {"Python の公開関数・クラス・`Protocol`・パッケージ境界のシグネチャ", "`asyncio` のタスク・スレッドのデッドロック", "型・import のエラー"},
+				"rust-cli":  {"Rust の `trait`"},
+				"go-cli":    {"Go の `interface`"},
+			}[tc.preset]
+			for _, want := range ruleWants {
+				if !strings.Contains(rules, want) {
+					t.Errorf("%s subagent rules missing %q:\n%s", tc.preset, want, rules)
+				}
+			}
+			if tc.preset != "python-uv" && strings.Contains(rules, "Protocol") {
+				t.Errorf("%s subagent rules leaked the python-uv branch:\n%s", tc.preset, rules)
 			}
 			for _, bad := range tc.forbid {
 				if strings.Contains(rules, bad) {
@@ -780,7 +968,7 @@ func TestRenderEntryFileHooks(t *testing.T) {
 
 func TestBuiltinPresetsUseCoreLayout(t *testing.T) {
 	presets := Presets{Dir: filepath.Join(t.TempDir(), "presets")}
-	for _, name := range []string{"minimal", "go-cli", "rust-cli", "ts-web", "ts-electron", "kotlin-android"} {
+	for _, name := range []string{"minimal", "go-cli", "rust-cli", "python-uv", "ts-web", "ts-electron", "kotlin-android"} {
 		_, cfg, err := presets.Load(name)
 		if err != nil {
 			t.Fatal(err)

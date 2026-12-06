@@ -86,7 +86,7 @@ reifu init --preset ts-web
 
 | フラグ | 説明 |
 | :---- | :---- |
-| `--preset <name>` | プリセット名（省略時: `minimal`、内蔵: `minimal` / `go-cli` / `ts-web` / `ts-electron` / `rust-cli` / `kotlin-android`） |
+| `--preset <name>` | プリセット名（省略時: `minimal`、内蔵: `minimal` / `go-cli` / `ts-web` / `ts-electron` / `rust-cli` / `python-uv` / `kotlin-android`） |
 | `--name <str>` | プロジェクト名（省略時はディレクトリ名） |
 | `--spec <file>` | 既存仕様書を `docs/specs/000_source_spec.md` へ取り込む（`--no-docs` と併用不可） |
 | `--agents <csv>` | 対象エージェントを絞る（例: `--agents claude,codex`） |
@@ -274,12 +274,67 @@ Claude Code 専用スキルは、共有スキルとは別の名前で `.claude/s
 
 何を作るかが決まっていないときは、`reifu new <dir> --preset minimal` で作って Phase 0 を始めます。
 
-1. `minimal` の Phase 0 では、エージェントが技術の方針に合う組み込みプリセット（`go-cli`・`rust-cli`・`ts-web`・`ts-electron`・`kotlin-android`）を勧め、決めた名前を `docs/design/01_project_overview.md` に `<!-- reifu:preset=<name> -->` として記録します。エージェントはプリセットを切り替えません。
+1. `minimal` の Phase 0 では、エージェントが技術の方針に合う組み込みプリセット（`go-cli`・`rust-cli`・`python-uv`・`ts-web`・`ts-electron`・`kotlin-android`）を勧め、決めた名前を `docs/design/01_project_overview.md` に `<!-- reifu:preset=<name> -->` として記録します。エージェントはプリセットを切り替えません。
 2. `reifu status` に「Phase 0 で勧めたプリセット」が出たら、`reifu preset apply <name> --dry-run` で変わるファイルとキーを確認します。
-3. `reifu preset apply <name>` で切り替えます。プリセットで決まる設定（`project.preset`、許可コマンド、`hooks`、`workflow`）が新しくなり、`deny_commands` と `deny_paths` は今の設定と新しいプリセットを合わせたものになります。`CORE.md` は `## Development commands` の節だけを置き換え（`CORE.md` に節がない古い構成では `AGENTS.md` の節を置き換えて `links.targets` のリンクを張り直し）、入口のファイル（`CLAUDE.md`・`AGENTS.md`・`GEMINI.md`）は書き換えず、`.gitignore` には足りない行だけを足します。`prompts/add_feature.md`・`prompts/spec_review.md`・`prompts/README.md`（および `reifu subagent init` で導入済みの `.agents/agents/neon-specialist.md`・委譲ルール）は生成したときのままなら描き直し、直してあれば残して注意を出します。元の `.reifu.jsonc` は `.reifu.jsonc.bak` に保存されます。
+3. `reifu preset apply <name>` で切り替えます。プリセットで決まる設定（`project.preset`、許可コマンド、`hooks`、`workflow`）が新しくなり、`deny_commands` は今の設定と新しいプリセットを合わせたものになります。`deny_paths` と `sandbox` は今の値のまま残ります。許可コマンドは `--strict` 由来や手書きの限定リストでも、切り替え先の値（内蔵プリセットでは `["*"]`）に置き換わります（限定運用を続けるときは下の「Python（`python-uv`）で作る」の復元手順を参照）。`CORE.md` は `## Development commands` の節だけを置き換え（`CORE.md` に節がなく `AGENTS.md` にある古い構成では `AGENTS.md` の節を置き換えて `links.targets` のリンクを張り直し、切り替え先の描画から節を取り出せないときはスキップ）、入口のファイル（`CLAUDE.md`・`AGENTS.md`・`GEMINI.md`）は書き換えず、`.gitignore` には足りない行だけを足します。`prompts/add_feature.md`・`prompts/spec_review.md`・`prompts/README.md` は生成したときのままなら描き直し、直してあれば残して注意を出します。`reifu subagent init` で導入済みの `.agents/agents/neon-specialist.md` と委譲ルールの節（`CORE.md`、ファイルがない古い構成では `AGENTS.md`）は、それぞれが切り替え前のプリセットの描画と一致するときだけ切り替え先のものに描き直し、カスタマイズしてあれば残します。`prompts/phase0.md`・作成済みの実装フェーズ・`docs/design/04_architecture_rules.md` は更新しません。元の `.reifu.jsonc` は `.reifu.jsonc.bak` に保存されます。
 4. 変更を確認して、設計と一緒にコミットします。
 
-合うプリセットがない場合（Python など）は `minimal` のまま進め、必要なら `.reifu.jsonc` の `workflow.verify_steps` を自分で設定してください。
+合うプリセットがない場合は `minimal` のまま進め、必要なら `.reifu.jsonc` の `workflow.verify_steps` を自分で設定してください。
+
+### Python（`python-uv`）で作る
+
+`reifu new <dir> --preset python-uv`（既存のフォルダーは `reifu init --preset python-uv`）で、uv・ruff・pytest を使う Python のプロジェクトを作ります。汎用のツールから機械学習・音声処理まで、同じ構成で使えます。
+
+**既定値と準備**
+
+* 内蔵プリセットの既定値は `allow_commands: ["*"]`、`sandbox.network_access: true`（初回の依存取得のため）、`workflow.step_timeout: "30m"`、`hooks.verify_command: "reifu hook verify"` です。`gate_steps` は空です。
+* uv 0.8.0 以降を使います。始める前に `uv --version` で確認します。
+* `new` / `init` の `--strict` は、プリセットの `strict_allow_commands`（`uv init --package --no-workspace --author-from none .`、`uv add --project . --no-sync *` / `uv remove --project . --no-sync *`、`uv lock --project .*`、`reifu-verify` グループでの `ruff` / `pytest` / `python` の隔離実行、`reifu hook verify` など）を `allow_commands` に展開します。`pip`・`uv pip` は入りません。この一覧はシェルの許可パターンで、pytest のマーカーや uv の依存構成を強制するものではありません。
+* 隔離実行（`uv run --isolated`）は毎回 uv のキャッシュに環境を作ります。既定のキャッシュに書けないセッション（Windows の Codex サンドボックスなど）では、事前準備の前に `UV_CACHE_DIR` を書き込めるパス（例 `プロジェクトルート/.reifu/uv-cache` の絶対パス）に設定し、事前準備とエージェント・フックの実行に同じ値を引き継ぎます。reifu はこの変数を設定しません。
+* 既存の設定や利用者の変更で Codex のネットワークを無効にしているときは、ネットワークを使える環境で同じ隔離コマンド（下の Test など）を一度動かしてキャッシュを準備するか、`reifu sandbox network on` で取得を許可します。
+
+**Phase 1 の初期セットアップ（エージェントが行う）**
+
+Phase 0 は初期化を行わず、次の作業を Phase 1 の同じ作業単位として計画に転記します。`pyproject.toml` ができた時点で `workflow.require_files` によるフックのスキップが解除されます。
+
+1. 対象と祖先の `pyproject.toml` の `[tool.uv.workspace]`・`members`・`exclude` を確認します。対象が共有ワークスペースのルートまたはメンバーなら止め、独立した配置にしてから進めます。
+2. `pyproject.toml` がなければ `uv init --package --no-workspace --author-from none .` で初期化します。既存の `pyproject.toml` があれば再初期化せず、不足分だけを追記します（パッケージ化の有無・起動入口・`[tool.uv].default-groups`・既存グループの用途は維持します）。
+3. `uv add --project . --no-sync --group reifu-verify ruff pytest` で軽量フック用の `reifu-verify` グループにツールを登録します（すでにあれば再追加しません）。軽いテスト固有の依存もこのグループに入れます。依存の削除は `uv remove --project . --no-sync` です。
+4. 実モデル・GPU などの手動テスト専用の依存は `[project.optional-dependencies].slow`（`slow` extra）に置き、通常依存と `reifu-verify` グループの推移依存には入れません。通常の起動にも重い依存が要る構成では、検証対象の分離や `workflow.verify_steps` の調整を先に行います。
+5. 新規パッケージには `src/<package>/__main__.py` を足し、pytest に `"slow: 実モデル・GPU・ネットワーク・長時間のテスト"` マーカーを登録し、`tests/test_architecture.py`（依存方向テスト）を作ります。
+6. `uv lock --project .` でロックを作ります。ロックや依存定義を変えたら、フックの前にロックを更新します（フックは `--locked` なので、ロックがない・古いときは Exit 2 で止まり、ロックを書き換えません。古いロックの判定では extra を含めて再解決やメタデータ取得が起こり得ます）。
+7. 新規パッケージは `uv run --project . --no-env-file --locked --isolated --no-default-groups --group reifu-verify python -m <package>`、既存プロジェクトは既存の起動コマンドで正常終了を確認し、`reifu hook verify` を通します。ルートの `main.py` で起動する非パッケージ型は、同じ uv 引数に続けて `python main.py` を実行できます。
+
+`uv` のコマンドには `--project .` を付けて対象をカレントのプロジェクトに固定します（継承した `UV_PROJECT` より優先されます）。`.venv/` はコミットせず、`uv.lock` と使う `.python-version` はコミットします。
+
+**フックの検証と重いテスト**
+
+* フックは `workflow.verify_steps` の 3 つ（`ruff format --check .`・`ruff check .`・`pytest -m "not slow"`）を `uv run --project . --no-env-file --locked --isolated --no-default-groups --group reifu-verify` 経由でシェルを通さずに回します。同期するのはプロジェクト本体・通常依存・`reifu-verify` グループとその推移依存だけで、`UV_PROJECT_ENVIRONMENT` の共有環境は同期しません。プロジェクトのビルドバックエンドと、軽量環境で同期する依存のビルド依存にも、モデル取得や GPU 初期化のような重い処理を含めないでください。
+* 空でない `UV_NO_SYNC` を引き継いでいると、`--locked` の手順は uv を起動する前に Exit 2 で止まります。変数を外してから実行します。
+* 実モデルのダウンロード・GPU・外部ネットワーク・数秒を超える処理を使うテストには `@pytest.mark.slow` を付けます。重いテストは利用者が Slow test のコマンド `uv run --project . --no-env-file --locked --isolated --no-default-groups --group reifu-verify --extra slow pytest -m slow` で回します（`slow` extra がなければ `--extra slow` を省きます）。
+* **収集時の規約**: `-m "not slow"` で軽量実行しても、pytest は先にテストモジュールと `conftest.py` を読み込んで収集し、そのあとで選別します。重い import・モデル読み込み・GPU 初期化・通信や待機は、`slow` のテスト本体か、そのテストだけが明示的に使う fixture の本体まで遅らせます。モジュール直下・`conftest.py` のトップレベル・収集フック・共通の `autouse` fixture には置きません。
+* 依存方向テストは `docs/design/04_architecture_rules.md` §5「D. Python」に従い、`slow` を付けず、検査対象が 0 件なら失敗させます。
+
+**`minimal` などから切り替える**
+
+1. 関連するエージェントのセッション（`reifu run` を含む）を先に終了します。
+2. `reifu preset apply python-uv --dry-run` で更新されるキーとファイルを確認し、限定運用している `allow_commands` を控えます。
+3. `reifu preset apply python-uv`（または `--json`）で切り替えます。reifu は正本に新しい値を書いてから同期します。`allow_commands` は `["*"]` に置き換わり、`deny_paths` と `sandbox`（`network_access` を含む）は今の値のまま残ります。
+4. 限定運用を続けるときは、必要な Python のコマンド（上の `--strict` の一覧が参考になります）を含む限定リストを `.reifu.jsonc` の `allow_commands` に戻します。元の設定は `.reifu.jsonc.bak` で確認できます。
+5. ドリフト・衝突で Exit 2（`--json` では `"synced": false`）になったときも、正本はすでに切り替わっています。正本の内容を確認し、生成ファイルのドリフト・衝突を解消してから `reifu sync` を実行します。
+6. `reifu sync` が成功し、生成設定（`.claude/settings.json`・`.codex/` など）に許可コマンドが反映されたことを確認してから、セッションを再開します。
+7. 切り替えでは `prompts/phase0.md`・作成済みの実装フェーズ・`docs/design/04_architecture_rules.md` は更新されません。`CORE.md`（古い構成では `AGENTS.md`）の更新された Development commands の「Phase 1 の初期セットアップ」を、作成済みの Phase 1 のタスクに転記してから実行します。節が見つからなければ、この HOWTO の上の手順を使います。04 に「D. Python」の節がなければ、Development commands の依存方向テストの最小要件か、[仕様 034](docs/specs/034_python_uv_preset.md) §3.4 を参照します。
+
+**機密ファイルの保護の範囲**
+
+`python-uv` の既定の `deny_paths` は `.env`・`.env.*`・`credentials.json`・`token.json` です。保護は、既存の権限変換が扱うエージェントのファイルツールでの誤操作への防御で、全エージェント・全アクセス経路を遮断するものではありません（仕様 034 §3.9、ADR-028）。
+
+* **Claude Code**: 新規作成時は `reifu sync` が `.claude/settings.json` の `Read` と `Edit` に、4 種の名前それぞれの `/名前` と `/**/名前` の拒否を入れます。先頭の `/` は、プロジェクト設定では主作業ディレクトリ、`--settings` で渡したファイルではそのファイルの親が基準です。通常はプロジェクトルートで起動します。サブディレクトリで起動するときは、生成設定のコピーをプロジェクトルート直下に置き、`claude --settings <コピーの絶対パス> --add-dir <ルートの絶対パス>` で渡します。サブディレクトリから設定を明示せずに起動した場合、ルート全体への適用は保証されません。対象は組み込みの `Read`・`Edit`・`Write` のファイル I/O で、シェルや Python のサブプロセスを経由した読み書きには効きません。
+* **Antigravity**: 内蔵の `agy` セッションでは、リテラルの `.env`・`credentials.json`・`token.json` が一時セッション設定の `read_file(<path>)`（と同じパスの `write_file`）の拒否に変換されます。`*`・`?` を含むパターンは変換されないので、`.env.*` や任意の階層の同名ファイルは対象外です。カスタムの agy 起動定義・シェル経由のアクセスも対象外です。
+* **Gemini CLI・Codex**: `deny_paths` は変換されず、効きません。
+* **`.gitignore`**: `credentials.json`・`token.json` などを足しますが、効果は未追跡のファイルの誤追加の防止だけです。追跡済みのファイルには効きません。
+* **機密スキャン**: スキャナーは `credentials.json`・`token.json` をファイル名だけでは拒否しません。また `pyproject.toml` がない間は、フックはスキャンの前に Exit 0 で戻ります。
+* **既存プロジェクト**: `preset apply` は `deny_paths` を保持します。Claude Code の拒否を使うときは、上の 4 種の名前のルート直下（`/名前`）とネスト用（`/**/名前`）のパターン、Antigravity 用のリテラルを既存の `deny_paths` に追記して `reifu sync` を実行します。次の内蔵 agy セッションから新しい正本が使われます。
 
 ### エージェントごとに命令と制限を足す
 
@@ -344,7 +399,7 @@ Codex のサンドボックスの中では動かない検査（Electron の E2E 
 * `reifu run --dry-run` と `reifu status` にもゲートが出ます。
 * `workflow.verify_steps` はエージェントへの指示で、reifu は検査しません。`verify_steps` があってゲートが空のときは、`reifu run` の始まりに警告が出ます。検証をコミットの条件にしたいときは、同じコマンドを `gate_steps` にも書いて承認してください。
 
-エージェントの 1 回の呼び出し（実装・レビュー・ゲートの直し）の制限時間は `workflow.step_timeout` です。プリセットの既定は minimal・go-cli・rust-cli が 30 分、ts-web が 45 分、ts-electron・kotlin-android が 60 分です。時間切れで止まったフェーズは `timeout` として記録されるので、`reifu run --resume --timeout 90m` のように時間を延ばして続けます。Phase 0・機能追加のプロンプトは、この時間に収まる大きさにフェーズを分けるよう指示します。
+エージェントの 1 回の呼び出し（実装・レビュー・ゲートの直し）の制限時間は `workflow.step_timeout` です。プリセットの既定は minimal・go-cli・rust-cli・python-uv が 30 分、ts-web が 45 分、ts-electron・kotlin-android が 60 分です。時間切れで止まったフェーズは `timeout` として記録されるので、`reifu run --resume --timeout 90m` のように時間を延ばして続けます。Phase 0・機能追加のプロンプトは、この時間に収まる大きさにフェーズを分けるよう指示します。
 
 ### Codex でプロジェクトを信頼する
 
@@ -375,14 +430,14 @@ Codex 以外のエージェントも、信頼していないフォルダーで�
 
 ## 3. クロスプラットフォーム検証フック（`reifu hook verify`）
 
-`go-cli` / `ts-web` / `ts-electron` / `rust-cli` / `kotlin-android` プリセットでは、Claude Code の `Stop` フックおよび Gemini CLI の `AfterAgent` フックに `"reifu hook verify"` が設定されます。
+`go-cli` / `ts-web` / `ts-electron` / `rust-cli` / `python-uv` / `kotlin-android` プリセットでは、Claude Code の `Stop` フックおよび Gemini CLI の `AfterAgent` フックに `"reifu hook verify"` が設定されます。
 
 * `.reifu.jsonc` の `workflow.verify_steps`（コマンド＋引数配列）をシェル非経由で直接実行するため、Windows（PowerShell / cmd / Git Bash）・WSL2・macOS・Linux すべてで同一動作します（先頭要素に `./gradlew` のようなプロジェクトルート相対ラッパーを含む場合はルート境界を検証したうえで解決し、Windows で拡張子省略時は同一ルート内の `.bat` / `.cmd` / `.exe` を検証付きで補完して起動します）。
 * すべてのコマンド出力を `stderr` へ流し、`stdout` を汚染しません。
 * 以下のいずれかに該当する場合は Exit `0` で自動スキップします：
   * 標準入力 JSON に `"stop_hook_active": true` が含まれる（無限ループ防止）
   * プロジェクト直下に `BLOCKED_REPORT.md` が存在する
-  * `workflow.require_files`（例: `go.mod` / `package.json`）がまだ存在しない
+  * `workflow.require_files`（例: `go.mod` / `package.json` / `pyproject.toml`）がまだ存在しない
   * Node 系コマンドで `package.json` の `scripts` に該当スクリプトが未定義（または `npm init` のダミー）
 * 検証に失敗した場合のみ Exit `2` でエージェントへ差し戻します。
 

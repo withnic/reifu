@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -442,6 +443,244 @@ func TestPresetApplyDevelopmentSectionTarget(t *testing.T) {
 	})
 }
 
+// pythonUVRules are the python-uv rules that the Development commands section
+// must carry after switching to python-uv and lose after switching away.
+var pythonUVRules = []string{
+	"- Setup — `uv lock --project .`",
+	"**Phase 1 の初期セットアップ**",
+	"`uv init --package --no-workspace --author-from none .`",
+	"`uv add --project . --no-sync --group reifu-verify ruff pytest`",
+	"既存ファイルがあれば再初期化せず",
+	"`[tool.uv.workspace]`",
+	"`src/<package>/__main__.py`",
+	"`reifu preset apply` で切り替えたプロジェクトでは、この手順を Phase 1 のタスクに追記",
+	"`UV_CACHE_DIR`",
+	"D 節がない場合", "§3.4",
+	"@pytest.mark.slow",
+	"-m \"not slow\"",
+	"`conftest.py` のトップレベル", "そのテストだけが明示的に使う fixture の本体",
+}
+
+// markdownSection returns the `## heading` section of text up to the next
+// `## ` heading (or the end) and the text with that section removed.
+func markdownSection(text, heading string) (section, rest string) {
+	start := strings.Index(text, "## "+heading)
+	if start < 0 {
+		return "", text
+	}
+	end := len(text)
+	if i := strings.Index(text[start+3:], "\n## "); i >= 0 {
+		end = start + 3 + i + 1
+	}
+	return text[start:end], text[:start] + text[end:]
+}
+
+const (
+	delegationHeading = "サブエージェント自動委譲ルール（Orchestrator 運用）"
+	neonSubagentPath  = ".agents/agents/neon-specialist.md"
+	pythonPhasePath   = "prompts/phases/01_python_setup.md"
+	rulesDocPath      = "docs/design/04_architecture_rules.md"
+)
+
+// preparePythonUVSwitch limits allow_commands, adds a user deny_paths pattern,
+// turns the network off and writes a Phase 1 plan and a 04 without section D,
+// as a minimal project would have before switching to python-uv.
+func preparePythonUVSwitch(t *testing.T, s cliTest) {
+	t.Helper()
+	s.run(0, "sandbox", "network", "off", "--json")
+	master := s.read(presetMasterPath)
+	for old, next := range map[string]string{
+		`"allow_commands": ["*"]`: `"allow_commands": ["uv sync", "reifu hook verify"]`,
+		`"deny_paths": [`:         `"deny_paths": ["/secrets/**", `,
+	} {
+		if !strings.Contains(master, old) {
+			t.Fatalf("%q not in .reifu.jsonc:\n%s", old, master)
+		}
+		master = strings.Replace(master, old, next, 1)
+	}
+	s.write(presetMasterPath, master)
+	s.write(pythonPhasePath, "# Phase 1: 初期セットアップ\n\n- [ ] 既存の CLI を整える\n")
+	s.write(rulesDocPath, "# 共通アーキテクチャ規約（旧版）\n\n### A. Go\n\nD 節のない古い規約。\n")
+	s.run(0, "sync", "--json")
+}
+
+func assertPythonUVSection(t *testing.T, label, text string, want bool) {
+	t.Helper()
+	section, _ := markdownSection(text, "Development commands")
+	if section == "" {
+		t.Fatalf("%s lost the Development commands section:\n%s", label, text)
+	}
+	for _, rule := range pythonUVRules {
+		if strings.Contains(section, rule) != want {
+			t.Errorf("%s Development commands has %q = %v, want %v:\n%s", label, rule, !want, want, section)
+		}
+	}
+}
+
+func TestPresetApplyPythonUVRoundTrip(t *testing.T) {
+	s := newMinimalPresetProject(t)
+	preparePythonUVSwitch(t, s)
+	original := presetConfig(t, s.read(presetMasterPath))
+	keep := map[string]string{}
+	for _, file := range []string{"prompts/phase0.md", pythonPhasePath, rulesDocPath, "CLAUDE.md", "AGENTS.md", "GEMINI.md"} {
+		keep[file] = s.read(file)
+	}
+	_, coreBody := markdownSection(s.read("CORE.md"), "Development commands")
+	assertPythonUVSection(t, "minimal CORE.md", s.read("CORE.md"), false)
+
+	for _, step := range []struct {
+		preset string
+		python bool
+	}{{"python-uv", true}, {"go-cli", false}} {
+		out, _ := s.run(0, "preset", "apply", step.preset, "--json")
+		contains(t, out, `"synced":true`)
+		core := s.read("CORE.md")
+		assertPythonUVSection(t, step.preset+" CORE.md", core, step.python)
+		if _, body := markdownSection(core, "Development commands"); body != coreBody {
+			t.Fatalf("%s changed CORE.md outside Development commands:\n%s", step.preset, core)
+		}
+		for file, want := range keep {
+			if got := s.read(file); got != want {
+				t.Fatalf("preset apply %s changed %s:\n%s", step.preset, file, got)
+			}
+		}
+		cfg := presetConfig(t, s.read(presetMasterPath))
+		if cfg.Project.Preset != step.preset || !slices.Equal(cfg.Permissions.AllowCommands, []string{"*"}) ||
+			!slices.Equal(cfg.Permissions.DenyPaths, original.Permissions.DenyPaths) || cfg.Sandbox != original.Sandbox {
+			t.Fatalf("config after %s = %+v / %+v, want deny_paths %q and sandbox %+v",
+				step.preset, cfg.Permissions, cfg.Sandbox, original.Permissions.DenyPaths, original.Sandbox)
+		}
+		if step.preset == "python-uv" {
+			// The limited list from before the switch survives only in the backup.
+			if bak := presetConfig(t, s.read(presetBackupPath)); !slices.Equal(bak.Permissions.AllowCommands, []string{"uv sync", "reifu hook verify"}) {
+				t.Fatalf("backup allow_commands = %q", bak.Permissions.AllowCommands)
+			}
+			if !slices.Contains(cfg.Permissions.DenyPaths, "/secrets/**") {
+				t.Fatalf("user deny_paths pattern lost: %q", cfg.Permissions.DenyPaths)
+			}
+		}
+		contains(t, s.read(".codex/config.toml"), "network_access = false")
+	}
+}
+
+func TestPresetApplyPythonUVSyncConflict(t *testing.T) {
+	s := newMinimalPresetProject(t)
+	preparePythonUVSwitch(t, s)
+	limited := s.read(presetMasterPath)
+	const codex = ".codex/config.toml"
+	generated := s.read(codex)
+	drifted := strings.Replace(generated, `sandbox_mode = "workspace-write"`, `sandbox_mode = "read-only"`, 1)
+	if drifted == generated {
+		t.Fatalf("cannot drift %s:\n%s", codex, generated)
+	}
+	s.write(codex, drifted)
+
+	out, diagnostic := s.run(2, "preset", "apply", "python-uv", "--json")
+	contains(t, diagnostic, "CONFLICT")
+	contains(t, out, `"changed":true`)
+	contains(t, out, `"synced":false`)
+	contains(t, out, `"backup_path":".reifu.jsonc.bak"`)
+	switched := s.read(presetMasterPath)
+	if cfg := presetConfig(t, switched); cfg.Project.Preset != "python-uv" || !slices.Equal(cfg.Permissions.AllowCommands, []string{"*"}) {
+		t.Fatalf("master after failed sync = %+v", cfg.Permissions)
+	}
+	if s.read(presetBackupPath) != limited || s.read(codex) != drifted {
+		t.Fatal("backup or drifted file changed")
+	}
+	if settings := s.read(".claude/settings.json"); !strings.Contains(settings, "Bash(uv sync)") || strings.Contains(settings, `"Bash(*)"`) {
+		t.Fatalf("generated settings were updated despite the conflict:\n%s", settings)
+	}
+
+	// Resolve the conflict, restore the limited list (spec 034 §3.7) and sync again.
+	s.write(codex, generated)
+	restored := regexp.MustCompile(`"allow_commands":\s*\[\s*"\*"\s*\]`).ReplaceAllLiteralString(switched, `"allow_commands": ["uv sync", "reifu hook verify"]`)
+	if restored == switched {
+		t.Fatalf("cannot restore allow_commands in:\n%s", switched)
+	}
+	s.write(presetMasterPath, restored)
+	s.run(0, "sync", "--json")
+	settings := s.read(".claude/settings.json")
+	contains(t, settings, "Bash(uv sync)")
+	contains(t, settings, "Bash(reifu hook verify)")
+	if strings.Contains(settings, `"Bash(*)"`) || strings.Contains(settings, `"Bash"`) {
+		t.Fatalf("generated settings still allow every command:\n%s", settings)
+	}
+	contains(t, s.read(codex), "network_access = false")
+	s.run(0, "status", "--quiet")
+}
+
+func TestPresetApplyPythonUVSubagent(t *testing.T) {
+	checkSwitch := func(t *testing.T, s cliTest, entry string) {
+		t.Helper()
+		_, body := markdownSection(s.read(entry), "Development commands")
+		_, body = markdownSection(body, delegationHeading)
+		for _, step := range []struct {
+			preset         string
+			subagent, rule string
+			gone           string
+		}{
+			{"python-uv", "Python における", "`Protocol`", "対象プロジェクトの"},
+			{"go-cli", "Go における", "go test -race", "asyncio"},
+		} {
+			s.run(0, "preset", "apply", step.preset)
+			text := s.read(entry)
+			assertPythonUVSection(t, entry, text, step.preset == "python-uv")
+			rules, rest := markdownSection(text, delegationHeading)
+			contains(t, rules, step.rule)
+			_, rest = markdownSection(rest, "Development commands")
+			if rest != body {
+				t.Fatalf("%s changed %s outside the updated sections:\n%s", step.preset, entry, text)
+			}
+			def := s.read(neonSubagentPath)
+			contains(t, def, step.subagent)
+			if strings.Contains(def, step.gone) || strings.Contains(rules, "asyncio") != (step.preset == "python-uv") {
+				t.Fatalf("%s subagent/rules not switched:\n%s\n%s", step.preset, def, rules)
+			}
+		}
+	}
+	t.Run("CORE.md layout", func(t *testing.T) {
+		s := newMinimalPresetProject(t)
+		s.run(0, "subagent", "init")
+		agents := s.read("AGENTS.md")
+		checkSwitch(t, s, "CORE.md")
+		if s.read("AGENTS.md") != agents {
+			t.Fatal("preset apply changed AGENTS.md")
+		}
+	})
+	t.Run("legacy AGENTS.md layout", func(t *testing.T) {
+		s := newLegacyPresetProject(t)
+		s.run(0, "subagent", "init")
+		checkSwitch(t, s, "AGENTS.md")
+		missing(t, filepath.Join(s.root, "CORE.md"))
+		for _, target := range []string{"CLAUDE.md", "GEMINI.md"} {
+			if !sameFile(t, filepath.Join(s.root, target), filepath.Join(s.root, "AGENTS.md")) {
+				t.Fatalf("%s is no longer linked to AGENTS.md", target)
+			}
+		}
+		s.run(0, "link", "--check")
+	})
+	t.Run("customized definition and rules are kept", func(t *testing.T) {
+		s := newMinimalPresetProject(t)
+		s.run(0, "subagent", "init")
+		def := s.read(neonSubagentPath) + "\n- Custom local rule.\n"
+		s.write(neonSubagentPath, def)
+		heading := "## " + delegationHeading
+		core := strings.Replace(s.read("CORE.md"), heading+"\n", heading+"\n\n- My own rule.\n", 1)
+		s.write("CORE.md", core)
+		rulesBefore, _ := markdownSection(core, delegationHeading)
+		out, _ := s.run(0, "preset", "apply", "python-uv", "--json")
+		contains(t, out, neonSubagentPath)
+		if s.read(neonSubagentPath) != def {
+			t.Fatal("customized neon-specialist was replaced")
+		}
+		got := s.read("CORE.md")
+		if rules, _ := markdownSection(got, delegationHeading); rules != rulesBefore {
+			t.Fatalf("customized delegation rules were replaced:\n%s", rules)
+		}
+		assertPythonUVSection(t, "CORE.md", got, true)
+	})
+}
+
 func TestPresetApplyDelegationRules(t *testing.T) {
 	const heading = "## サブエージェント自動委譲ルール（Orchestrator 運用）"
 	t.Run("CORE.md layout", func(t *testing.T) {
@@ -480,38 +719,24 @@ func TestPresetApplyDelegationRules(t *testing.T) {
 	})
 }
 
-func TestPresetApplyMergesDenyPathsForKotlinAndroid(t *testing.T) {
+func TestPresetApplyPreservesDenyPathsForKotlinAndroid(t *testing.T) {
 	s := newMinimalPresetProject(t)
 	master := strings.Replace(s.read(presetMasterPath), `"deny_paths": [`, `"deny_paths": ["private/secret.txt",`, 1)
 	s.write(presetMasterPath, master)
 	s.run(0, "sync", "--json")
+	original := presetConfig(t, s.read(presetMasterPath))
 
 	dryOut, _ := s.run(0, "preset", "apply", "kotlin-android", "--dry-run", "--json")
-	contains(t, dryOut, `"permissions.deny_paths"`)
+	if strings.Contains(dryOut, `"permissions.deny_paths"`) {
+		t.Fatalf("dry-run should preserve permissions.deny_paths: %s", dryOut)
+	}
 
 	out, _ := s.run(0, "preset", "apply", "kotlin-android", "--json")
 	contains(t, out, `"preset":"kotlin-android"`)
 
 	updated := presetConfig(t, s.read(presetMasterPath))
-	for _, want := range []string{
-		"private/secret.txt",
-		".env",
-		".env.*",
-		"local.properties",
-		"**/local.properties",
-		"keystore.properties",
-		"**/keystore.properties",
-		"*.jks",
-		"**/*.jks",
-		"*.keystore",
-		"**/*.keystore",
-		"google-services.json",
-		"app/google-services.json",
-		"**/google-services.json",
-	} {
-		if !slices.Contains(updated.Permissions.DenyPaths, want) {
-			t.Fatalf("merged deny_paths missing %q: %v", want, updated.Permissions.DenyPaths)
-		}
+	if !slices.Equal(updated.Permissions.DenyPaths, original.Permissions.DenyPaths) {
+		t.Fatalf("deny_paths = %v, want preserved %v", updated.Permissions.DenyPaths, original.Permissions.DenyPaths)
 	}
 	contains(t, s.read(".gitignore"), "# Preset-specific ignores (kotlin-android)\nlocal.properties\n")
 	contains(t, s.read("CORE.md"), "./gradlew testDebugUnitTest")

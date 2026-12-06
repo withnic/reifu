@@ -51,4 +51,20 @@
 [[ else ]]初回は `prompts/phase0.md` を使って設計書を整えた上で、以下の標準コマンドを使用する。
 [[ end ]]
 [[ range .Commands ]]- [[ .Step ]] — `[[ .Run ]]`
+[[ end ]][[ if eq .Preset "python-uv" ]]
+### Python（uv / ruff / pytest）の決まり
+
+uv 0.8.0 以降を対象とする。セットアップは `uv --version` で確認してから始める。
+
+* **uv に統一する**: 依存の追加・削除は `uv add --project . --no-sync` / `uv remove --project . --no-sync`、実行は `uv run` を使う。`pip install`・`python -m pip`・`venv` の手作り・`requirements.txt` の手書きをしない。`.venv/` はコミットせず、`uv.lock` と使用する `.python-version` はコミットする。
+* **Phase 1 の初期セットアップ**: 以下を同じ作業単位で行う。`pyproject.toml` ができた時点で `workflow.require_files` によるスキップが解除される（`reifu preset apply` で切り替えたプロジェクトでは、この手順を Phase 1 のタスクに追記してから実行する）。
+  1. この手順の対象は独立した uv プロジェクト。`pyproject.toml` の有無にかかわらず、初期化、`preset apply`、依存追加、ロック更新、最初のフック起動の前に、対象と祖先の `[tool.uv.workspace]`、`members`、`exclude` を確認する。対象が共有ワークスペースのルートまたはメンバーならそこで止め、独立した配置になるまで手順を実行しない。独立していて `pyproject.toml` がなければ `uv init --package --no-workspace --author-from none .`。既存ファイルがあれば再初期化せず、不足分だけを追記する。
+  2. `uv add --project . --no-sync --group reifu-verify ruff pytest` で軽量用のツールを登録する。既にグループにあるものは再追加しない。他のグループで管理しているツールは既存のバージョン条件・ソース指定を引き継いで参照または登録し、`[tool.uv].default-groups` と既存グループの用途を維持する。`dev` が既定から外れていてもフックは `reifu-verify` を明示して使う。軽いテスト固有の依存もこのグループに入れる。通常依存と軽量用グループの推移依存に、手動テスト専用の依存を入れない。切り替え元の通常依存に重いパッケージがあれば用途を確認し、手動テスト専用のものを `slow` extra（`[project.optional-dependencies].slow`）に移す。通常の起動にも必要な重い依存が残る構成では、利用者が検証対象の分離や `workflow.verify_steps` の調整を行ってから軽量フックを使う。
+  3. `uv init --package` が生成したパッケージには `src/<package>/__main__.py` を追加し、既存の `main` を呼ぶ薄い入口にする。既存プロジェクトではパッケージ化の有無と起動入口を維持する。ルートの `main.py` で起動する構成は、既存の起動入口をそのまま使う。pytest に `"slow: 実モデル・GPU・ネットワーク・長時間のテスト"` を登録し、`tests/test_architecture.py` を作る。
+  4. Setup の `uv lock --project .` でロックを作る。隔離実行は毎回 uv のキャッシュに環境を作る。既定設定でキャッシュに書けないセッションでは、利用者が事前準備前に `UV_CACHE_DIR` をそのセッションで書き込めるパス（例 `プロジェクトルート/.reifu/uv-cache` の絶対パス）に設定し、事前準備と実行に同じ値を引き継ぐ。既存設定や利用者の変更で Codex のネットワークを無効にしている場合は、ネットワークを使える実行環境で同じ隔離コマンドを一度動かしてキャッシュを準備するか、`reifu sandbox network on` で取得を許可する。ロックや依存定義を変更したら、フックの前にロックを更新する。新規パッケージは Run の `uv run --project . --no-env-file --locked --isolated --no-default-groups --group reifu-verify python -m <package>`、既存プロジェクトは既存の起動コマンドで正常終了を確認し、検証フックを通す。非パッケージ型なら同じ uv 引数に続けて `python main.py` を実行できる。
+* **依存方向テストの参照先**: `docs/design/04_architecture_rules.md` §5「D. Python」を使う。D 節がない場合は、ルートを基準に同節の Core・CLI を探索し、標準ライブラリの `ast` で禁止 import と呼び出しを検査する。探索結果 0 件で失敗させ、`slow` を付けない。配置、別名と相対 import の扱い、禁止対象の詳細は reifu の [仕様 034](https://github.com/withnic/reifu/blob/main/docs/specs/034_python_uv_preset.md) §3.4 を参照する。
+* **ruff で整える**: Format / Lint のコマンドを通す。Ruff の修正可能な指摘には `--fix` を使う。設定は `pyproject.toml` の `[tool.ruff]` に置き、検査を緩めて通さない。
+* **重いテストは `slow` に分ける**: 実モデルのダウンロード・GPU・外部ネットワーク・数秒を超える処理を使うテストには `@pytest.mark.slow` を付ける。検証フックは `.reifu.jsonc` の `hooks.verify_command`（内蔵プリセットでは `reifu hook verify`）で、`workflow.verify_steps` の uv 引数で同期を限定し、pytest の `-m "not slow"` で実行対象を絞る（内蔵プリセットの例は上の Test のコマンド）。依存を使う `slow` テストは、利用者が Slow test のコマンドで回す。`slow` extra を持たない場合は `--extra slow` を省く。単体テストではモデル・GPU・ネットワークを小さな偽物やモックに差し替える。
+* **収集を軽く保つ**: pytest はテストモジュールや `conftest.py` を読み込んでから `-m` で項目を選別する。重い import・モデル読み込み・GPU 初期化・通信や待機は、`slow` のテスト本体か、そのテストだけが明示的に使う fixture の本体まで遅らせる。モジュール直下、`conftest.py` のトップレベル、収集フック、共通の `autouse` fixture には置かない。
+* **詳細出力を付けない**: `pytest` に `-v` を付けない。まず変更したモジュールの軽いテスト（例 `uv run --project . --no-env-file --locked --isolated --no-default-groups --group reifu-verify pytest -m "not slow" tests/test_x.py`）を回す。
 [[ end ]][[ end ]]
