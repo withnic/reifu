@@ -42,7 +42,7 @@
   // プロジェクト基本メタデータ
   "project": {
     "name": "my-app",
-    // "go-cli" | "ts-web" | "minimal" | カスタムプリセット名
+    // "go-cli" | "ts-web" | "ts-electron" | "rust-cli" | "kotlin-android" | "minimal" | カスタムプリセット名
     "preset": "go-cli"
   },
 
@@ -660,7 +660,7 @@ type ReifuConfig struct {
 
 コマンドは起動環境を受け継ぎ、`REIFU_RUN_ID`、`REIFU_ROOT`、`REIFU_RUN_STATUS`、`REIFU_EXIT_CODE`、`REIFU_COMPLETED`、`REIFU_TOTAL` を同じ値で受け取る。エージェントの起動環境からは `REIFU_ON_FINISH` を除く。
 
-`go-cli`、`rust-cli`、`ts-web`、`ts-electron` で `sandbox.network_access` が `false` の場合、`run` は依存ダウンロードに関する注意を stderr に出して続行する。注意は dry-run でも表示する。
+`go-cli`、`rust-cli`、`ts-web`、`ts-electron`、`kotlin-android` で `sandbox.network_access` が `false` の場合、`run` は依存ダウンロードに関する注意を stderr に出して続行する。注意は dry-run でも表示する。
 
 ## `RunEvent` の NDJSON スキーマ
 
