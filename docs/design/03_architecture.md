@@ -157,6 +157,7 @@ reifu/
 │   │           ├── ts-web.jsonc
 │   │           ├── ts-electron.jsonc
 │   │           ├── rust-cli.jsonc
+│   │           ├── python-uv.jsonc
 │   │           └── minimal.jsonc
 │   ├── sysenv/
 │   │   ├── detect.go
@@ -444,6 +445,15 @@ Windows では、状態ファイル（`.reifu.run.json` / `run.json`）のアト
 * 上限で止まったフェーズは普通の失敗と同じ扱い（Exit 1・同じ手順から再開）にし、ほかのエージェントへの自動の切り替えはしない。始めるときに断るのは、同じところで止まるのが分かっているため。
 * エージェントに解除させないため、全プリセットの `deny_commands` に `reifu limits clear*` を入れる。
 
+### ADR-028 — Python の内蔵プリセット `python-uv` と重いテストの分離（2026-12-06）
+
+* Python の内蔵プリセットには `python-uv` を採用し、`hooks.verify_command: "reifu hook verify"` と argv 配列の `workflow.verify_steps` を使う。OS 共通の実行と既存の機密スキャンを利用する（仕様 034）。
+* ユーザー確認に基づき、既存の内蔵プリセットと同じ `network_access: true` と `allow_commands: ["*"]` を既定とする（仕様 011、ADR-005）。限定運用は `new` / `init --strict` で選べる。`preset apply` は既存の限定リストも `["*"]` に置き換え、既存の `sandbox` と `deny_paths` は保持する。限定運用の復元手順は仕様 034 §3.7 と HOWTO に記載する。
+* 最初の Ruff から uv の同期が走るため、全検証ステップは `--project . --no-env-file --locked --isolated --no-default-groups --group reifu-verify` を指定する。プロジェクト本体・通常依存と明示した検証グループを同期し、手動テスト専用の重い依存は `slow` extra に置く。既存の既定グループは維持する。隔離実行は共有環境を同期しない。pytest の収集はマーカー選別より先なので、重い import やモデル・GPU の処理は `slow` テスト本体または専用 fixture まで遅らせる。
+* Python の決まりとセットアップは `python-uv` の Development commands に描く。Phase 1 の同じ作業単位で初期化、依存・マーカー登録、依存方向テスト、`__main__.py` からの起動確認を行う。`pyproject.toml` ができるとフックのスキップが解除され、pytest のテスト 0 件による Exit 5 は reifu の Exit 2 になる。
+* 新規作成では Phase 0 から Phase 1 にセットアップを転記する。切り替え時は `preset apply` で更新された `CORE.md`（旧構成では `AGENTS.md`）から作成済みの Phase 1 に取り込む。設計書 04 に D 節がなければ Development commands の最小要件と仕様 034 §3.4 を使う。導入済みで未編集の委譲節とサブエージェント定義は従来どおり更新する。
+* 機密保護はファイルツールの誤操作防止に既存変換を使う。Claude Code は設定元を基準とする `Read`・`Edit` でルート直下とネストを保護し、組み込みの `Write` にも効く。ネストを主作業ディレクトリにして起動する場合はルート直下の設定コピーを `--settings` で明示する。内蔵 `agy` の実装・レビューセッションはルート相対リテラル 3 種を `read_file` の拒否に変換し、同じパスの `write_file` も拒否する。glob は対象外。Gemini CLI・Codex には変換先がなく、Python サブプロセス等の間接経路も範囲外とする。ユーザー確認に基づき、保護にはこの既存の権限変換を使う。Git の無視設定と機密スキャンの範囲は仕様 034 §3.9 に従う。
+
 ### ADR-027 — 行動規範を CORE.md に置き、エージェントごとの入口のファイルを分ける（2026-12-04）
 
 * **背景**: `AGENTS.md` を正本に `CLAUDE.md`・`GEMINI.md` をハードリンクすると、エージェントごとに違う指示（Claude Code と Gemini CLI には検証フックがあり、Codex CLI と Antigravity にはない）を書けない。Git はハードリンクを保持しないので、`git clone` のたびに `reifu link` も要る。reifu リポジトリ自身はコミット 5470d44 で CORE.md 構成に移した。
@@ -514,4 +524,4 @@ Windows では、状態ファイル（`.reifu.run.json` / `run.json`）のアト
 * 直す回数は `AGENTS.md` の段階的エスカレーション修復に合わせて 3 段階 × 最大 3 回（既定 9 回）とし、プロジェクト内の `docs/prompts/stage1_local.md`〜`stage3_pivot.md`（未存在時は内蔵テンプレートへフォールバック）へ `{{TASK_SPEC}}`・`{{TARGET_FILES}}`・`{{NG_HISTORY}}`・`{{ERROR_LOG}}` を展開して渡す。エージェントが最終行に `FAIL_REASON:` を出力したか同一エラーが続いた場合は失敗履歴を引き継いで即座に次 Level へ昇格し、Level 3 で `FAIL_REASON:` が出た場合は早期打ち切りする。直しきれないときは失敗にして作業ツリーを残す。reifu は `BLOCKED_REPORT.md` を書かない（書くと `--resume` で再開できなくなる）。
 * ゲートはサンドボックスの外で動くので、エージェントが `.reifu.jsonc` を書き換えればサンドボックスを抜けられる。`reifu sync` はエージェントも使うので禁止せず、承認の記録をプロジェクトの外（利用者のキャッシュのフォルダー）に置き、記録と違うゲートではランを始めない。サンドボックスの中のエージェントはプロジェクトの外に書けない。サンドボックスのないエージェントはもともと何でも動かせるので、全プリセットの deny に `reifu gate approve*` を入れ、Claude Code には記録のフォルダーの `Edit` の deny を OS ごとに書き出すにとどめる。記録のフォルダーは利用者ごとに場所が違うので、正本の `deny_paths` には入れない。
 * プリセットを選ぶのは人なので、`new`・`init`・`preset apply` で入ったゲートは承認済みにする。設定はランを始めたときの値を使い、途中の書き換えは次のランの承認で止める。
-* エージェントの 1 回の呼び出しの制限時間は、プリセットごとに `workflow.step_timeout` で決める（minimal・go-cli・rust-cli 30m、ts-web 45m、ts-electron 60m）。これまでのランの実装とレビューは合わせて 6〜27 分だった。Electron はビルドと E2E の直しで長くなる。CLI の `--timeout` が優先し、`--timeout 0` で無制限のまま。フェーズがこの時間に収まるよう、Phase 0・add_feature のプロンプトに制限時間とゲートを入れて分け方を指示する。
+* エージェントの 1 回の呼び出しの制限時間は、プリセットごとに `workflow.step_timeout` で決める（minimal・go-cli・rust-cli・python-uv 30m、ts-web 45m、ts-electron 60m）。これまでのランの実装とレビューは合わせて 6〜27 分だった。Electron はビルドと E2E の直しで長くなる。CLI の `--timeout` が優先し、`--timeout 0` で無制限のまま。フェーズがこの時間に収まるよう、Phase 0・add_feature のプロンプトに制限時間とゲートを入れて分け方を指示する。
