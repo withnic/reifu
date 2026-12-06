@@ -117,7 +117,7 @@ project-root/
 ├── pyproject.toml
 └── uv.lock
 ```
-- **Python固有ルール:** 機械学習のモデル・推論ライブラリ（`torch`・`transformers` など）の読み込みは Infra（`repository.py`）に置き、Core にはテンソルや配列を受け取る純粋な処理だけを置く（Core の単体テストをモデルなしで回すため）。
+- **Python固有ルール:** 機械学習のモデル・推論ライブラリ（`torch`・`transformers` など）、GUI ツールキット（`tkinter` など）、ネイティブドライバ依存ライブラリ（`sounddevice` など）の読み込みは Infra（`repository.py` 等）に置いて遅延 import し、Core にはテンソルや配列・ドメイン値を受け取る純粋な処理だけを置く（Core の単体テストを重い依存やネイティブ環境なしで回すため）。また、`shared/` 配下であってもファイル・DB・OS 操作を含む基盤（`path_guard`・`manifest_io` など）は Infra 層専用とし、Core から import しない。
 
 ---
 
@@ -165,6 +165,6 @@ project-root/
 
 ### D. Python — `tests/test_architecture.py`（標準ライブラリの `ast` を使い、`uv run --project . --no-env-file --locked --isolated --no-default-groups --group reifu-verify pytest -m "not slow" tests/test_architecture.py` で回る）
 * プロジェクトルートは `Path(__file__).resolve().parents[1]` で求める。新規プロジェクトのパッケージルートは `src/<package>/`。既存の異なる配置ではテスト内にルートからの相対パスを明示する。パッケージ配下の `features/*/service.py`・`features/*/model.py`・`core/**/*.py` を Core、`cli/**/*.py` を CLI として調べる。パッケージルートがなくても、Core と CLI の検査対象が合計 0 件でも失敗させる。使っていない層のディレクトリは省略できる。
-* Core の禁止 import は `os`・`sys`・`subprocess`・`pathlib`・`shutil`・`io`・`socket`・`http`・`urllib`・`sqlite3`・`requests`・`httpx`・`argparse`・`click`・`typer`・`importlib`・`torch`・`transformers` と各サブモジュール、およびプロジェクト内の `cli` と各機能の `repository.py`。CLI では `sqlite3`・`subprocess` と各サブモジュールの直接 import を禁止する。
+* Core の禁止 import は `os`・`sys`・`subprocess`・`pathlib`・`shutil`・`io`・`socket`・`http`・`urllib`・`sqlite3`・`requests`・`httpx`・`argparse`・`click`・`typer`・`importlib`・`torch`・`transformers`・GUI ツールキット（`tkinter` 等）・ネイティブドライバ依存ライブラリ（`sounddevice` 等）と各サブモジュール、およびプロジェクト内の `cli`・各機能の `repository.py`・I/O や OS 操作を含む `shared/` 基盤モジュール（`path_guard`・`manifest_io` 等）。CLI では `sqlite3`・`subprocess` と各サブモジュールの直接 import を禁止する。
 * AST の `Import` と `ImportFrom` を全スコープで調べ、`as` で付けた別名にかかわらず元の名前を照合する。相対 import は対象ファイルのパッケージと `level` から解決する。`from . import repository as repo`、`from ..feature_b.repository import load`、`from <package>.features.feature_a import repository` も検出対象とする。Core では組み込みの `print(...)`・`open(...)`・`__import__(...)` の直接呼び出しも禁止する。推移 import や実行時の間接参照は対象外とする。
 * 違反時はルート相対パス・行番号・禁止対象を報告する。このテストには `slow` を付けない。Phase 1 の最小構成では規約に沿った Core を少なくとも 1 ファイル置く。
