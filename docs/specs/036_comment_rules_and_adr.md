@@ -184,17 +184,17 @@ reifu 自身の `docs/design/03_architecture.md` にある ADR を、§2.3 と�
 
 ## 3. 受け入れ基準
 
-- [ ] すべての内蔵プリセットで、生成した `CORE.md` に `## 5. コードのコメント` の節があり、§2.1 の各項目（2 行以内・直上に 1 行・変更前と変更後・ADR・古いコメント・マジックナンバー）が含まれ、`## 4. テストの回し方` の後、`## Development commands` の前に 1 回だけ出る
-- [ ] `workflow.commands` が空の設定で描いた `CORE.md` にも §5 が出る
-- [ ] 生成した `CORE.md` §1 に `docs/adr/` と `docs/adr/README.md` が含まれ、「設計判断メモ」が含まれない。§3 の「知見の還元」が設計判断の行き先として `docs/adr/` を指す
-- [ ] `Render(cfg, true)` が `docs/adr/README.md` を描き、命名（`NNN_<topic>.md`）・運用（置き換え）・テンプレート（`Date:`・`## Status`・`## Context`・`## Decision`・`## Consequences`）・03 との役割分担の表を含む。`Render(cfg, false)` は描かない（`--no-docs` の生成ファイル数は変わらない）
-- [ ] 生成した `docs/design/03_architecture.md` の §6 の見出しが `## 6. ハマりどころ・環境制約メモ` になり、`docs/adr/` を指し、§3 のディレクトリ構成に `adr/` がある。旧見出し「設計判断・ハマりどころメモ（ADR）」は含まれない
-- [ ] 生成した `prompts/phase0.md`・`prompts/add_feature.md`・`prompts/review.md` が §2.5 のとおりに `docs/adr/` とコメントの決まりを指す。`FeatureGuide` で描いた `add_feature` に `docs/adr/` がない場合の行き先がある
-- [ ] 内蔵プリセットの生成物に、ほかのスタックの語が入らない（`TestPresetsLoadAndRenderBuiltins` の漏れ検査が通る）
-- [ ] `init --dry-run --json` の `files` に不足した ADR README があり、ディスクには書かない。通常実行で作り、再実行では一覧から外れる。編集済み README の単独競合で Exit 1、他の不足ファイルも未作成。`--force` で通常ファイルは復元し、ルート外へのリンクでは失敗して外部の内容を保つ。カスタムプリセットの `links.targets` と生成先が重複する場合も `--force` で上書きしない
-- [ ] `reifu new` で `docs/adr/README.md` が作られ、`reifu new --no-docs` では作られない
-- [ ] `reifu preset apply` が §5 のある `CORE.md` の §5 をそのまま残し、`## Development commands` の節を置き換える。従来の未編集の委譲ルールも既存条件で更新する。`docs/adr/README.md` のないプロジェクトに `docs/adr/README.md` を作らない
-- [ ] `README.md`・`HOWTO.md`（生成されるファイルの一覧・既存プロジェクトへの取り込み手順）と `docs/design/01〜03` が本仕様と食い違わない
+- [x] すべての内蔵プリセットで、生成した `CORE.md` に `## 5. コードのコメント` の節があり、§2.1 の各項目（2 行以内・直上に 1 行・変更前と変更後・ADR・古いコメント・マジックナンバー）が含まれ、`## 4. テストの回し方` の後、`## Development commands` の前に 1 回だけ出る
+- [x] `workflow.commands` が空の設定で描いた `CORE.md` にも §5 が出る
+- [x] 生成した `CORE.md` §1 に `docs/adr/` と `docs/adr/README.md` が含まれ、「設計判断メモ」が含まれない。§3 の「知見の還元」が設計判断の行き先として `docs/adr/` を指す
+- [x] `Render(cfg, true)` が `docs/adr/README.md` を描き、命名（`NNN_<topic>.md`）・運用（置き換え）・テンプレート（`Date:`・`## Status`・`## Context`・`## Decision`・`## Consequences`）・03 との役割分担の表を含む。`Render(cfg, false)` は描かない（`--no-docs` の生成ファイル数は変わらない）
+- [x] 生成した `docs/design/03_architecture.md` の §6 の見出しが `## 6. ハマりどころ・環境制約メモ` になり、`docs/adr/` を指し、§3 のディレクトリ構成に `adr/` がある。旧見出し「設計判断・ハマりどころメモ（ADR）」は含まれない
+- [x] 生成した `prompts/phase0.md`・`prompts/add_feature.md`・`prompts/review.md` が §2.5 のとおりに `docs/adr/` とコメントの決まりを指す。`FeatureGuide` で描いた `add_feature` に `docs/adr/` がない場合の行き先がある
+- [x] 内蔵プリセットの生成物に、ほかのスタックの語が入らない（`TestPresetsLoadAndRenderBuiltins` の漏れ検査が通る）
+- [x] `init --dry-run --json` の `files` に不足した ADR README があり、ディスクには書かない。通常実行で作り、再実行では一覧から外れる。編集済み README の単独競合で Exit 1、他の不足ファイルも未作成。`--force` で通常ファイルは復元し、ルート外へのリンクでは失敗して外部の内容を保つ。カスタムプリセットの `links.targets` と生成先が重複する場合も `--force` で上書きしない
+- [x] `reifu new` で `docs/adr/README.md` が作られ、`reifu new --no-docs` では作られない
+- [x] `reifu preset apply` が §5 のある `CORE.md` の §5 をそのまま残し、`## Development commands` の節を置き換える。従来の未編集の委譲ルールも既存条件で更新する。`docs/adr/README.md` のないプロジェクトに `docs/adr/README.md` を作らない
+- [x] `README.md`・`HOWTO.md`（生成されるファイルの一覧・既存プロジェクトへの取り込み手順）と `docs/design/01〜03` が本仕様と食い違わない
 - [ ] reifu 自身の `docs/adr/` に ADR-001〜019・022〜030 の 28 件が `NNN_<topic>.md` で 1 件 1 ファイルにあり、どれも §2.3 の形式（`Date:`・`Status`・`Context`・`Decision`・`Consequences`）で、`docs/adr/README.md` がある
 - [ ] reifu 自身の `docs/design/03_architecture.md` に ADR の本文（`### ADR-` の見出し）が残らず、§4.7 が `docs/adr/` を指す。移行前後で判断の内容と ADR 以外の節（§5・§6・コンパニオン連携を含む）が保たれ、README の章参照が実在する
-- [ ] テストは実時間を待たず、`go test ./...` が通る
+- [x] テストは実時間を待たず、`go test ./...` が通る

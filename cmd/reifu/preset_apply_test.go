@@ -170,6 +170,9 @@ func TestPresetApply(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, commands, _ := strings.Cut(string(rendered["CORE.md"]), "## Development commands")
+	if strings.Count(s.read("CORE.md"), "## 5. コードのコメント") != 1 {
+		t.Fatal("expected one comment rules section after preset apply")
+	}
 	if got, want := s.read("CORE.md"), prefix+"## Development commands"+strings.TrimRight(commands, "\n")+"\n\n"+suffix; got != want {
 		t.Fatalf("CORE.md = %q, want %q", got, want)
 	}
@@ -402,6 +405,26 @@ func TestPresetApplyLegacyLayout(t *testing.T) {
 }
 
 func TestPresetApplyDevelopmentSectionTarget(t *testing.T) {
+	t.Run("previous comment and ADR layout", func(t *testing.T) {
+		s := newMinimalPresetProject(t)
+		_, oldCore := markdownSection(s.read("CORE.md"), "5. コードのコメント")
+		s.write("CORE.md", oldCore)
+		s.remove(adrReadme)
+		var oldPrompt []string
+		for _, line := range strings.Split(s.read("prompts/add_feature.md"), "\n") {
+			if !strings.HasPrefix(line, "3. 判断（") {
+				oldPrompt = append(oldPrompt, line)
+			}
+		}
+		previous := strings.Join(oldPrompt, "\n")
+		s.write("prompts/add_feature.md", previous)
+		s.run(0, "preset", "apply", "go-cli")
+		if strings.Contains(s.read("CORE.md"), "## 5. コードのコメント") || s.read("prompts/add_feature.md") != previous {
+			t.Fatal("preset apply overwrote the legacy rules or prompt")
+		}
+		contains(t, s.read("CORE.md"), "go test ./...")
+		missing(t, filepath.Join(s.root, adrReadme))
+	})
 	t.Run("AGENTS.md when CORE.md has no section", func(t *testing.T) {
 		s := newMinimalPresetProject(t)
 		const core = "# CORE.md — project\n\nNo commands here.\n"

@@ -33,7 +33,9 @@ my-app/
 ├── docs/
 │   ├── agents/
 │   │   └── agy.md              # Antigravity だけへの指示（reifu sync で書き出す）
-│   ├── design/                 # 【常に最新】全体設計（ファイル / DB / ADR 含む）
+│   ├── adr/                    # 設計判断の記録（ADR）
+│   │   └── README.md           # ADR の書き方・命名・テンプレート
+│   ├── design/                 # 【常に最新】全体設計（ファイル / DB 含む）
 │   │   ├── 01_project_overview.md
 │   │   ├── 02_data_modeling.md
 │   │   ├── 03_architecture.md
@@ -276,10 +278,20 @@ Claude Code 専用スキルは、共有スキルとは別の名前で `.claude/s
 
 1. `minimal` の Phase 0 では、エージェントが技術の方針に合う組み込みプリセット（`go-cli`・`rust-cli`・`python-uv`・`ts-web`・`ts-electron`・`kotlin-android`）を勧め、決めた名前を `docs/design/01_project_overview.md` に `<!-- reifu:preset=<name> -->` として記録します。エージェントはプリセットを切り替えません。
 2. `reifu status` に「Phase 0 で勧めたプリセット」が出たら、`reifu preset apply <name> --dry-run` で変わるファイルとキーを確認します。
-3. `reifu preset apply <name>` で切り替えます。プリセットで決まる設定（`project.preset`、許可コマンド、`hooks`、`workflow`）が新しくなり、`deny_commands` は今の設定と新しいプリセットを合わせたものになります。`deny_paths` と `sandbox` は今の値のまま残ります。許可コマンドは `--strict` 由来や手書きの限定リストでも、切り替え先の値（内蔵プリセットでは `["*"]`）に置き換わります（限定運用を続けるときは下の「Python（`python-uv`）で作る」の復元手順を参照）。`CORE.md` は `## Development commands` の節だけを置き換え（`CORE.md` に節がなく `AGENTS.md` にある古い構成では `AGENTS.md` の節を置き換えて `links.targets` のリンクを張り直し、切り替え先の描画から節を取り出せないときはスキップ）、入口のファイル（`CLAUDE.md`・`AGENTS.md`・`GEMINI.md`）は書き換えず、`.gitignore` には足りない行だけを足します。`prompts/add_feature.md`・`prompts/spec_review.md`・`prompts/README.md` は生成したときのままなら描き直し、直してあれば残して注意を出します。`reifu subagent init` で導入済みの `.agents/agents/neon-specialist.md` と委譲ルールの節（`CORE.md`、ファイルがない古い構成では `AGENTS.md`）は、それぞれが切り替え前のプリセットの描画と一致するときだけ切り替え先のものに描き直し、カスタマイズしてあれば残します。`prompts/phase0.md`・作成済みの実装フェーズ・`docs/design/04_architecture_rules.md` は更新しません。元の `.reifu.jsonc` は `.reifu.jsonc.bak` に保存されます。
+3. `reifu preset apply <name>` で切り替えます。プリセットで決まる設定（`project.preset`、許可コマンド、`hooks`、`workflow`）が新しくなり、`deny_commands` は今の設定と新しいプリセットを合わせたものになります。`deny_paths` と `sandbox` は今の値のまま残ります。許可コマンドは `--strict` 由来や手書きの限定リストでも、切り替え先の値（内蔵プリセットでは `["*"]`）に置き換わります（限定運用を続けるときは下の「Python（`python-uv`）で作る」の復元手順を参照）。`CORE.md` は `## Development commands` の節だけを置き換え（`CORE.md` に節がなく `AGENTS.md` にある古い構成では `AGENTS.md` の節を置き換えて `links.targets` のリンクを張り直し、切り替え先の描画から節を取り出せないときはスキップ）、入口のファイル（`CLAUDE.md`・`AGENTS.md`・`GEMINI.md`）は書き換えず、`.gitignore` には足りない行だけを足します。`prompts/add_feature.md`・`prompts/spec_review.md`・`prompts/README.md` は現行バイナリで切り替え前のプリセットを描いた内容と一致すれば描き直し、直してあれば残して注意を出します。`reifu subagent init` で導入済みの `.agents/agents/neon-specialist.md` と委譲ルールの節（`CORE.md`、ファイルがない古い構成では `AGENTS.md`）は、それぞれが切り替え前のプリセットの描画と一致するときだけ切り替え先のものに描き直し、カスタマイズしてあれば残します。`prompts/phase0.md`・作成済みの実装フェーズ・`docs/design/04_architecture_rules.md` は更新しません。`CORE.md` のコメントのルール（§5）の追加と `docs/adr/` の作成も行いません。元の `.reifu.jsonc` は `.reifu.jsonc.bak` に保存されます。
 4. 変更を確認して、設計と一緒にコミットします。
 
 合うプリセットがない場合は `minimal` のまま進め、必要なら `.reifu.jsonc` の `workflow.verify_steps` を自分で設定してください。
+
+### 既存プロジェクトにコメントのルールと ADR を取り込む
+
+1. プロジェクトの外に未使用のディレクトリ名を選び、`reifu new <作業用ディレクトリ> --preset <name> --no-settings` で同じプリセットの雛形を作ります。
+2. 作業用の `CORE.md` から「## 5. コードのコメント」を節ごと、自分の `CORE.md` の `## Development commands` の前（見出しがなければ §4 の後）に写します。`CORE.md` がない場合は、先に「ハードリンク構成の既存プロジェクトを CORE.md 構成へ移す」の手順を行います。作業用の §1 から `docs/adr/` の行と `03_architecture.md` の説明を写し、§3 の「知見の還元」も写します。
+3. 作業用の `docs/adr/README.md` を同じ相対パスに写し、見出しを実際のプロジェクト名にします。既に README がある場合は必要な項目だけを統合します。
+4. 必要に応じて `docs/design/03_architecture.md` §6 の設計判断を `docs/adr/NNN_*.md` に 1 件ずつ移します。§6 には環境の落とし穴・制約・回避策を残します。
+5. 初回設計・機能追加・レビューにも適用する場合は、作業用の `prompts/phase0.md`・`add_feature.md`・`review.md` と比較し、ADR とコメントに関する差分だけを取り込みます。`preset apply` が `add_feature.md` を更新するのは、現行バイナリで切り替え前のプリセットを描いた内容と一致するときだけです。異なる旧版や編集済みの文面は保持され、`reifu feature` はプロジェクト側のプロンプトを優先します。取り込みが済んだら、手順 1 の作業用ディレクトリを片付けます。
+
+`reifu init --force` は利用者が書いた設計書や行動規範を雛形で上書きするため、この移行には使いません。
 
 ### Python（`python-uv`）で作る
 

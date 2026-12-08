@@ -37,12 +37,56 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 				"CORE.md", "CLAUDE.md", "AGENTS.md", "GEMINI.md", "docs/agents/agy.md",
 				".gitattributes", ".gitignore", ".reifu.jsonc",
 				"docs/design/01_project_overview.md", "docs/design/02_data_modeling.md",
-				"docs/design/03_architecture.md", "docs/design/04_architecture_rules.md", "docs/specs/README.md",
+				"docs/design/03_architecture.md", "docs/design/04_architecture_rules.md", "docs/specs/README.md", "docs/adr/README.md",
 				"docs/prompts/stage1_local.md", "docs/prompts/stage2_expand.md", "docs/prompts/stage3_pivot.md",
 				"prompts/README.md", "prompts/phase0.md", "prompts/add_feature.md", "prompts/spec_review.md", "prompts/review.md",
 			} {
 				if len(files[required]) == 0 {
 					t.Errorf("missing rendered file %s", required)
+				}
+			}
+			core := string(files[CorePath])
+			const heading = "## 5. コードのコメント"
+			before, after, found := strings.Cut(core, heading)
+			comments, _, commands := strings.Cut(after, "## Development commands")
+			if !found || !commands || strings.Count(core, heading) != 1 || !strings.Contains(before, "## 4. テストの回し方") {
+				t.Fatal("unexpected CORE.md section order")
+			}
+			references, _, _ := strings.Cut(before, "## 2.")
+			if !strings.Contains(references, "docs/adr/README.md") || strings.Contains(references, "設計判断メモ") ||
+				!strings.Contains(before, "設計判断は `docs/adr/` へ") {
+				t.Error("CORE.md does not direct design decisions to ADRs")
+			}
+			for _, phrase := range []string{"2 行以内", "直上に 1 行だけ", "変更前と変更後", "`docs/adr/`", "マジックナンバー",
+				"同じ変更で直すか消す", "ライセンス表記", "リンター・コンパイラへの指示", "自動生成されたコードのコメント"} {
+				if !strings.Contains(comments, phrase) {
+					t.Errorf("comment rules missing %q", phrase)
+				}
+			}
+			for path, phrases := range map[string][]string{
+				"docs/adr/README.md":             {"NNN_<topic>.md", "Date:", "## Status", "## Context", "## Decision", "## Consequences", "Superseded by ADR-NNN", "docs/design/03_architecture.md"},
+				"docs/design/03_architecture.md": {"## 6. ハマりどころ・環境制約メモ", "docs/adr/", "├── adr/"},
+				"prompts/phase0.md":              {"docs/adr/001_*.md", "`docs/adr/`、"},
+				"prompts/add_feature.md":         {"docs/adr/"},
+				"prompts/review.md":              {"docs/adr/", "`CORE.md` §5 のコメントの決まり"},
+			} {
+				for _, phrase := range phrases {
+					if !bytes.Contains(files[path], []byte(phrase)) {
+						t.Errorf("%s missing %q", path, phrase)
+					}
+				}
+			}
+			if bytes.Count(files["docs/adr/README.md"], []byte(cfg.Project.Name)) != 1 ||
+				bytes.Contains(files["docs/design/03_architecture.md"], []byte("設計判断・ハマりどころメモ（ADR）")) {
+				t.Error("unexpected ADR heading or old architecture section")
+			}
+			guide, err := FeatureGuide(cfg, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, phrase := range []string{"--no-docs", "docs/adr/", "共通規範が ADR を指定するプロジェクトでは作成", "旧構成では従来の `docs/design/03_architecture.md` に書く"} {
+				if !bytes.Contains(guide, []byte(phrase)) {
+					t.Errorf("FeatureGuide missing %q", phrase)
 				}
 			}
 			if _, exists := files[SubagentPath]; exists {
@@ -241,12 +285,16 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 			if parsed.Project.Name != cfg.Project.Name {
 				t.Fatalf("project name mismatch: got %q, want %q", parsed.Project.Name, cfg.Project.Name)
 			}
+			cfg.Workflow.Commands = nil
 			noDocs, err := Render(cfg, false)
 			if err != nil {
 				t.Fatal(err)
 			}
 			// CORE.md, CLAUDE.md, AGENTS.md, GEMINI.md, docs/agents/agy.md and the
 			// three config files are rendered without docs too (spec 032).
+			if _, ok := noDocs["docs/adr/README.md"]; ok || !bytes.Contains(noDocs[CorePath], []byte(heading)) {
+				t.Fatal("empty commands and docs=false should retain the comment rules and omit the ADR guide")
+			}
 			want := 8
 			for _, entry := range []string{"CORE.md", "CLAUDE.md", "AGENTS.md", "GEMINI.md", "docs/agents/agy.md"} {
 				if len(noDocs[entry]) == 0 {

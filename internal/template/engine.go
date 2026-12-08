@@ -106,6 +106,7 @@ func RenderWithOptions(cfg model.ReifuConfig, opts RenderOptions) (map[string][]
 	}
 	rawFiles := map[string]string{}
 	if opts.Docs {
+		files["docs/adr/README.md"] = "adr/README.md.tmpl"
 		files["docs/specs/README.md"] = "specs/README.md.tmpl"
 		files["prompts/phases/.gitkeep"] = "prompts/phases/.gitkeep"
 		docEntries, err := fs.ReadDir(embedded, "embedded/docs")
