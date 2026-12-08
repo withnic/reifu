@@ -254,6 +254,7 @@ reifu/
 
 * 生成対象の Markdown や JSON/TOML テンプレート内には `{{ ... }}`（GitHub Actions や Go template のサンプルコード）が含まれるため、`text/template` のデリミタを **`[[` と `]]`** に変更してパースする（例: `[[ .ProjectName ]]`、`[[ .Year ]]`）。
 * テンプレートへ渡すコンテキストはファイル操作や環境参照などのメソッドを持たないプレーンなデータ構造体（`TemplateData`）のみに限定する。
+* ADR の README は `RenderWithOptions` の `Docs` が有効なときだけ固定の相対パスで生成対象に含め、ほかの雛形と同じリンク衝突・ルート境界・既存ファイルの事前検査を通す。プロジェクト名は見出しにデータとして展開する（仕様 036）。
 * **`CORE.md.tmpl` の標準コマンド一覧**: `Makefile` 等の外部タスクランナーに依存せず人間と AI が共通手順を参照できるよう、`CORE.md.tmpl`（`## Development commands`）にはプリセット別（`go-cli` / `ts-web` / `minimal`）の **セットアップ（インストール）→ 実行 → Lint/フォーマット → テスト → ビルド** コマンド一覧を言語標準コマンドで必ず展開し、各プリセットの `.reifu.jsonc`（`allow_commands` / `verify_command`）と整合させる。
 
 ## **4.6 `reifu run` の子プロセス・ロック・再開の制約**
