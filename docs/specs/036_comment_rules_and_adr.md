@@ -195,6 +195,6 @@ reifu 自身の `docs/design/03_architecture.md` にある ADR を、§2.3 と�
 - [x] `reifu new` で `docs/adr/README.md` が作られ、`reifu new --no-docs` では作られない
 - [x] `reifu preset apply` が §5 のある `CORE.md` の §5 をそのまま残し、`## Development commands` の節を置き換える。従来の未編集の委譲ルールも既存条件で更新する。`docs/adr/README.md` のないプロジェクトに `docs/adr/README.md` を作らない
 - [x] `README.md`・`HOWTO.md`（生成されるファイルの一覧・既存プロジェクトへの取り込み手順）と `docs/design/01〜03` が本仕様と食い違わない
-- [ ] reifu 自身の `docs/adr/` に ADR-001〜019・022〜030 の 28 件が `NNN_<topic>.md` で 1 件 1 ファイルにあり、どれも §2.3 の形式（`Date:`・`Status`・`Context`・`Decision`・`Consequences`）で、`docs/adr/README.md` がある
-- [ ] reifu 自身の `docs/design/03_architecture.md` に ADR の本文（`### ADR-` の見出し）が残らず、§4.7 が `docs/adr/` を指す。移行前後で判断の内容と ADR 以外の節（§5・§6・コンパニオン連携を含む）が保たれ、README の章参照が実在する
+- [x] reifu 自身の `docs/adr/` に ADR-001〜019・022〜030 の 28 件が `NNN_<topic>.md` で 1 件 1 ファイルにあり、どれも §2.3 の形式（`Date:`・`Status`・`Context`・`Decision`・`Consequences`）で、`docs/adr/README.md` がある
+- [x] reifu 自身の `docs/design/03_architecture.md` に ADR の本文（`### ADR-` の見出し）が残らず、§4.7 が `docs/adr/` を指す。移行前後で判断の内容と ADR 以外の節（§5・§6・コンパニオン連携を含む）が保たれ、README の章参照が実在する
 - [x] テストは実時間を待たず、`go test ./...` が通る
