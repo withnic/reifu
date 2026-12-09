@@ -45,6 +45,7 @@ type Options struct {
 	Agent, Implementer, Reviewer                   string
 	Phase, From                                    string
 	Resume, NoReview, NoCommit, AllowDirty, DryRun bool
+	FinalReview                                    bool
 	Force                                          bool
 	ReviewFix, ReviewFixSet                        bool
 	ReviewRetries                                  int
@@ -237,6 +238,9 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		}
 		e.checkCodexTrust()
 		e.checkAgentTrust()
+		if err := e.checkClaudeWorktreeTrust(); err != nil {
+			fmt.Fprintf(e.Diagnostics, "warning: %v\n", err)
+		}
 		plan := &Plan{Agent: e.implementer, ReviewFix: e.run.ReviewFix, ReviewRetries: e.run.ReviewRetries, State: e.run, CodexTrust: e.codexTrust, Trust: e.trust, StepTimeout: e.stepTimeout(), Gate: e.gatePtr()}
 		if e.reviewer.Name != "" {
 			plan.Reviewer = &e.reviewer
@@ -269,6 +273,9 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		}
 		e.checkCodexTrust()
 		e.checkAgentTrust()
+		if err := e.checkClaudeWorktreeTrust(); err != nil {
+			return err
+		}
 		if err := e.preflight(ctx); err != nil {
 			return err
 		}
@@ -346,6 +353,19 @@ func (e *execution) checkAgentTrust() {
 			fmt.Fprintf(e.Diagnostics, "%s がこのプロジェクトを信頼していません。`reifu trust` で登録できます\n", agent.Name)
 		}
 	}
+}
+
+func (e *execution) checkClaudeWorktreeTrust() error {
+	trust, checked := e.trust[agenttrust.Claude]
+	if !checked || trust == agenttrust.Trusted || trust == agenttrust.NotRequired {
+		return nil
+	}
+	if key := agenttrust.ClaudeWorktreeKey(e.Root); key != "" {
+		return &model.ExitError{Code: model.ExitDrift, Err: fmt.Errorf(
+			"Claude Code has not trusted the Git common directory %q; run reifu trust --agent claude in the worktree", key,
+		)}
+	}
+	return nil
 }
 
 func checkBlocked(root string) error {
@@ -453,7 +473,7 @@ func (e *execution) prepare() error {
 		}
 		id := fmt.Sprintf("%s-%x", now.Format("20060102T150405Z"), nonce)
 		e.run = model.RunState{Version: 1, RunID: id, RunDir: runsDir + "/" + id, StartedAt: now, UpdatedAt: now,
-			NoReview: e.NoReview, NoCommit: e.NoCommit}
+			NoReview: e.NoReview, NoCommit: e.NoCommit, FinalReview: e.FinalReview}
 		phases, err := discover(e.Root, e.run.RunDir)
 		if err != nil {
 			return err
@@ -473,6 +493,20 @@ func (e *execution) prepare() error {
 		if !e.Force {
 			e.selectPendingPhases()
 		}
+		for i := range e.run.Phases {
+			phase := &e.run.Phases[i]
+			mode, err := phaseReviewMode(e.Root, phase.File)
+			if err != nil {
+				return err
+			}
+			phase.ReviewMode = mode
+		}
+	}
+	if e.run.FinalReview && e.run.NoCommit {
+		return fmt.Errorf("--final-review requires Git commits and cannot be combined with --no-commit")
+	}
+	if e.Resume && e.FinalReview && !e.run.FinalReview {
+		return fmt.Errorf("--final-review must be selected when starting the run")
 	}
 	e.run.Notify = model.NotifyMode(firstSet(string(e.Notify), string(e.run.Notify), string(e.Config.Runner.Notify), string(model.NotifyOff)))
 	if err := e.run.Notify.Validate(); err != nil {
@@ -505,7 +539,10 @@ func (e *execution) prepare() error {
 	if err != nil {
 		return err
 	}
-	if !e.run.NoReview {
+	phaseReviews := !e.run.NoReview && slices.ContainsFunc(e.run.Phases, func(phase model.PhaseRunRecord) bool {
+		return phase.Status != model.PhaseCompleted && phase.ReviewMode != "none"
+	})
+	if phaseReviews || e.run.FinalReview {
 		e.reviewer, err = ResolveReviewer(e.Config, e.run.Reviewer, !e.run.ReviewFix)
 		if err != nil {
 			return err
@@ -540,6 +577,32 @@ func (e *execution) prepare() error {
 		}
 	}
 	return nil
+}
+
+func phaseReviewMode(root, file string) (string, error) {
+	body, err := readText(root, file)
+	if err != nil {
+		return "", err
+	}
+	for _, line := range strings.Split(string(body), "\n") {
+		line = strings.TrimSpace(line)
+		mode, found := strings.CutPrefix(line, "* **レビュー**:")
+		if !found {
+			mode, found = strings.CutPrefix(line, "* **Review**:")
+		}
+		if found {
+			switch mode = strings.TrimSpace(mode); mode {
+			case "full", "light", "none":
+				return mode, nil
+			default:
+				return "", fmt.Errorf("%s: invalid review mode %q (use full, light, or none)", file, mode)
+			}
+		}
+		if strings.HasPrefix(line, "## ") {
+			break
+		}
+	}
+	return "", nil
 }
 
 // FormatSkippedPhases formats skipped phase names concisely for human output.
@@ -578,19 +641,22 @@ func firstSet(values ...string) string {
 
 func (e *execution) preflight(ctx context.Context) error {
 	var err error
-	if e.run.Summary().Status == model.PhaseCompleted {
+	finalPending := e.run.FinalReview && e.run.FinalReviewVerdict != VerdictPass && len(e.run.Phases) > 0
+	if e.run.Summary().Status == model.PhaseCompleted && !finalPending {
 		return nil
 	}
-	var needsImplementer, needsReviewer bool
+	var needsImplementer bool
+	needsReviewer := finalPending
 	gateCanFix := !e.gate.Empty() && e.gate.Retries > 0
 	for _, phase := range e.run.Phases {
 		if phase.Status == model.PhaseCompleted {
 			continue
 		}
 		step := resumeStep(phase)
+		phaseReview := !e.run.NoReview && phase.ReviewMode != "none"
 		needsImplementer = needsImplementer || step == implementStep || (step == implementCommitStep && gateCanFix) ||
-			(!e.run.NoReview && !e.run.ReviewFix && step != reviewCommitStep && e.run.ReviewRetries > 0)
-		needsReviewer = needsReviewer || (!e.run.NoReview && (step != reviewCommitStep || (e.run.ReviewFix && gateCanFix)))
+			(phaseReview && !e.run.ReviewFix && step != reviewCommitStep && e.run.ReviewRetries > 0)
+		needsReviewer = needsReviewer || (phaseReview && (step != reviewCommitStep || (e.run.ReviewFix && gateCanFix)))
 	}
 	if needsImplementer {
 		e.implementPath, err = lookPath(e.Root, e.implementer)
@@ -617,6 +683,15 @@ func (e *execution) preflight(ctx context.Context) error {
 	if err := requireWorktreeRoot(ctx, e.Root); err != nil {
 		return err
 	}
+	if finalPending && !e.Resume {
+		e.run.FinalReviewBase, err = currentHead(ctx, e.Root)
+		if err != nil {
+			return err
+		}
+		if e.run.FinalReviewBase == "" {
+			return fmt.Errorf("--final-review requires an initial Git commit")
+		}
+	}
 	if !e.AllowDirty {
 		status, err := StatusPorcelain(ctx, e.Root)
 		if err != nil {
@@ -624,7 +699,25 @@ func (e *execution) preflight(ctx context.Context) error {
 		}
 		if status != "" {
 			if e.Resume {
-				return fmt.Errorf("Git worktree has uncommitted changes; inspect them and use --resume --allow-dirty to continue")
+				for _, phase := range e.run.Phases {
+					if phase.Status != model.PhaseFailed && phase.Status != model.PhaseBlocked {
+						continue
+					}
+					if saved := phase.FailureWorktree; saved != nil {
+						current, err := snapshotWorktree(ctx, e.Root)
+						if err == nil {
+							changed := snapshotChanges(saved, current)
+							if len(changed) == 0 && saved.Head == current.Head {
+								return nil
+							}
+							if len(changed) > 0 {
+								return fmt.Errorf("Git worktree has changes since the failed phase; inspect them and use --resume --allow-dirty to continue: %q", changed)
+							}
+						}
+					}
+					break
+				}
+				return fmt.Errorf("Git worktree has uncommitted changes that could not be matched to the failed phase; inspect them and use --resume --allow-dirty to continue:\n%s", status)
 			}
 			return fmt.Errorf("Git worktree has uncommitted changes; commit or stash them, or use --allow-dirty to continue")
 		}
@@ -712,6 +805,10 @@ func (e *execution) execute(ctx context.Context) (runErr error) {
 			}
 		}
 	}
+	if e.run.FinalReview && e.run.FinalReviewVerdict != VerdictPass && len(e.run.Phases) > 0 {
+		phaseName = "final review"
+		return e.reviewRun(ctx)
+	}
 	return nil
 }
 
@@ -747,7 +844,7 @@ func (e *execution) summary() {
 		} else {
 			reports = "(phase ledger)"
 		}
-		if !e.run.NoReview && p.ReviewReport != "" {
+		if p.ReviewMode != "none" && p.ReviewReport != "" && (!e.run.NoReview || p.ReviewVerdict != "") {
 			reports += fmt.Sprintf(" [review](%s)", summaryLink(e.run.RunDir, p.ReviewReport))
 		}
 		if p.CommandsLog != "" {
@@ -777,6 +874,9 @@ func (e *execution) summary() {
 			body.WriteString(line + "\n")
 		}
 	}
+	if e.run.FinalReviewVerdict != "" {
+		fmt.Fprintf(&body, "\nFinal review: [%s](final/final_review.md)\n", e.run.FinalReviewVerdict)
+	}
 	if err := fsx.WriteFileAtomic(e.Root, e.run.RunDir+"/summary.md", []byte(body.String())); err != nil {
 		fmt.Fprintf(e.Progress, "warning: write run summary: %v\n", err)
 	}
@@ -802,12 +902,19 @@ func (e *execution) collectDeniedCommands() []string {
 	return denied
 }
 
-func (e *execution) fail(i int, phase *model.PhaseRunRecord, err error) error {
+func (e *execution) fail(ctx context.Context, i int, phase *model.PhaseRunRecord, err error) error {
 	phase.Status = model.PhaseFailed
 	if model.ExitCodeOf(err) == model.ExitDrift {
 		phase.Status = model.PhaseBlocked
 	}
 	phase.Error = err.Error()
+	phase.FailureWorktree = nil
+	if e.gitRepo && !e.run.NoCommit && ctx.Err() == nil {
+		if snapshot, snapshotErr := snapshotWorktree(ctx, e.Root); snapshotErr == nil {
+			phase.FailureWorktree = snapshot
+			fmt.Fprintln(e.Diagnostics, "After resolving the failure, run reifu run --resume.")
+		}
+	}
 	applyLimit(phase, err)
 	saveErr := e.save()
 	e.summary()
@@ -845,7 +952,7 @@ func runnerRoot(dir string) (string, error) {
 
 func (e *execution) prepareAgySettings() error {
 	needsAgyImpl := !e.implementer.IsCustom && e.implementer.Name == "agy"
-	needsAgyRev := !e.run.NoReview && !e.reviewer.IsCustom && e.reviewer.Name == "agy"
+	needsAgyRev := (!e.run.NoReview || e.run.FinalReview) && !e.reviewer.IsCustom && e.reviewer.Name == "agy"
 	if needsAgyImpl || needsAgyRev {
 		data, ok, err := compiler.CompileAgySettings(e.Config.ForAgent(model.AgentAgy))
 		if err != nil {

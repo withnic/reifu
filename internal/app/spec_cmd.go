@@ -111,6 +111,16 @@ func (c CLI) specReview(args []string) (runErr error) {
 	}
 	opts.CodexTrust = codextrust.DefaultStore(c.HomeDir).Check
 	opts.AgentTrust = agenttrust.DefaultStore(c.HomeDir).Check
+	opts.CheckLinks = func() error {
+		check := c
+		check.Stdout = io.Discard
+		return check.link([]string{"--check", root})
+	}
+	opts.CheckStatus = func() error {
+		check := c
+		check.Stdout = io.Discard
+		return check.status([]string{root})
+	}
 	opts.ScanIdentity = c.scanIdentity()
 	if dir, err := c.limitsDir(); err == nil {
 		opts.LimitsDir = dir

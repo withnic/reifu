@@ -3,11 +3,16 @@ package runner
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"os/exec"
+	"slices"
 	"strings"
 
+	"github.com/withnic/reifu/internal/fsx"
 	"github.com/withnic/reifu/internal/model"
 )
 
@@ -110,6 +115,75 @@ func IsGitRepo(ctx context.Context, root string) (bool, error) {
 
 func StatusPorcelain(ctx context.Context, root string) (string, error) {
 	return git(ctx, root, append([]string{"status", "--porcelain", "--untracked-files=all"}, sourcePaths()...)...)
+}
+
+// snapshotWorktree records both the index and working file for each changed path.
+func snapshotWorktree(ctx context.Context, root string) (*model.WorktreeSnapshot, error) {
+	head, err := currentHead(ctx, root)
+	if err != nil {
+		return nil, err
+	}
+	status, err := gitOutput(ctx, root, nil, append([]string{"status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--ignore-submodules=none"}, sourcePaths()...)...)
+	if err != nil {
+		return nil, err
+	}
+	snapshot := &model.WorktreeSnapshot{Head: head, Files: make(map[string]string)}
+	if status == "" {
+		return snapshot, nil
+	}
+	index, err := gitOutput(ctx, root, nil, append([]string{"ls-files", "--stage", "-z"}, sourcePaths()...)...)
+	if err != nil {
+		return nil, err
+	}
+	indexEntries := make(map[string]string)
+	for _, entry := range strings.Split(index, "\x00") {
+		if metadata, name, ok := strings.Cut(entry, "\t"); ok {
+			indexEntries[name] += metadata + "\n"
+		}
+	}
+	for _, entry := range strings.Split(strings.TrimSuffix(status, "\x00"), "\x00") {
+		if len(entry) < 4 || entry[2] != ' ' {
+			return nil, errors.New("unexpected Git status entry when recording worktree")
+		}
+		name := entry[3:]
+		path, err := fsx.PathWithoutLinks(root, name)
+		if err != nil {
+			return nil, err
+		}
+		content := sha256.New()
+		fmt.Fprintf(content, "%s\n%s", entry[:2], indexEntries[name])
+		f, err := fsx.OpenRegular(path)
+		if err == nil {
+			info, statErr := f.Stat()
+			if statErr == nil {
+				fmt.Fprintf(content, "%o\n", info.Mode())
+			}
+			_, readErr := io.Copy(content, f)
+			if err := errors.Join(statErr, readErr, f.Close()); err != nil {
+				return nil, err
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+		snapshot.Files[name] = fmt.Sprintf("%x", content.Sum(nil))
+	}
+	return snapshot, nil
+}
+
+func snapshotChanges(before, after *model.WorktreeSnapshot) []string {
+	var changed []string
+	for name, hash := range before.Files {
+		if after.Files[name] != hash {
+			changed = append(changed, name)
+		}
+	}
+	for name := range after.Files {
+		if _, found := before.Files[name]; !found {
+			changed = append(changed, name)
+		}
+	}
+	slices.Sort(changed)
+	return changed
 }
 
 // currentHead returns an empty commit for an unborn worktree.

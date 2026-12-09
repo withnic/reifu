@@ -71,7 +71,10 @@ func TestPresetApply(t *testing.T) {
 	master := strings.Replace(s.read(presetMasterPath), `"allow_commands": ["*"]`, `"allow_commands": ["reifu status"]`, 1)
 	master = strings.Replace(master, `"deny_commands": [`, `"deny_commands": ["custom-deny*",`, 1)
 	master = strings.Replace(master, `"deny_paths": [`, `"future_permission": 9007199254740993, "deny_paths": ["private/",`, 1)
-	master = strings.Replace(master, `"version": 1,`, `"version": 1, "scan":{"allow":[{"rule":"email","path":"docs/design/*.md"}]}, "runner":{"implementer":"gemini"}, "extension":{"value":true},`, 1)
+	const defaults = `"runner": {"agent":"codex","reviewer":"codex"},`
+	contains(t, master, defaults)
+	master = strings.Replace(master, defaults, `"runner": {"implementer":"gemini"},`, 1)
+	master = strings.Replace(master, `"version": 1,`, `"version": 1, "scan":{"allow":[{"rule":"email","path":"docs/design/*.md"}]}, "extension":{"value":true},`, 1)
 	s.write(presetMasterPath, master)
 	s.run(0, "sync", "--json")
 	master = s.read(presetMasterPath)

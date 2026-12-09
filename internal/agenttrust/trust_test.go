@@ -3,6 +3,7 @@ package agenttrust
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -80,6 +81,39 @@ func TestClaudeCheck(t *testing.T) {
 		write(t, path, tc.data)
 		if got := s.Check(Claude, project); got != tc.want {
 			t.Errorf("%s: got %s, want %s", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestClaudeTrustUsesCommonDirectoryForLinkedWorktrees(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is required")
+	}
+	s, _, project := testStore(t)
+	common := filepath.Join(project, ".bare")
+	first := filepath.Join(project, "first")
+	second := filepath.Join(project, "second")
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = project
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init", "--bare", common)
+	git("--git-dir", common, "worktree", "add", "--orphan", "-b", "first", first)
+	git("--git-dir", common, "worktree", "add", "--orphan", "-b", "second", second)
+	dry, err := s.Trust(Claude, first, true)
+	if err != nil || !strings.Contains(dry.Addition, "/.bare") || !strings.Contains(dry.Addition, "/first") {
+		t.Fatalf("trust dry run = %+v, %v", dry, err)
+	}
+	if result, err := s.Trust(Claude, first, false); err != nil || !result.Changed {
+		t.Fatalf("trust = %+v, %v", result, err)
+	}
+	for _, root := range []string{first, second} {
+		if got := s.Check(Claude, root); got != Trusted {
+			t.Errorf("Check(%q) = %q, want trusted", root, got)
 		}
 	}
 }

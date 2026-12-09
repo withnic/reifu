@@ -18,5 +18,8 @@ type AgentLimit struct {
 
 // Active reports whether the limit still applies at now.
 func (l AgentLimit) Active(now time.Time) bool {
-	return l.Until == nil || now.Before(*l.Until)
+	if l.Until != nil {
+		return now.Before(*l.Until)
+	}
+	return now.Before(l.DetectedAt.Add(5 * time.Hour))
 }

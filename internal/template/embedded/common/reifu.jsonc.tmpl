@@ -5,6 +5,7 @@
   "project": [[ json .Config.Project ]],
   "agents": [[ json .Config.Agents ]],
   "links": [[ json .Config.Links ]],
+  "runner": [[ json .Config.Runner ]],
 [[ if or .Config.Skills.Enabled .Config.Skills.Source (ne .Config.Skills.Targets nil) ]]  "skills": {
     "enabled": [[ json .Config.Skills.Enabled ]],
     "source": [[ json .Config.Skills.Source ]],

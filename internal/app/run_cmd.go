@@ -84,6 +84,7 @@ func (c CLI) runPhases(args []string) (runErr error) {
 	f.StringVar(&opts.Phase, "phase", "", "execute one named phase")
 	f.StringVar(&opts.From, "from", "", "execute from the named phase onward")
 	f.BoolVar(&opts.NoReview, "no-review", false, "skip review")
+	f.BoolVar(&opts.FinalReview, "final-review", false, "review committed changes across all phases after implementation")
 	f.BoolVar(&opts.NoCommit, "no-commit", false, "skip automatic Git commits")
 	f.BoolVar(&opts.AllowDirty, "allow-dirty", false, "allow starting with uncommitted changes")
 	f.BoolVar(&opts.Resume, "resume", false, "resume the latest run from its checkpoint")

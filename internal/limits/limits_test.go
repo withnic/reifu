@@ -116,6 +116,13 @@ func TestStoreRecordActiveExpireAndClear(t *testing.T) {
 	if err != nil || len(active) != 2 || !active["codex"].Until.Equal(future) || active["claude"].Until != nil {
 		t.Fatalf("active = %+v (%v)", active, err)
 	}
+	expires := active["claude"].DetectedAt.Add(5 * time.Hour)
+	if _, ok := active["claude"]; !ok || !active["claude"].Active(expires.Add(-time.Nanosecond)) {
+		t.Fatal("unknown reset expired before five hours")
+	}
+	if after, err := store.Active(expires); err != nil || len(after) != 0 {
+		t.Fatalf("active after five hours = %+v (%v)", after, err)
+	}
 	data, err := os.ReadFile(store.Path())
 	if err != nil || strings.Contains(string(data), `"agy"`) || !strings.Contains(string(data), `"version": 1`) {
 		t.Fatalf("expired entry kept or bad file:\n%s (%v)", data, err)

@@ -315,14 +315,14 @@ func ReadReviews(root string, run model.RunState, phaseName string) ([]byte, err
 		if err != nil {
 			return nil, err
 		}
-		if run.Phases[i].ReviewReport == "" {
+		if run.Phases[i].ReviewMode == "none" || run.Phases[i].ReviewReport == "" {
 			return nil, nil
 		}
 		return readText(root, run.Phases[i].ReviewReport)
 	}
 	var reports []byte
 	for _, phase := range run.Phases {
-		if phase.ReviewReport == "" {
+		if phase.ReviewMode == "none" || phase.ReviewReport == "" {
 			continue
 		}
 		body, err := readText(root, phase.ReviewReport)
@@ -333,6 +333,16 @@ func ReadReviews(root string, run model.RunState, phaseName string) ([]byte, err
 			return nil, err
 		}
 		if len(reports) > 0 {
+			reports = append(reports, '\n')
+		}
+		reports = append(reports, body...)
+	}
+	if run.FinalReview {
+		body, err := readText(root, run.RunDir+"/final/final_review.md")
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+		if len(body) > 0 && len(reports) > 0 {
 			reports = append(reports, '\n')
 		}
 		reports = append(reports, body...)

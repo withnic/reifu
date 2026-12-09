@@ -50,10 +50,11 @@ func (e *execution) executePhase(ctx context.Context, i int, p *model.PhaseRunRe
 	e.emit(event)
 	if err := e.runPhase(ctx, i, p, step, start); err != nil {
 		p.DurationMS += time.Since(start).Milliseconds()
-		return e.fail(i, p, err)
+		return e.fail(ctx, i, p, err)
 	}
 	p.DurationMS += time.Since(start).Milliseconds()
 	p.Status, p.ResumeStep, p.Error = model.PhaseCompleted, "", ""
+	p.FailureWorktree = nil
 	applyLimit(p, nil)
 	if err := e.save(); err != nil {
 		return err
@@ -71,6 +72,7 @@ func (e *execution) transition(p *model.PhaseRunRecord, status model.PhaseStatus
 }
 
 func (e *execution) runPhase(ctx context.Context, i int, p *model.PhaseRunRecord, step string, started time.Time) error {
+	noReview := e.run.NoReview || p.ReviewMode == "none"
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -101,7 +103,7 @@ func (e *execution) runPhase(ctx context.Context, i int, p *model.PhaseRunRecord
 		if err := e.scanBeforeCommit(ctx, i, p, implementCommitStep); err != nil {
 			return err
 		}
-		if e.run.NoReview {
+		if noReview {
 			// The implementation commit is the phase's last commit.
 			if err := e.recordCompleted(p); err != nil {
 				return err
@@ -128,7 +130,7 @@ func (e *execution) runPhase(ctx context.Context, i int, p *model.PhaseRunRecord
 		}
 		e.stepCompleted(i, p, implementStep, e.implementer.Name, p.ImplementCommit, p.ImplementLog, time.Since(started))
 	}
-	if e.run.NoReview {
+	if noReview {
 		return nil
 	}
 	reviewStarted := time.Now()
@@ -376,6 +378,10 @@ func reviewAttempt(p *model.PhaseRunRecord, step string) int {
 }
 
 func (e *execution) reviewLoop(ctx context.Context, i int, p *model.PhaseRunRecord) error {
+	retries := e.run.ReviewRetries
+	if p.ReviewMode == "light" {
+		retries = min(retries, 1)
+	}
 	for {
 		start := time.Now()
 		output, verdictErr, err := e.review(ctx, i, p)
@@ -386,7 +392,7 @@ func (e *execution) reviewLoop(ctx context.Context, i int, p *model.PhaseRunReco
 			return nil
 		}
 		e.stepCompleted(i, p, reviewStep, e.reviewer.Name, "", p.ReviewReport, time.Since(start))
-		if e.run.ReviewFix || p.ReviewAttempts >= e.run.ReviewRetries {
+		if e.run.ReviewFix || p.ReviewAttempts >= retries {
 			return verdictErr
 		}
 		p.ReviewAttempts++
@@ -394,7 +400,7 @@ func (e *execution) reviewLoop(ctx context.Context, i int, p *model.PhaseRunReco
 			return err
 		}
 		start = time.Now()
-		if err := e.fixReview(ctx, i, p, output); err != nil {
+		if err := e.fixReview(ctx, i, p, output, retries); err != nil {
 			return err
 		}
 		e.stepCompleted(i, p, reviewFixStep, e.implementer.Name, "", p.ImplementLog, time.Since(start))
@@ -404,7 +410,7 @@ func (e *execution) reviewLoop(ctx context.Context, i int, p *model.PhaseRunReco
 	}
 }
 
-func (e *execution) fixReview(ctx context.Context, i int, p *model.PhaseRunRecord, output []byte) error {
+func (e *execution) fixReview(ctx context.Context, i int, p *model.PhaseRunRecord, output []byte, retries int) error {
 	prompt, err := readText(e.Root, p.File)
 	if err != nil {
 		return err
@@ -416,7 +422,7 @@ func (e *execution) fixReview(ctx context.Context, i int, p *model.PhaseRunRecor
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(log, "[%s] %s %d/%d (%s)\n", time.Now().UTC().Format(time.RFC3339), reviewFixStep, p.ReviewAttempts, e.run.ReviewRetries, e.implementer.Name)
+	_, err = fmt.Fprintf(log, "[%s] %s %d/%d (%s)\n", time.Now().UTC().Format(time.RFC3339), reviewFixStep, p.ReviewAttempts, retries, e.implementer.Name)
 	capture := &outputCapture{}
 	if err == nil {
 		_, err = e.agent(ctx, i, p, reviewFixStep, e.implementer, e.implementPath, p.ImplementLog, prompt, io.MultiWriter(log, capture))
@@ -431,9 +437,13 @@ func (e *execution) fixReview(ctx context.Context, i int, p *model.PhaseRunRecor
 }
 
 func (e *execution) review(ctx context.Context, i int, p *model.PhaseRunRecord) ([]byte, *ReviewFailedError, error) {
-	prompt, err := readText(e.Root, reviewPrompt)
-	if err != nil {
-		return nil, nil, err
+	prompt := []byte("Review the main changes in the diff and the exit criteria in the phase file. Report any unmet criteria or defects in the diff. Reuse verification already completed by the runner's gate.")
+	if p.ReviewMode != "light" {
+		guide, err := readText(e.Root, reviewPrompt)
+		if err != nil {
+			return nil, nil, err
+		}
+		prompt = guide
 	}
 	prior, err := readText(e.Root, p.ReviewReport)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -608,6 +618,7 @@ func (e *execution) agentWithInstruction(ctx context.Context, i int, p *model.Ph
 	cmd.Stdin = stdin
 	var parser outputParser
 	tail := &tailBuffer{}
+	var claudeStderr tailBuffer
 	var readable io.Writer = stream
 	if answer != nil {
 		readable = io.MultiWriter(stream, &answer.text)
@@ -620,6 +631,9 @@ func (e *execution) agentWithInstruction(ctx context.Context, i int, p *model.Ph
 	if parser != nil {
 		cmd.Stdout = io.MultiWriter(parser, tail)
 		cmd.Stderr = io.MultiWriter(stream, tail)
+		if usesClaudeStream(a) {
+			cmd.Stderr = io.MultiWriter(stream, tail, &claudeStderr)
+		}
 	} else if answer != nil {
 		cmd.Stdout = io.MultiWriter(readable, tail)
 		cmd.Stderr = io.MultiWriter(stream, tail)
@@ -639,8 +653,24 @@ func (e *execution) agentWithInstruction(ctx context.Context, i int, p *model.Ph
 			answer.response = outcome.Response
 		}
 		recordErr = e.recordPhaseCommands(p, step, outcome.Commands)
+		if len(outcome.DeniedCommands) != 0 {
+			for _, line := range strings.Split(string(claudeStderr.Bytes()), "\n") {
+				if strings.Contains(line, "has not been trusted") {
+					fmt.Fprintln(e.Diagnostics, strings.TrimSpace(line))
+				}
+			}
+		}
 		if runErr == nil && ctx.Err() == nil {
 			parseErr = outcome.Err
+			if _, denied := parseErr.(*claudePermissionError); denied && !e.gate.Empty() {
+				report, _, _ := lastMarker(outcome.Response, implementReportKey)
+				verdict, _ := parseReviewVerdict(outcome.Response)
+				if ((step == implementStep || step == reviewFixStep) && report == "complete") ||
+					(step == reviewStep && e.run.ReviewFix && verdict == VerdictPass) {
+					fmt.Fprintf(e.Diagnostics, "warning: %v; continuing to the approved verification gate\n", parseErr)
+					parseErr = nil
+				}
+			}
 		}
 	}
 	flushErr := stream.flush()

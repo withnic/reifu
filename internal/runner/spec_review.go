@@ -41,6 +41,7 @@ type SpecReviewOptions struct {
 	Progress, Diagnostics        io.Writer
 	CodexTrust                   func(string) string
 	AgentTrust                   func(agent, root string) string
+	CheckLinks, CheckStatus      func() error
 	ScanIdentity                 scan.Identity
 	LimitsDir                    string
 	Notify                       model.NotifyMode
@@ -283,6 +284,12 @@ func (s *specReviewExecution) prepare(ctx context.Context) (model.SpecReviewPlan
 	}
 	s.checkCodexTrust()
 	s.checkAgentTrust()
+	if err := s.checkClaudeWorktreeTrust(); err != nil {
+		if !o.DryRun {
+			return plan, err
+		}
+		fmt.Fprintf(s.Diagnostics, "warning: %v\n", err)
+	}
 	_, err = scan.Open(ctx, s.Root)
 	if err := ctx.Err(); err != nil {
 		return plan, &model.ExitError{Code: model.ExitDrift, Err: err}
@@ -537,6 +544,14 @@ func (s *specReviewExecution) runAgent(ctx context.Context, step string, attempt
 	start := time.Now()
 	_, err = s.agentWithInstruction(ctx, 0, &phase, step, a, executable, rel, input, &log, instruction, attempt, &answer)
 	output := strings.ToValidUTF8(firstSet(answer.response, answer.text.String()), "\uFFFD")
+	if verdict, _ := parseReviewVerdict(output); step == reviewStep && verdict == VerdictPass {
+		if denied, ok := soleClaudePermissionError(err); ok {
+			if checked, verifyErr := s.verifyDeniedChecks(ctx, phase.DeniedCommands); checked {
+				fmt.Fprintf(s.Diagnostics, "warning: %v; reifu ran the denied checks\n", denied)
+				err = verifyErr
+			}
+		}
+	}
 	for _, denied := range phase.DeniedCommands {
 		if !slices.Contains(r.DeniedCommands, denied) {
 			r.DeniedCommands = append(r.DeniedCommands, denied)
@@ -562,6 +577,65 @@ func (s *specReviewExecution) runAgent(ctx context.Context, step string, attempt
 	}
 	s.publish(event)
 	return output, err
+}
+
+func soleClaudePermissionError(err error) (*claudePermissionError, bool) {
+	for err != nil {
+		switch value := err.(type) {
+		case *claudePermissionError:
+			return value, true
+		case interface{ Unwrap() []error }:
+			causes := value.Unwrap()
+			if len(causes) != 1 {
+				return nil, false
+			}
+			err = causes[0]
+		default:
+			err = errors.Unwrap(err)
+		}
+	}
+	return nil, false
+}
+
+func (s *specReviewExecution) verifyDeniedChecks(ctx context.Context, denied []string) (bool, error) {
+	if len(denied) == 0 {
+		return false, nil
+	}
+	var checks []func() error
+	for _, command := range denied {
+		switch strings.TrimSpace(command) {
+		case "git diff", "git diff --stat", "git status", "git status --short", "git ls-files", "git ls-files --eol", "git log":
+			args := strings.Fields(command)[1:]
+			switch args[0] {
+			case "diff":
+				args = append(args, "--no-ext-diff", "--no-textconv")
+			case "log":
+				args = append(args, "-1", "--no-show-signature")
+			}
+			checks = append(checks, func() error {
+				_, err := git(ctx, s.Root, append([]string{"--no-pager", "-c", "core.fsmonitor=false"}, args...)...)
+				return err
+			})
+		case "reifu link --check":
+			if s.opts.CheckLinks == nil {
+				return false, nil
+			}
+			checks = append(checks, s.opts.CheckLinks)
+		case "reifu status":
+			if s.opts.CheckStatus == nil {
+				return false, nil
+			}
+			checks = append(checks, s.opts.CheckStatus)
+		default:
+			return false, nil
+		}
+	}
+	for _, check := range checks {
+		if err := check(); err != nil {
+			return true, err
+		}
+	}
+	return true, nil
 }
 
 func (s *specReviewExecution) commit(ctx context.Context) error {
