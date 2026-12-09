@@ -9,6 +9,7 @@
 > 複数 AI コーディングエージェント（Claude Code / Codex CLI / Gemini CLI / Antigravity）向けの、ローカル完結型ボイラープレート＆プロジェクト設定統合 CLI ツール
 
 - **Single Source of Truth（SSOT）**: 全エージェント共通の行動規範は `CORE.md`、エージェントごとの指示は入口のファイル（`CLAUDE.md`・`AGENTS.md`・`GEMINI.md`・`docs/agents/agy.md`）、権限・サンドボックス・フック設定は `.reifu.jsonc` の 1 ファイルで一元管理。
+- 生成される `CORE.md` §5 にコードのコメントのルールをまとめ、設計判断は `docs/adr/` に記録します（書き方は `docs/adr/README.md`）。既存プロジェクトへの取り込みは [HOWTO の移行手順](HOWTO.md#既存プロジェクトにコメントのルールと-adr-を取り込む)を参照してください。
 - **マルチエージェント Skills & Antigravity サブエージェント（オプトイン）**: `.agents/skills/` を正本として `.claude/skills/` へスキル単位でリンク（`reifu link` / `reifu sync` / `reifu status`）。必要なプロジェクトだけ `reifu subagent init` でプリセット別の `.agents/agents/neon-specialist.md`（既定 `model: pro`）と `CORE.md`（古い構成では `AGENTS.md`）の委譲ルールを導入可能。
 - **薄いグローバル・自己完結型ローカル**: `~/.claude/` 等のグローバル設定を一切書き換えず（ホームディレクトリ直下での実行も無条件で拒否）、プロジェクトローカルで完結。
 - **非破壊 3-way マージ＆ドリフト検知**: 外部ツールで追記された許可ルールを検知し、危険コマンドガード付きで `reifu sync --import` による逆取り込み・横展開が可能。

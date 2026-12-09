@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -1150,6 +1151,80 @@ func TestPhaseCLIGuards(t *testing.T) {
 	}
 }
 
+const adrReadme = "docs/adr/README.md"
+
+func TestInitADRReadme(t *testing.T) {
+	base := t.TempDir()
+	s := cliTest{t: t, root: filepath.Join(base, "project"), presets: filepath.Join(base, "presets")}
+	args := []string{"init", s.root, "--no-settings", "--json"}
+	s.run(0, args...)
+	initial := s.read(adrReadme)
+	s.remove(adrReadme)
+
+	for _, dry := range []bool{true, false} {
+		call := slices.Clone(args)
+		if dry {
+			call = append(call, "--dry-run")
+		}
+		out, _ := s.run(0, call...)
+		var report model.SetupReport
+		parseCLIJSON(t, out, &report)
+		if !slices.Equal(report.Files, []string{adrReadme}) {
+			t.Fatalf("missing README plan = %v", report.Files)
+		}
+		if dry {
+			missing(t, filepath.Join(s.root, adrReadme))
+		}
+	}
+	out, _ := s.run(0, args...)
+	var report model.SetupReport
+	parseCLIJSON(t, out, &report)
+	if slices.Contains(report.Files, adrReadme) || s.read(adrReadme) != initial {
+		t.Fatal("identical ADR guide should be retained")
+	}
+
+	const other = "AGENTS.md"
+	s.remove(other)
+	s.write(adrReadme, "edited guide\n")
+	_, stderr := s.run(1, "init", s.root, "--no-settings")
+	contains(t, stderr, "initialize "+adrReadme+": file exists")
+	missing(t, filepath.Join(s.root, other))
+	if s.read(adrReadme) != "edited guide\n" {
+		t.Fatal("conflicting guide was overwritten")
+	}
+	s.run(0, append(args, "--force")...)
+	if s.read(adrReadme) != initial {
+		t.Fatal("--force failed to restore the ADR guide")
+	}
+	contains(t, s.read(other), "CORE.md")
+
+	t.Run("external ADR directory", func(t *testing.T) {
+		external := filepath.Join(base, "external")
+		if err := os.Mkdir(external, 0755); err != nil {
+			t.Fatal(err)
+		}
+		s.remove(adrReadme)
+		s.remove("docs/adr")
+		s.remove(other)
+		outside := filepath.Join(external, "README.md")
+		if err := os.WriteFile(outside, []byte("outside"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		mode, err := fsx.EnsureDirLink(base, "external", "project/docs/adr", model.LinkModeAuto, false)
+		if runtime.GOOS == "windows" && err == nil && mode == model.LinkModeCopy {
+			t.Skip("directory symlinks and junctions are unavailable")
+		}
+		if err != nil || (mode != model.LinkModeSymlink && mode != model.LinkModeJunction) {
+			t.Fatalf("create external directory link: mode %q, err %v", mode, err)
+		}
+		s.run(1, append(args, "--force")...)
+		missing(t, filepath.Join(s.root, other))
+		if got, err := os.ReadFile(outside); err != nil || string(got) != "outside" {
+			t.Fatalf("external README = %q, err = %v", got, err)
+		}
+	})
+}
+
 func TestCompanionSetupJSON(t *testing.T) {
 	for _, command := range []string{"new", "init"} {
 		t.Run(command, func(t *testing.T) {
@@ -1179,13 +1254,13 @@ func TestCompanionSetupJSON(t *testing.T) {
 					len(report.Warnings) == 0 || report.Links == nil || len(report.Links) != 0 {
 					t.Fatalf("unexpected setup report: %+v", report)
 				}
-				// Spec 032: the agent entry files are generated, not linked.
-				for _, file := range []string{"CORE.md", "CLAUDE.md", "AGENTS.md", "GEMINI.md", "docs/agents/agy.md"} {
+				for _, file := range []string{adrReadme, "CORE.md", "CLAUDE.md", "AGENTS.md", "GEMINI.md", "docs/agents/agy.md"} {
 					if !slices.Contains(report.Files, file) {
 						t.Fatalf("setup report files miss %s: %+v", file, report.Files)
 					}
 				}
 				if dryRun {
+					missing(t, filepath.Join(root, adrReadme))
 					missing(t, filepath.Join(root, ".reifu.jsonc"))
 					missing(t, filepath.Join(root, ".reifu.lock"))
 					if command == "new" {
@@ -1193,6 +1268,7 @@ func TestCompanionSetupJSON(t *testing.T) {
 					}
 				}
 			}
+			contains(t, s.read(adrReadme), "## Decision")
 			if !slices.Equal(reports[0].Files, reports[1].Files) || !slices.Equal(reports[0].ChangedPaths, reports[1].ChangedPaths) {
 				t.Fatalf("dry-run plan differs from applied setup: %+v / %+v", reports[0], reports[1])
 			}

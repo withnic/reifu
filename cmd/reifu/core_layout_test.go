@@ -22,6 +22,10 @@ func TestNewCoreLayout(t *testing.T) {
 	s := cliTest{t: t, root: root, presets: filepath.Join(base, "presets"), workDir: base}
 	s.run(0, "new", root, "--preset", "go-cli")
 
+	noDocs := filepath.Join(base, "without-docs")
+	s.run(0, "new", noDocs, "--no-docs")
+	missing(t, filepath.Join(noDocs, adrReadme))
+
 	contains(t, s.read("CORE.md"), "# CORE.md — core-app")
 	for _, file := range []string{"CLAUDE.md", "AGENTS.md", "GEMINI.md", "docs/agents/agy.md"} {
 		contains(t, s.read(file), "CORE.md")
@@ -81,8 +85,9 @@ func TestSetupCustomPresetEntryFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, body := range map[string]string{
-		"plain":  `{"version":1,"project":{"preset":"plain"}}`,
-		"linked": `{"version":1,"project":{"preset":"linked"},"links":{"mode":"auto","targets":["CLAUDE.md","GEMINI.md"]}}`,
+		"plain":    `{"version":1,"project":{"preset":"plain"}}`,
+		"adr-link": `{"version":1,"project":{"preset":"adr-link"},"links":{"targets":["docs/adr/README.md"]}}`,
+		"linked":   `{"version":1,"project":{"preset":"linked"},"links":{"mode":"auto","targets":["CLAUDE.md","GEMINI.md"]}}`,
 	} {
 		if err := os.WriteFile(filepath.Join(presets, name+".jsonc"), []byte(body), 0644); err != nil {
 			t.Fatal(err)
@@ -91,6 +96,12 @@ func TestSetupCustomPresetEntryFiles(t *testing.T) {
 	s := cliTest{t: t, root: filepath.Join(base, "plain-app"), presets: presets, workDir: base}
 	s.run(0, "new", s.root, "--preset", "plain")
 	contains(t, s.read(".reifu.jsonc"), `"gemini_context_file":"GEMINI.md"`)
+
+	collision := filepath.Join(base, "adr-collision")
+	_, diagnostic := s.run(1, "init", collision, "--preset", "adr-link", "--force")
+	contains(t, diagnostic, "link destination")
+	contains(t, diagnostic, adrReadme)
+	missing(t, collision)
 
 	// A preset exported before spec 032 still links the entry files.
 	linked := filepath.Join(base, "linked-app")

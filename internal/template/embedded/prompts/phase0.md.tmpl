@@ -35,7 +35,8 @@
 要件が固まったら、以下のファイルを具体的に書き起こしてください：
 * `docs/design/01_project_overview.md`: 目的・全体ワークフロー・スコープ・非機能要件・受け入れ基準
 * `docs/design/02_data_modeling.md`: ドメイン用語・データ構造（ファイル / DB スキーマ含む）・バリデーション・状態遷移・終了コード
-* `docs/design/03_architecture.md`: コンポーネント分割・単方向依存ルール（`docs/design/04_architecture_rules.md` の 3 層と機能ごとの縦割りに従う。04 は書き換えない）・ディレクトリ構成・セキュリティ境界・テスト戦略・設計判断メモ
+* `docs/design/03_architecture.md`: コンポーネント分割・単方向依存ルール（`docs/design/04_architecture_rules.md` の 3 層と機能ごとの縦割りに従う。04 は書き換えない）・ディレクトリ構成・セキュリティ境界・テスト戦略・ハマりどころ・環境制約メモ
+* `docs/adr/001_*.md` 〜: 初回の技術選定（言語・主要ライブラリ・データストアなど）のうち理由を残すべき判断（書き方は `docs/adr/README.md`）
 * `docs/specs/001_initial_mvp.md`: 初回 MVP の受け入れチェックリスト（`- [ ]` 形式）
 
 ### Step 3: フェーズ数の協議と実装プロンプト（`prompts/phases/01_*.md` 〜 `NN_*.md`）の作成
@@ -46,7 +47,7 @@
    * 単体テスト・結合テスト・セキュリティテストの作成要件（実時間を待たない。時計・タイマー・待ち時間は差し替えられるように作り、テストでは偽の時計・モック・短い値で進める）
    * 完了条件（実装中は変更したモジュールの軽量テストのみを実行し、仕上げの完了ゲートとして `reifu hook verify`（または `hooks.verify_command`）を 1 回だけ通すこと。個別のフォーマッタ・Linter・全体テストを完了条件へ重複記載しない。ビルド通過、3段階エスカレーション修復ループ上限 9 回、テスト改ざん禁止、`BLOCKED_REPORT.md` セーフティネット、不要な成果物を残さないこと）
    * 完了時の出力（変更ファイル一覧・テスト結果・次フェーズへの引き継ぎ事項）
-3. **Phase 0 の完了境界（厳守）**: `docs/design/`、`docs/specs/001_initial_mvp.md`、および `prompts/phases/` 配下のファイル作成が完了した時点で本セッションを終了すること。**AI 自身がネストして別エージェント CLI（`codex exec` / `claude -p` 等）を起動したり、ユーザー確認なしに Phase 1 の実装へ進んだりしないこと。**
+3. **Phase 0 の完了境界（厳守）**: `docs/design/`、`docs/adr/`、`docs/specs/001_initial_mvp.md`、および `prompts/phases/` 配下のファイル作成が完了した時点で本セッションを終了すること。**AI 自身がネストして別エージェント CLI（`codex exec` / `claude -p` 等）を起動したり、ユーザー確認なしに Phase 1 の実装へ進んだりしないこと。**
 [[ if .Config.Workflow.SetupNote ]]
 ### 補足（このプリセットの初期セットアップ）
 * [[ .Config.Workflow.SetupNote ]][[ end ]][[ if .Config.Workflow.RequireFiles ]]

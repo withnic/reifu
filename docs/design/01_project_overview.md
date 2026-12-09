@@ -27,6 +27,7 @@
    * `.gitignore`（AI作業用一時ファイル・ロックファイル除外済み）および `.gitattributes`（LF統一・Windows バッチのみ CRLF 例外。既存時は非破壊で保持）
    * `docs/design/01_project_overview.md` 〜 `03_architecture.md`（全体設計正本雛形）
    * `docs/specs/README.md`（機能仕様書兼チェックリスト保管場所）
+   * `docs/adr/README.md`（設計判断の記録（ADR）の置き場所と書き方・命名・テンプレート。`CORE.md` §5 のコメントのルールが「判断はコメントではなく ADR に残す」と指す。`--no-docs` では README を省略し、共通規範のコメントの節は生成する。仕様 036）
    * `prompts/phase0.md` / `add_feature.md` / `spec_review.md` / `review.md`（初回設計・機能追加・仕様/設計レビュー・コード実装レビュー用プロンプト）
 4. Phase 0 で作成した仕様書・設計書・フェーズ計画をコミットし、`reifu spec review` でレビューしてから `reifu run` で実装する。機能追加後に単独でレビューする場合も、既定では未完了フェーズとその参照先の仕様書が対象になる。
 
