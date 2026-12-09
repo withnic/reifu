@@ -293,6 +293,12 @@ Claude Code 専用スキルは、共有スキルとは別の名前で `.claude/s
 
 `reifu init --force` は利用者が書いた設計書や行動規範を雛形で上書きするため、この移行には使いません。
 
+bare 構成（親ディレクトリに `.bare/` とワークツリーを置く構成）では、次の点が変わります。
+
+* **作業する場所**: `CORE.md`・`docs/`・`prompts/` は各ワークツリーの中にあります。`main/` には直接手を入れず、`reifu worktree add adr-rules -b chore/adr-rules --from main` のように移行用のワークツリーを作り、その中で手順 2〜5 を行います。コミットしたら PR などで `main` に取り込みます。
+* **作業用ディレクトリの場所**: 手順 1 の作業用ディレクトリは、bare 構成の親ディレクトリの外に作ります（親の直下に作るとワークツリーと並んで紛らわしくなります）。
+* **ほかのワークツリー**: 作業中のほかのワークツリーには、`main` を取り込むまで §5 も `docs/adr/` も入りません。それぞれで `main` をマージするかリベースします。親の入口のファイル（`CLAUDE.md` など）はワークツリーの `CORE.md` を読ませるだけなので、この移行のために `reifu worktree sync-root` をやり直す必要はありません。
+
 ### Python（`python-uv`）で作る
 
 `reifu new <dir> --preset python-uv`（既存のフォルダーは `reifu init --preset python-uv`）で、uv・ruff・pytest を使う Python のプロジェクトを作ります。汎用のツールから機械学習・音声処理まで、同じ構成で使えます。
