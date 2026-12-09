@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"runtime"
@@ -109,6 +110,11 @@ func (s Store) Check(agent, root string) string {
 	if err != nil {
 		return Unknown
 	}
+	if agent == Claude {
+		if common := ClaudeWorktreeKey(key); common != "" {
+			key = common
+		}
+	}
 	if file.required != nil {
 		required, err := file.required(s)
 		if err != nil {
@@ -151,6 +157,12 @@ func (s Store) Trust(agent, root string, dryRun bool) (Result, error) {
 	if err != nil {
 		return Result{Agent: agent, Trust: Unknown}, fmt.Errorf("resolve project directory: %w", err)
 	}
+	keys := []string{key}
+	if agent == Claude {
+		if common := ClaudeWorktreeKey(key); common != "" && !samePath(key, common) {
+			keys = append(keys, common)
+		}
+	}
 	configPath := file.path(s)
 	result := Result{Agent: agent, Trust: Unknown, ConfigPath: configPath}
 	if file.required != nil {
@@ -173,17 +185,25 @@ func (s Store) Trust(agent, root string, dryRun bool) (Result, error) {
 		if err != nil {
 			return nil, nil, fmt.Errorf("%s の設定（%s）を解析できません: %w", file.label, configPath, err)
 		}
-		switch result.Trust = file.decide(members, key); result.Trust {
-		case Trusted:
+		var additions strings.Builder
+		for _, key := range keys {
+			switch result.Trust = file.decide(members, key); result.Trust {
+			case Trusted:
+				continue
+			case Untrusted:
+				return nil, nil, fmt.Errorf("%s の設定でこのプロジェクトは信頼しないことになっています（%s）。変えるときは自分で直してください", file.label, configPath)
+			}
+			var addition string
+			members, addition, err = file.add(members, key)
+			if err != nil {
+				return nil, nil, fmt.Errorf("%s の設定（%s）: %w", file.label, configPath, err)
+			}
+			additions.WriteString(addition)
+		}
+		result.Addition = additions.String()
+		if result.Addition == "" {
 			return data, nil, nil
-		case Untrusted:
-			return nil, nil, fmt.Errorf("%s の設定でこのプロジェクトは信頼しないことになっています（%s）。変えるときは自分で直してください", file.label, configPath)
 		}
-		members, addition, err := file.add(members, key)
-		if err != nil {
-			return nil, nil, fmt.Errorf("%s の設定（%s）: %w", file.label, configPath, err)
-		}
-		result.Addition = addition
 		updated, err = render(members, data, file.newline)
 		return data, updated, err
 	}
@@ -214,7 +234,11 @@ func (s Store) Trust(agent, root string, dryRun bool) (Result, error) {
 			if err := s.WriteFile(dir, name, updated); err != nil {
 				return err
 			}
-			if s.Check(agent, root) == Trusted {
+			current, readErr := s.ReadFile(configPath)
+			members, parseErr := objectMembers(current)
+			if readErr == nil && parseErr == nil && !slices.ContainsFunc(keys, func(key string) bool {
+				return file.decide(members, key) != Trusted
+			}) {
 				result.Trust, result.Changed = Trusted, true
 				return nil
 			}
@@ -404,6 +428,26 @@ func resolve(root string) (string, error) {
 		return "", err
 	}
 	return sysenv.ResolvePath(root)
+}
+
+// ClaudeWorktreeKey returns the shared Claude trust key for a linked Git worktree.
+func ClaudeWorktreeKey(root string) string {
+	cmd := exec.Command("git", "rev-parse", "--path-format=absolute", "--absolute-git-dir", "--git-common-dir")
+	cmd.Dir = root
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	gitDir, common, ok := strings.Cut(strings.TrimRight(string(out), "\r\n"), "\n")
+	if !ok || strings.Contains(common, "\n") {
+		return ""
+	}
+	local, localErr := resolve(strings.TrimSuffix(gitDir, "\r"))
+	shared, sharedErr := resolve(common)
+	if localErr != nil || sharedErr != nil || samePath(local, shared) {
+		return ""
+	}
+	return shared
 }
 
 // normalize compares paths with "/" separators, without a trailing separator,

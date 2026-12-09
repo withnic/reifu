@@ -14,10 +14,21 @@ import (
 type AgentCommand = model.AgentCommand
 
 func ResolveAgent(cfg model.ReifuConfig, name string) (AgentCommand, error) {
-	return ResolveReviewer(cfg, name, false)
+	return resolveAgent(cfg, name, false)
 }
 
 func ResolveReviewer(cfg model.ReifuConfig, name string, readOnly bool) (AgentCommand, error) {
+	agent, err := resolveAgent(cfg, name, readOnly)
+	if err == nil && !agent.IsCustom && agent.Name == "claude" {
+		agent.Argv = append(agent.Argv,
+			"Bash(git diff)", "Bash(git diff --stat)", "Bash(git status)", "Bash(git status --short)",
+			"Bash(git ls-files)", "Bash(git ls-files --eol)", "Bash(git log)",
+			"Bash(reifu link --check)", "Bash(reifu status)")
+	}
+	return agent, err
+}
+
+func resolveAgent(cfg model.ReifuConfig, name string, readOnly bool) (AgentCommand, error) {
 	cfg.ApplyDefaults()
 	if err := cfg.Runner.Validate(); err != nil {
 		return AgentCommand{}, err
@@ -45,6 +56,7 @@ func ResolveReviewer(cfg model.ReifuConfig, name string, readOnly bool) (AgentCo
 		if cfg.Sandbox.Mode != model.SandboxReadOnly {
 			argv = append(argv, "--permission-mode", "acceptEdits")
 		}
+		argv = append(argv, "--allowedTools", "Read(~/.cargo/registry/src/**)", "Read(~/go/pkg/mod/**)")
 	case "codex":
 		argv = []string{"codex", "exec", "-s", string(cfg.Sandbox.Mode),
 			"-c", fmt.Sprintf("sandbox_workspace_write.network_access=%t", cfg.Sandbox.NetworkAccess),

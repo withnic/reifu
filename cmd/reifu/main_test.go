@@ -517,11 +517,16 @@ func TestPhaseResumeCLI(t *testing.T) {
 		_, stderr := s.run(1, "run", "--resume", flag)
 		contains(t, stderr, "resume cannot be combined")
 	}
+	s.write("user-changed.txt", "changed after the failure\n")
 	_, stderr := s.run(1, "run", "--resume")
 	contains(t, stderr, "--resume --allow-dirty")
+	contains(t, stderr, "user-changed.txt")
+	if err := os.Remove(filepath.Join(s.root, "user-changed.txt")); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("REIFU_CLI_TEST_FAIL_REVIEW", "0")
 	t.Setenv("REIFU_CLI_TEST_SELF_COMMIT", "1")
-	out, _ = s.run(0, "run", "--resume", "--allow-dirty", "--json")
+	out, _ = s.run(0, "run", "--resume", "--json")
 	var resumed model.RunState
 	parseCLIJSON(t, out, &resumed)
 	if resumed.RunID != failed.RunID || resumed.Summary().Completed != 2 ||

@@ -118,6 +118,9 @@ func (s PhaseStatus) Terminal() bool {
 }
 
 type RunState struct {
+	FinalReview          bool             `json:"final_review,omitempty"`
+	FinalReviewBase      string           `json:"final_review_base,omitempty"`
+	FinalReviewVerdict   string           `json:"final_review_verdict,omitempty"`
 	Version              int              `json:"version"`
 	RunID                string           `json:"run_id"`
 	StartedAt            time.Time        `json:"started_at"`
@@ -235,19 +238,26 @@ type RunEvent struct {
 	RuleCounts map[string]int `json:"rule_counts,omitempty"`
 }
 
+type WorktreeSnapshot struct {
+	Head  string            `json:"head"`
+	Files map[string]string `json:"files"`
+}
+
 type PhaseRunRecord struct {
-	BaseCommit      string      `json:"base_commit,omitempty"`
-	ReviewBase      string      `json:"review_base,omitempty"`
-	CommitBase      *string     `json:"commit_base,omitempty"`
-	Agent           string      `json:"agent,omitempty"`
-	ReviewAttempts  int         `json:"review_attempts,omitempty"`
-	File            string      `json:"file"`
-	Name            string      `json:"name"`
-	Status          PhaseStatus `json:"status"`
-	ImplementCommit string      `json:"implement_commit,omitempty"`
-	ReviewCommit    string      `json:"review_commit,omitempty"`
-	ImplementLog    string      `json:"implement_log"`
-	ReviewReport    string      `json:"review_report"`
+	ReviewMode      string            `json:"review_mode,omitempty"`
+	FailureWorktree *WorktreeSnapshot `json:"failure_worktree,omitempty"`
+	BaseCommit      string            `json:"base_commit,omitempty"`
+	ReviewBase      string            `json:"review_base,omitempty"`
+	CommitBase      *string           `json:"commit_base,omitempty"`
+	Agent           string            `json:"agent,omitempty"`
+	ReviewAttempts  int               `json:"review_attempts,omitempty"`
+	File            string            `json:"file"`
+	Name            string            `json:"name"`
+	Status          PhaseStatus       `json:"status"`
+	ImplementCommit string            `json:"implement_commit,omitempty"`
+	ReviewCommit    string            `json:"review_commit,omitempty"`
+	ImplementLog    string            `json:"implement_log"`
+	ReviewReport    string            `json:"review_report"`
 	// ReviewVerdict is pass, fail or none from the reviewer's REIFU_REVIEW line.
 	ReviewVerdict  string     `json:"review_verdict,omitempty"`
 	CommandsLog    string     `json:"commands_log,omitempty"`
@@ -332,6 +342,15 @@ func (r RunState) Summary() RunSummary {
 	}
 	if r.Phases != nil && summary.Completed == summary.Total {
 		summary.Status = PhaseCompleted
+		if r.FinalReview && summary.Total > 0 {
+			switch r.FinalReviewVerdict {
+			case "":
+				summary.Status = PhasePending
+			case "pass":
+			default:
+				summary.Status = PhaseFailed
+			}
+		}
 	}
 	return summary
 }

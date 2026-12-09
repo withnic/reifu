@@ -228,6 +228,10 @@ func TestHelperAgentProcess(t *testing.T) {
 	// The phase prompt starts with the phase name; reifu appends its report instructions.
 	phase := strings.TrimSpace(strings.SplitN(strings.TrimSpace(text), "\n", 2)[0])
 	if role == "review" {
+		if strings.Contains(text, "Review the combined changes between Git commits ") {
+			fmt.Fprintln(os.Stdout, os.Getenv("REIFU_HELPER_VERDICT"))
+			os.Exit(0)
+		}
 		phase = strings.TrimPrefix(strings.SplitN(text, "\n", 2)[0], "# Phase ")
 		if !strings.Contains(text, "Implementation commit:") || !strings.Contains(text, "review instructions") {
 			t.Fatal("missing review prompt context")
@@ -415,7 +419,8 @@ func TestInspectStatusProject(t *testing.T) {
 func TestResolveAgent(t *testing.T) {
 	cfg := model.ReifuConfig{}
 	for name, want := range map[string][]string{
-		"claude": {"claude", "-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits"}, "codex": {"codex", "exec", "-s", "workspace-write", "-c",
+		"claude": {"claude", "-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits",
+			"--allowedTools", "Read(~/.cargo/registry/src/**)", "Read(~/go/pkg/mod/**)"}, "codex": {"codex", "exec", "-s", "workspace-write", "-c",
 			"sandbox_workspace_write.network_access=false", "-c", `approval_policy="never"`, "-"},
 		"gemini": {"gemini", "-p", ""}, "agy": {"agy", "--mode", "accept-edits", "--output-format", "stream-json", "--print={prompt}"},
 		"antigravity": {"agy", "--mode", "accept-edits", "--output-format", "stream-json", "--print={prompt}"},
@@ -472,7 +477,10 @@ func TestResolveReviewer(t *testing.T) {
 		name     string
 		readOnly []string
 	}{
-		{"claude", []string{"claude", "-p", "--output-format", "stream-json", "--verbose"}},
+		{"claude", []string{"claude", "-p", "--output-format", "stream-json", "--verbose", "--allowedTools",
+			"Read(~/.cargo/registry/src/**)", "Read(~/go/pkg/mod/**)",
+			"Bash(git diff)", "Bash(git diff --stat)", "Bash(git status)", "Bash(git status --short)",
+			"Bash(git ls-files)", "Bash(git ls-files --eol)", "Bash(git log)", "Bash(reifu link --check)", "Bash(reifu status)"}},
 		{"codex", []string{"codex", "exec", "-s", "read-only", "-c", "sandbox_workspace_write.network_access=true", "-c", "approval_policy=\"on-request\"", "-"}},
 		{"agy", []string{"agy", "--output-format", "stream-json", "--print={prompt}"}},
 		{"antigravity", []string{"agy", "--output-format", "stream-json", "--print={prompt}"}},
@@ -487,6 +495,9 @@ func TestResolveReviewer(t *testing.T) {
 			want, err := ResolveAgent(cfg, tc.name)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if tc.name == "claude" {
+				want.Argv = append(want.Argv, tc.readOnly[8:]...)
 			}
 			got, err = ResolveReviewer(cfg, tc.name, false)
 			if err != nil || !reflect.DeepEqual(got, want) {
@@ -730,6 +741,27 @@ func TestResumeReview(t *testing.T) {
 	if err != nil || second.State.RunID != first.State.RunID || second.State.Summary().Status != model.PhaseCompleted ||
 		second.State.Phases[0].ImplementCommit != first.State.Phases[0].ImplementCommit || strings.Contains(progress.String(), "starting 01_alpha (implement:") {
 		t.Fatalf("resume: %+v (%v)\n%s", second.State, err, progress)
+	}
+}
+
+func TestFinalReviewKeepsStartCommitAcrossResume(t *testing.T) {
+	opts, _ := fixture(t, true)
+	opts.Phase, opts.NoReview, opts.FinalReview = "01_alpha", true, true
+	base := gitOK(t, opts.Root, "rev-parse", "HEAD")
+	t.Setenv("REIFU_HELPER_MODE", "review-noop")
+	t.Setenv("REIFU_HELPER_VERDICT", "REIFU_REVIEW: fail")
+	failed, err := Run(context.Background(), opts)
+	if err == nil || failed.State == nil || failed.State.FinalReviewBase != base || failed.State.FinalReviewVerdict != VerdictFail ||
+		failed.State.Phases[0].Status != model.PhaseCompleted {
+		t.Fatalf("failed final review: %+v (%v)", failed.State, err)
+	}
+	head := gitOK(t, opts.Root, "rev-parse", "HEAD")
+	t.Setenv("REIFU_HELPER_VERDICT", "REIFU_REVIEW: pass")
+	opts.Phase, opts.NoReview, opts.FinalReview, opts.Resume = "", false, false, true
+	resumed, err := Run(context.Background(), opts)
+	if err != nil || resumed.State.FinalReviewBase != base || resumed.State.FinalReviewVerdict != VerdictPass ||
+		gitOK(t, opts.Root, "rev-parse", "HEAD") != head {
+		t.Fatalf("resumed final review: %+v (%v)", resumed.State, err)
 	}
 }
 

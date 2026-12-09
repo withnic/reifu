@@ -123,6 +123,15 @@ func (c CLI) setupProject(command string, args []string, requireNew bool) error 
 	if err := cfg.Validate(); err != nil {
 		return err
 	}
+	if len(cfg.Agents.Targets) > 0 {
+		first := string(cfg.Agents.Targets[0])
+		if cfg.Runner.EffectiveAgent() == "" {
+			cfg.Runner.Agent = first
+		}
+		if cfg.Runner.Reviewer == "" {
+			cfg.Runner.Reviewer = first
+		}
+	}
 	for _, target := range cfg.Links.Targets {
 		for _, entry := range template.EntryFiles {
 			if strings.EqualFold(path.Clean(strings.ReplaceAll(target, "\\", "/")), entry) {

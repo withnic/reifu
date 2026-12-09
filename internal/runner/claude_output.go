@@ -18,6 +18,10 @@ type outputParser interface {
 	finish() agyOutputOutcome
 }
 
+type claudePermissionError struct{ message string }
+
+func (e *claudePermissionError) Error() string { return e.message }
+
 // usesClaudeStream reports whether a Claude command prints stream-json.
 func usesClaudeStream(a AgentCommand) bool {
 	if a.Name != "claude" {
@@ -302,7 +306,7 @@ func (p *claudeOutputParser) finish() agyOutputOutcome {
 		for i, c := range refused {
 			quoted[i] = fmt.Sprintf("%q", c)
 		}
-		outcome.Err = fmt.Errorf("claude was denied permission(s) it needed: %s; add the needed patterns to permissions.allow_commands in .reifu.jsonc (or allow the edits) and run reifu run --resume", strings.Join(quoted, ", "))
+		outcome.Err = &claudePermissionError{message: fmt.Sprintf("claude was denied permission(s) it needed: %s; add the needed patterns to permissions.allow_commands in .reifu.jsonc (or allow the edits) and run reifu run --resume", strings.Join(quoted, ", "))}
 	}
 	outcome.HasStructuredResponse = p.streamedText
 	return outcome

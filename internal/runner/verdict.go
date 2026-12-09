@@ -54,6 +54,7 @@ const implementReportInstruction = `
 ## 実装の報告（reifu が読みます）
 
 このフェーズを最後まで実装できなかったときは、残ったことを書いたうえで、返答の最後の行に ` + "`REIFU_IMPLEMENT: incomplete`" + ` と書いてください。reifu はコミットの前で止めます。
+最後まで実装できたときは、返答の最後の行に ` + "`REIFU_IMPLEMENT: complete`" + ` と書いてください。
 `
 
 // ReviewFailedError stops a phase whose review did not pass.

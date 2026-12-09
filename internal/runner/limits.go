@@ -33,7 +33,7 @@ type ActiveLimitError struct {
 }
 
 func (e *ActiveLimitError) Error() string {
-	when := "(reset time unknown)"
+	when := "(reset time unknown, detected " + FormatLimitTime(e.Limit.DetectedAt) + ")"
 	if e.Limit.Until != nil {
 		when = "until " + FormatLimitTime(*e.Limit.Until)
 	}
@@ -71,7 +71,7 @@ func (e *execution) checkLimits() error {
 		fmt.Fprintf(e.Diagnostics, "warning: %v\n", err)
 	}
 	agents := []AgentCommand{e.implementer}
-	if !e.run.NoReview {
+	if !e.run.NoReview || e.run.FinalReview {
 		agents = append(agents, e.reviewer)
 	}
 	for _, a := range agents {
