@@ -548,3 +548,59 @@ func TestPlainBareCloneAndExplicitHub(t *testing.T) {
 		}
 	}
 }
+
+func TestRemoveSkillLinks(t *testing.T) {
+	root := t.TempDir()
+	if n, err := removeSkillLinks(root); err != nil || n != 0 {
+		t.Fatalf("without state: removed %d, err %v", n, err)
+	}
+	for _, dir := range []string{".agents/skills/linked", ".agents/skills/copied", ".claude/skills"} {
+		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(dir)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"linked", "copied"} {
+		if err := os.WriteFile(filepath.Join(root, ".agents", "skills", name, "SKILL.md"), []byte("skill\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := fsx.EnsureDirLink(root, ".agents/skills/linked", ".claude/skills/linked", model.LinkModeAuto, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fsx.EnsureDirLink(root, ".agents/skills/copied", ".claude/skills/copied", model.LinkModeCopy, false); err != nil {
+		t.Fatal(err)
+	}
+	state, err := json.Marshal(model.ReifuState{ManagedSkills: map[string][]string{".claude/skills": {"linked", "copied", "missing"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".reifu.state.json"), state, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	n, err := removeSkillLinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, linked, _ := fsx.InspectDirEntry(root, ".claude/skills/linked")
+	wantRemoved := 1
+	if !linked {
+		// Without link support EnsureDirLink falls back to a copy, which stays.
+		if _, err := os.Lstat(filepath.Join(root, ".claude", "skills", "linked")); err == nil {
+			wantRemoved = 0
+		}
+	}
+	if n != wantRemoved {
+		t.Fatalf("removed %d links, want %d", n, wantRemoved)
+	}
+	if wantRemoved == 1 {
+		if _, err := os.Lstat(filepath.Join(root, ".claude", "skills", "linked")); !os.IsNotExist(err) {
+			t.Fatalf("skill link remains: %v", err)
+		}
+	}
+	for _, kept := range []string{".agents/skills/linked/SKILL.md", ".agents/skills/copied/SKILL.md", ".claude/skills/copied/SKILL.md"} {
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(kept))); err != nil {
+			t.Fatalf("%s was removed: %v", kept, err)
+		}
+	}
+}
