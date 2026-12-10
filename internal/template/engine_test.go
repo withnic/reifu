@@ -63,12 +63,19 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 					t.Errorf("comment rules missing %q", phrase)
 				}
 			}
+			// Test design (037 §2.1): the spec carries it, phases cite its IDs, and both reviews check it.
+			addFeatureTestDesign := []string{"**テスト設計**（必須）", "`T1`・`T2`", "差し替えるもの", "**手動確認**", "`full（固定）`", "1 段階だけ下げる",
+				"テスト設計の ID（例: `T3`〜`T5`）", "テスト設計のすべての ID を、いずれかのフェーズに割り当てる"}
+			specReviewTestDesign := []string{"仕様書にテスト設計があり、受け入れ基準のすべてがいずれかのテストまたは手動確認に対応しているか",
+				"実時間を待たない形か", "テスト設計のすべての ID が、いずれかのフェーズの完了条件に割り当てられているか", "手動確認に回した項目に理由と手順があるか"}
 			for path, phrases := range map[string][]string{
 				"docs/adr/README.md":             {"NNN_<topic>.md", "Date:", "## Status", "## Context", "## Decision", "## Consequences", "Superseded by ADR-NNN", "docs/design/03_architecture.md"},
 				"docs/design/03_architecture.md": {"## 6. ハマりどころ・環境制約メモ", "docs/adr/", "├── adr/"},
 				"prompts/phase0.md":              {"docs/adr/001_*.md", "`docs/adr/`、"},
-				"prompts/add_feature.md":         {"docs/adr/"},
-				"prompts/review.md":              {"docs/adr/", "`CORE.md` §5 のコメントの決まり"},
+				"prompts/add_feature.md":         append([]string{"docs/adr/"}, addFeatureTestDesign...),
+				"prompts/spec_review.md":         specReviewTestDesign,
+				"prompts/review.md": {"docs/adr/", "`CORE.md` §5 のコメントの決まり", "偽の時計",
+					"割り当てられた ID のテストが、書かれた置き場所・種別・差し替え方で実装されているか", "テスト設計のない古い仕様書では従来どおり"},
 			} {
 				for _, phrase := range phrases {
 					if !bytes.Contains(files[path], []byte(phrase)) {
@@ -84,9 +91,22 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, phrase := range []string{"--no-docs", "docs/adr/", "共通規範が ADR を指定するプロジェクトでは作成", "旧構成では従来の `docs/design/03_architecture.md` に書く"} {
+			for _, phrase := range append([]string{"--no-docs", "docs/adr/", "共通規範が ADR を指定するプロジェクトでは作成", "旧構成では従来の `docs/design/03_architecture.md` に書く"}, addFeatureTestDesign...) {
 				if !bytes.Contains(guide, []byte(phrase)) {
 					t.Errorf("FeatureGuide missing %q", phrase)
+				}
+			}
+			reviewGuide, err := FeatureGuide(cfg, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			checks, _, found := bytes.Cut(reviewGuide, []byte("## プロジェクト固有の確認観点"))
+			if !found {
+				t.Error("FeatureGuide(review) lacks the project-specific heading")
+			}
+			for _, phrase := range specReviewTestDesign {
+				if !bytes.Contains(checks, []byte(phrase)) {
+					t.Errorf("FeatureGuide(review) missing %q before the project-specific heading", phrase)
 				}
 			}
 			if _, exists := files[SubagentPath]; exists {

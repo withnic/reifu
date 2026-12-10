@@ -114,7 +114,7 @@ reifu feature --agent codex
 
 位置引数・`--file`・標準入力のいずれかで要件を渡します。端末で要件を省略すると入力案内が出ます。質問にも続けて回答でき、単独の `.`、空行 2 回、または EOF で複数行の入力を確定します。回答前に終了したときは `reifu feature --resume` で質問に戻れます。要件・回答ファイルは 256 KiB 以下の UTF-8 テキストを使用してください。`--dir` で別のプロジェクトを指定しても、ファイルの相対パスは呼び出し元のディレクトリを基準に解決します。
 
-設計担当は `prompts/add_feature.md` をもとに `docs/specs/` の仕様書、`docs/design/` の更新、`prompts/phases/` の実装フェーズを作成します。`prompts/spec_review.md` に仕様・設計の観点を、`prompts/review.md` に実装コードの観点を追記できます。既定ではレビューの指摘が設計担当または実装担当へ差し戻されます。`--review-retries` で回数を指定でき、`--fix` を付けるとレビューワーが直接修正します。
+設計担当は `prompts/add_feature.md` をもとに `docs/specs/` の仕様書、`docs/design/` の更新、`prompts/phases/` の実装フェーズを作成します。仕様書には受け入れ基準とテストを `T1` などの ID で対応づけた「テスト設計」を含め、各フェーズの完了条件はそのフェーズで書くテストの ID を引きます。`prompts/spec_review.md` に仕様・設計の観点を、`prompts/review.md` に実装コードの観点を追記できます。既定ではレビューの指摘が設計担当または実装担当へ差し戻されます。`--review-retries` で回数を指定でき、`--fix` を付けるとレビューワーが直接修正します。
 
 `reifu feature` は設計レビュー合格後に成果物をコミットします（手動でコミットする場合は `--no-commit`）。作成したフェーズは `reifu run --agent codex --reviewer claude` で実装します（既定で完了済みフェーズはスキップされます）。`--phase` で 1 件、`--from` で指定フェーズ以降を選べ、完了済みフェーズを強制的に再実行したい場合は `--force` を付けます。進捗やコードレビューの結果は `reifu logs` と `reifu logs --review` で確認できます。
 

@@ -561,3 +561,29 @@ func TestFeatureDeletedFiles(t *testing.T) {
 		t.Fatalf("%+v", f.session)
 	}
 }
+
+// TestFeaturePromptMentionsTestDesign checks reifu's own prompts carry the test design of spec 037 §2.1.
+func TestFeaturePromptMentionsTestDesign(t *testing.T) {
+	root := filepath.Join("..", "..")
+	for rel, phrases := range map[string][]string{
+		addFeaturePrompt: {"**テスト設計**（必須", "`T1`・`T2`", "差し替えるもの", "**手動確認**", "`full（固定）`", "1 段階だけ下げる",
+			"テスト設計の ID（例: `T3`〜`T5`）", "テスト設計のすべての ID を、いずれかのフェーズに割り当てる"},
+		specReviewPrompt: {"仕様書にテスト設計があり、受け入れ基準のすべてがいずれかのテストまたは手動確認に対応しているか",
+			"実時間を待たない形か", "テスト設計のすべての ID が、いずれかのフェーズの完了条件に割り当てられているか", "手動確認に回した項目に理由と手順があるか"},
+		reviewPrompt: {"実時間を長く待つテスト禁止", "割り当てられた ID のテストが、書かれた置き場所・種別・差し替え方で実装されているか",
+			"テスト設計のない古い仕様書では従来どおり"},
+	} {
+		content, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, phrase := range phrases {
+			if !strings.Contains(string(content), phrase) {
+				t.Errorf("%s missing %q", rel, phrase)
+			}
+		}
+	}
+	if !strings.Contains(featureProtocolInstruction, "仕様書（テスト設計を含む）") {
+		t.Errorf("featureProtocolInstruction does not mention the test design:\n%s", featureProtocolInstruction)
+	}
+}
