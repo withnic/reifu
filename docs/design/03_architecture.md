@@ -87,6 +87,7 @@ reifu/
 │   │   ├── lessons.go                  # レビュー知見の読み込み・自動注入・履歴収集
 │   │   ├── lessons_extract.go          # 過去レビューからの知見抽出・検証・コミット
 │   │   ├── steps.go                    # 実装・レビュー各ステップ、子プロセス起動・ストリーミング・ハートビート
+│   │   ├── review_mode.go              # レビューモードの見直し（要求の採用規則・差分の行数と保護パスの事実確認。仕様 037）
 │   │   ├── agents.go                   # claude / codex / gemini / agy 起動コマンド解決（読み取り専用レビュー対応）
 │   │   ├── agy_output.go               # agy stream-json / json 解析・失敗判定・コマンド履歴抽出
 │   │   ├── git.go                      # ローカル git status / add(除外pathspec付き) / commit / diff --stat
@@ -264,6 +265,7 @@ reifu/
 * **エージェントのパス解決**: `runner.agents` の先頭要素は、名前だけなら `PATH` から探す。相対パス（`./scripts/agent` 等）は、エージェントの作業ディレクトリと同じプロジェクトルートを基準に解決する。
 * **再開時の作業ツリー**: `--resume` でも未コミット変更の検査は省かない。失敗したステップが残した変更をそのままコミットしないよう、確認した上で `--allow-dirty` を付けて再開する。再開時の `no_review` / `no_commit` は `.reifu.run.json` に記録した値を使う。
 * **実行対象の選択と台帳更新**: 既定の `reifu run`（`selectPendingPhases`、`--force` なし）、`status --json`（`InspectStatus` の `runner.pending_phases`）、および `reifu phase list`（`ListPhases`）は共通の判定処理（`decidePhases`）を使い、Git 管理の台帳 `prompts/phases/completed.json`（時刻 `at`）と全ラン履歴（`.reifu.run.json` および `.reifu/runs/<run_id>/run.json`、同一 `run_id` はチェックポイント優先、`started_at` 降順・同値は `run_id` 降順）のうち新しい方で各フェーズの完了状態を決定する（大文字小文字非区別、同値は台帳優先）。破損した `run.json` は停止せずスキップする（`run` は stderr に 1 行ずつ警告、`status` は無警告）。破損した台帳は `status` では飛ばし、`run` と `phase` は上書き防止のため Exit 1 とする。既定の `reifu run` は選んだ範囲の未完了フェーズだけを実行・記録し、`--force` 指定時のみ完了済みフェーズも再実行する。ランの各出力と終了コマンドは、その記録を共通の集計元とする。フェーズ完了時は `prompts/phases/completed.json` をアトミック更新し（台帳未存在時は先にラン履歴から `source: "history"` を取り込む）、そのフェーズの最後のコミット（レビュー修正コミット、`--no-review` 時は実装コミット）に含める。`reifu phase mark` / `unmark` は `git commit -- prompts/phases/completed.json` で台帳ファイルのみを単独コミットし、作業ツリー内の他変更には触れない。
+* **レビューモードの見直し**（仕様 037・ADR-031）: フェーズのレビューモード（`full` / `light` / `none`、`（固定）`）は新しいランの開始時に読む。実装担当の `REIFU_REVIEW_MODE:` は `implement_commit` の手順でゲートとコミット前スキャンを通ったあと、台帳の記録と実装のコミットの前に 1 回だけ判断する（採用が `none` なら台帳を実装のコミットに入れるため）。要求はエージェント自身の返答（`agentAnswer`）から読み、標準エラーにエコーされたプロンプトからは読まない。下げる要求は `base_commit` から作業ツリーまでの差分（textconv・外部 diff・replace refs を無効にした `git --no-replace-objects diff --numstat` と、上限を超えた時点で読むのをやめる未追跡ファイル）の行数・バイナリの有無・保護パスで確かめ、`base_commit` が進まない `--no-commit` のランでは下げない。判断は `review_mode_decision` に保存して再開で使い回す。採用規則と保護パスの照合は Git に依存しない純粋な関数にし、Git からの事実の取得と分けてテストする。
 * **コミット済みチェックポイント**: コミット直前に `commit_base`（その時点の HEAD）を保存する。コミット後・状態保存前に中断された場合、再開時に HEAD の親とコミット件名が一致すればそのコミットを再利用し、二重コミットしない。
 * **通知** — ランナーは `--notify` と `runner.notify` から通知のタイミングを決め、`internal/sysenv` が本文をサニタイズして OS ごとの通知を送る。Windows は MessageBeep と OSC 9、macOS は端末ベルと `osascript`、Linux / WSL2 は端末ベルと `notify-send` を使う。端末向けの出力は標準エラーが端末の場合に限る。Windows の OSC 9 は、コンソールの VT 処理（`ENABLE_VIRTUAL_TERMINAL_PROCESSING`）を有効にできた場合だけ書き込み、書き込み後に元のモードへ戻す（旧コンソールにエスケープが生のまま表示されるのを防ぐ）。通知処理はベストエフォートで、外部コマンドは最大 3 秒で打ち切る。`--dry-run`、`CI`、`REIFU_NO_NOTIFY` は通知を抑止する。
 
