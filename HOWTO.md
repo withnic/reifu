@@ -606,7 +606,7 @@ reifu run --agent codex --reviewer claude       # 異種ツールでのクロス
 reifu run --agent agy --reviewer gemini
 ```
 
-フェーズファイルの最初の節より前に `* **レビュー**: full`、`light`、`none` を指定できます。省略時は通常のレビューです。`light` は差分の要点と完了条件を確認し、差し戻しを最大 1 回にします。`none` はそのフェーズのレビューを省略します。`--final-review` を付けると、全フェーズ完了後にラン開始時から終了時までのコミットをまとめてレビューし、レポートを `final_review.md` に保存します。
+フェーズファイルの最初の節より前に `* **レビュー**: full`、`light`、`none` を指定できます。省略時は通常のレビューです。`light` は差分の要点と完了条件を確認し、差し戻しを最大 1 回にします。`none` はそのフェーズのレビューを省略します。値の後ろに `（固定）`・`(固定)`・`(locked)` を付けると固定になり（例: `* **レビュー**: full（固定）`）、実装担当はそのモードを下げられません。`--no-review` でなければ、実装担当は実装の報告に `REIFU_REVIEW_MODE: full`・`light`・`none` の行を書いてモードの見直しを求められます（reifu は実装担当自身の返答だけを読みます）。上げる要求はいつでも採り（`prompts/review.md` がなければ `full` の要求は `light` に留めます）、下げる要求は設計時から 1 段階だけ、固定でなく、`base_commit` から作業ツリーまでの差分の追加＋削除が `workflow.review_downgrade_max_lines`（既定 `200`、`0`〜`100000`）以下で、バイナリの変更がなく、保護パス（組み込みの `.reifu.jsonc`・`prompts/review.md`・`prompts/phases/**` と `workflow.review_protected_paths` のパターン。`/**` で終わるパターンは配下すべて）に触れないときだけ採ります。`--no-commit` のランでは差分を測れないため下げられません。判断はラン記録の `review_mode_decision` と標準エラーの 1 行（例: `review mode 47_xxx: light -> none`）に残り、`--resume` ではその判断を使います。`--final-review` を付けると、全フェーズ完了後にラン開始時から終了時までのコミットをまとめてレビューし、レポートを `final_review.md` に保存します。
 
 フェーズ失敗時に記録した作業ツリーの状態と一致すれば、`reifu run --resume` で未コミットの変更も引き継ぎます。失敗後にファイルを編集した場合や状態を記録できなかった場合は、差分を確認してから `--allow-dirty` を指定します。
 

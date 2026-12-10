@@ -72,6 +72,15 @@
       "/reifu",
       "/reifu.exe",
       "*.exe"
+    ],
+    // 実装担当がレビューを下げられないパス（境界・永続化・ロック。仕様 037）
+    "review_protected_paths": [
+      "internal/fsx/**",
+      "internal/sysenv/**",
+      "internal/syncer/**",
+      "internal/model/run_state.go",
+      "internal/model/state.go",
+      "internal/runner/ledger.go"
     ]
   },
   "worktree": {

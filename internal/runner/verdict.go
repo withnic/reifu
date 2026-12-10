@@ -14,6 +14,8 @@ const (
 	implementReportKey    = "REIFU_IMPLEMENT:"
 	implementIncompleteAt = "incomplete"
 	failReasonKey         = "FAIL_REASON:"
+	// markerReasonMaxRunes caps the reason taken from the lines before a report line.
+	markerReasonMaxRunes = 300
 
 	VerdictPass = "pass"
 	VerdictFail = "fail"
@@ -116,8 +118,8 @@ func lastMarker(output, key string) (value, reason string, found bool) {
 		}
 	}
 	reason = strings.Join(before, " / ")
-	if r := []rune(reason); len(r) > 300 {
-		reason = string(r[:300]) + "…"
+	if r := []rune(reason); len(r) > markerReasonMaxRunes {
+		reason = string(r[:markerReasonMaxRunes]) + "…"
 	}
 	return value, reason, true
 }
