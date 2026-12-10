@@ -186,18 +186,18 @@
 - [x] `prompts/spec_review.md` とテンプレートが、テスト設計の網羅・実時間を待たない形・フェーズへの割り当ての漏れを確かめさせる（T11・T12）。
 - [x] `prompts/review.md` とテンプレートが、テスト設計どおりにテストが書かれたかを確かめさせる（T11・T12）。
 - [x] `featureProtocolInstruction` と `HOWTO.md` の設計担当の説明がテスト設計に触れる（T12）。
-- [ ] `（固定）`・`(固定)`・`(locked)` を受け付け、それ以外の後ろの文字はエラー。固定は記録され、再開で使われる（T1・T10）。
-- [ ] `REIFU_REVIEW_MODE` を `implement` のエージェント自身の返答からだけ読み、エコーされたプロンプトからは読まない（T2・T10）。
-- [ ] 上げるのはいつでも可、下げるのは 1 段階だけ。2 段階以上・固定・事実を取れない・保護パス・バイナリ・行数超過では下げない。`prompts/review.md` がなければ `full` の要求は `light` に留める（T3・T4・T5・T8・T9）。
-- [ ] 差分の行数は textconv・外部 diff・replace refs に左右されず、未追跡ファイルは上限を超えた時点で読むのをやめる（T5）。
-- [ ] `--no-commit` のランでは下げる要求を `facts_unavailable` で却下する（T8）。
-- [ ] すべて `none` のランでも、`implement` から始まり上げる可能性があればレビュー担当の実行ファイルを `preflight` で確かめる（T9）。
-- [ ] `prompts/review.md` の確認は `full`（または空）のフェーズと `--final-review` に限り、`review_prompt_missing` で `light` に留めたフェーズは `prompts/review.md` がないまま再開できる（T9）。
-- [ ] `workflow.review_downgrade_max_lines`（既定 200）と `workflow.review_protected_paths` を検証する（T6）。
-- [ ] 判断はゲートとスキャンのあと・実装のコミットの前に 1 回だけ。採用が `none` なら台帳を実装のコミットに含め、レビューを呼ばない（T7）。
-- [ ] `none` から上げたときレビューが走る（T9）。
-- [ ] 判断を `review_mode_decision` と標準エラーの 1 行に残し、`--resume` で使い回す（T8・T10）。
-- [ ] 書かないエージェント・既存のフェーズファイル・古いラン記録で今と同じ動き（T10）。
+- [x] `（固定）`・`(固定)`・`(locked)` を受け付け、それ以外の後ろの文字はエラー。固定は記録され、再開で使われる（T1・T10）。
+- [x] `REIFU_REVIEW_MODE` を `implement` のエージェント自身の返答からだけ読み、エコーされたプロンプトからは読まない（T2・T10）。
+- [x] 上げるのはいつでも可、下げるのは 1 段階だけ。2 段階以上・固定・事実を取れない・保護パス・バイナリ・行数超過では下げない。`prompts/review.md` がなければ `full` の要求は `light` に留める（T3・T4・T5・T8・T9）。
+- [x] 差分の行数は textconv・外部 diff・replace refs に左右されず、未追跡ファイルは上限を超えた時点で読むのをやめる（T5）。
+- [x] `--no-commit` のランでは下げる要求を `facts_unavailable` で却下する（T8）。
+- [x] すべて `none` のランでも、`implement` から始まり上げる可能性があればレビュー担当の実行ファイルを `preflight` で確かめる（T9）。
+- [x] `prompts/review.md` の確認は `full`（または空）のフェーズと `--final-review` に限り、`review_prompt_missing` で `light` に留めたフェーズは `prompts/review.md` がないまま再開できる（T9）。
+- [x] `workflow.review_downgrade_max_lines`（既定 200）と `workflow.review_protected_paths` を検証する（T6）。
+- [x] 判断はゲートとスキャンのあと・実装のコミットの前に 1 回だけ。採用が `none` なら台帳を実装のコミットに含め、レビューを呼ばない（T7）。
+- [x] `none` から上げたときレビューが走る（T9）。
+- [x] 判断を `review_mode_decision` と標準エラーの 1 行に残し、`--resume` で使い回す（T8・T10）。
+- [x] 書かないエージェント・既存のフェーズファイル・古いラン記録で今と同じ動き（T10）。
 - [x] reifu 自身の `.reifu.jsonc` に保護パスを足し、`HOWTO.md`・`docs/design/02`・`03`・ADR-031 が本仕様と一致する（M2）。
 - [ ] 実際のエージェントで `REIFU_REVIEW_MODE` の書き込みと判断の表示を手動で確かめた（M1）。
 
