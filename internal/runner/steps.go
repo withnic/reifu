@@ -76,6 +76,9 @@ func (e *execution) runPhase(ctx context.Context, i int, p *model.PhaseRunRecord
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	// The implementer's review mode request lives in memory until it is
+	// decided; a resumed implement_commit has none (spec 037 §2.4).
+	var reviewRequest *reviewModeRequest
 	if step == implementStep {
 		p.Agent = e.implementer.Name
 		if e.gitRepo && p.BaseCommit == "" {
@@ -88,9 +91,11 @@ func (e *execution) runPhase(ctx context.Context, i int, p *model.PhaseRunRecord
 		if err := e.transition(p, model.PhaseImplementing, implementStep); err != nil {
 			return err
 		}
-		if err := e.implement(ctx, i, p); err != nil {
+		request, err := e.implement(ctx, i, p)
+		if err != nil {
 			return err
 		}
+		reviewRequest = request
 		step = implementCommitStep
 		if err := e.beforeCommit(ctx, p, model.PhaseImplementing, step); err != nil {
 			return err
@@ -103,6 +108,11 @@ func (e *execution) runPhase(ctx context.Context, i int, p *model.PhaseRunRecord
 		if err := e.scanBeforeCommit(ctx, i, p, implementCommitStep); err != nil {
 			return err
 		}
+		// Decide before the ledger: an adopted none puts it in this commit.
+		if err := e.applyReviewModeRequest(ctx, p, reviewRequest); err != nil {
+			return err
+		}
+		noReview = e.run.NoReview || p.ReviewMode == "none"
 		if noReview {
 			// The implementation commit is the phase's last commit.
 			if err := e.recordCompleted(p); err != nil {
@@ -318,52 +328,63 @@ func (e *execution) stat(ctx context.Context, base string) (string, error) {
 	}
 	return worktreeStat(ctx, e.Root, "")
 }
-func (e *execution) implement(ctx context.Context, i int, p *model.PhaseRunRecord) error {
+
+// implement runs the implementer and returns its review mode request, if any.
+func (e *execution) implement(ctx context.Context, i int, p *model.PhaseRunRecord) (*reviewModeRequest, error) {
 	prompt, err := readText(e.Root, p.File)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	path, err := projectPath(e.Root, p.ImplementLog)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if info, err := os.Lstat(path); err == nil {
 		if !info.Mode().IsRegular() {
-			return fmt.Errorf("append log %q: target must be a regular file", path)
+			return nil, fmt.Errorf("append log %q: target must be a regular file", path)
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
+		return nil, err
 	}
 	log, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	_, err = fmt.Fprintf(log, "[%s] %s (%s)\n", time.Now().UTC().Format(time.RFC3339), p.File, e.implementer.Name)
 	var hasOutput bool
 	capture := &outputCapture{}
+	var answer agentAnswer
 	if err == nil {
-		hasOutput, err = e.agent(ctx, i, p, implementStep, e.implementer, e.implementPath, p.ImplementLog, prompt, io.MultiWriter(log, capture))
+		hasOutput, err = e.agentWithAnswer(ctx, i, p, implementStep, e.implementer, e.implementPath, p.ImplementLog, prompt, io.MultiWriter(log, capture), &answer)
 	}
 	if err := errors.Join(checkBlocked(e.Root), err, log.Close()); err != nil {
-		return err
+		return nil, err
 	}
 	if incomplete, reason := reportsIncomplete(capture.String()); incomplete {
-		return &ImplementIncompleteError{Reason: reason, Log: p.ImplementLog}
+		return nil, &ImplementIncompleteError{Reason: reason, Log: p.ImplementLog}
 	}
 	p.ImplementDiff, err = e.stat(ctx, p.BaseCommit)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if e.gitRepo && strings.TrimSpace(p.ImplementDiff) == "" && !hasOutput {
 		advanced, headErr := e.headIfAdvanced(ctx, p.BaseCommit)
 		if headErr != nil {
-			return headErr
+			return nil, headErr
 		}
 		if advanced == "" {
-			return fmt.Errorf("%s with %q in %q: agent exited 0 with no repository changes and no output", implementStep, e.implementer.Name, e.Root)
+			return nil, fmt.Errorf("%s with %q in %q: agent exited 0 with no repository changes and no output", implementStep, e.implementer.Name, e.Root)
 		}
 	}
-	return nil
+	if e.run.NoReview {
+		return nil, nil
+	}
+	// Only the agent's own answer: codex echoes the prompt to stderr.
+	request, found := parseReviewModeRequest(firstSet(answer.response, answer.text.String()))
+	if !found {
+		return nil, nil
+	}
+	return &request, nil
 }
 
 func reviewAttempt(p *model.PhaseRunRecord, step string) int {
@@ -505,9 +526,18 @@ func (e *execution) banner(i int, p *model.PhaseRunRecord, step string, a AgentC
 }
 
 func (e *execution) agent(ctx context.Context, i int, p *model.PhaseRunRecord, step string, a AgentCommand, executable, path string, prompt []byte, log io.Writer) (bool, error) {
+	return e.agentWithAnswer(ctx, i, p, step, a, executable, path, prompt, log, nil)
+}
+
+// agentWithAnswer is agent with a non-nil answer receiving the agent's own text.
+func (e *execution) agentWithAnswer(ctx context.Context, i int, p *model.PhaseRunRecord, step string, a AgentCommand, executable, path string, prompt []byte, log io.Writer, answer *agentAnswer) (bool, error) {
 	instruction := ""
 	if step == implementStep || step == reviewFixStep {
 		instruction = implementReportInstruction
+	}
+	if step == implementStep && !e.run.NoReview {
+		instruction = reviewModeInstruction(p.ReviewMode, p.ReviewModeLocked, e.run.NoCommit,
+			e.Config.Workflow.EffectiveReviewDowngradeMaxLines()) + instruction
 	}
 	if step == implementStep {
 		prompt = bytes.TrimRight(prompt, "\n")
@@ -522,7 +552,7 @@ func (e *execution) agent(ctx context.Context, i int, p *model.PhaseRunRecord, s
 	if err != nil {
 		return false, err
 	}
-	return e.agentWithInstruction(ctx, i, p, step, a, executable, path, prompt, log, instruction, reviewAttempt(p, step), nil)
+	return e.agentWithInstruction(ctx, i, p, step, a, executable, path, prompt, log, instruction, reviewAttempt(p, step), answer)
 }
 
 // agentAnswer separates what the agent itself wrote from the combined log,

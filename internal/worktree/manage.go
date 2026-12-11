@@ -2,9 +2,12 @@ package worktree
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
+	"path"
 	"slices"
 	"strings"
 	"unicode"
@@ -76,11 +79,18 @@ func Remove(ctx context.Context, opts RemoveOptions) (model.WorktreeRemoveResult
 		result.BranchDeleted = deleteBranch
 		return result, nil
 	}
+	unlinked, err := removeSkillLinks(target)
+	if err != nil {
+		return result, fmt.Errorf("remove skill links in worktree %q: %w", entry.Path, err)
+	}
 	args := []string{"worktree", "remove"}
 	if opts.Force {
 		args = append(args, "--force")
 	}
 	if _, err := git(ctx, repo.Dir, append(args, "--", entry.Path)...); err != nil {
+		if unlinked > 0 {
+			return result, fmt.Errorf("%w; its skill links were already removed, so run reifu link in %q to restore them", err, entry.Path)
+		}
 		return result, err
 	}
 	// Git for Windows can leave behind junctions and their parent directories.
@@ -101,6 +111,58 @@ func Remove(ctx context.Context, opts RemoveOptions) (model.WorktreeRemoveResult
 	}
 	return result, nil
 }
+
+// removeSkillLinks removes the skill links recorded in the worktree's
+// .reifu.state.json, leaving their sources alone. Git for Windows deletes a
+// worktree in name order: it removes the link sources (.agents/skills/...)
+// first, then fails on the now dangling junctions (.claude/skills/...) and
+// leaves the rest of the worktree behind after unregistering it.
+func removeSkillLinks(root string) (int, error) {
+	const name = ".reifu.state.json"
+	statePath, err := fsx.PathWithoutLinks(root, name)
+	if err != nil {
+		return 0, err
+	}
+	info, err := os.Lstat(statePath)
+	if os.IsNotExist(err) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > maxStateSize {
+		return 0, fmt.Errorf("%s is not a regular file of at most %d bytes", statePath, maxStateSize)
+	}
+	data, err := os.ReadFile(statePath)
+	if err != nil {
+		return 0, err
+	}
+	var state model.ReifuState
+	if err := json.Unmarshal(data, &state); err != nil {
+		return 0, fmt.Errorf("parse %s: %w", statePath, err)
+	}
+	removed := 0
+	for _, dir := range slices.Sorted(maps.Keys(state.ManagedSkills)) {
+		for _, skill := range state.ManagedSkills[dir] {
+			target := path.Join(dir, skill)
+			_, linked, err := fsx.InspectDirEntry(root, target)
+			if err != nil {
+				return removed, err
+			}
+			if !linked {
+				continue
+			}
+			if err := fsx.RemoveDirLink(root, target); err != nil {
+				return removed, fmt.Errorf("remove skill link %s: %w", target, err)
+			}
+			removed++
+		}
+	}
+	return removed, nil
+}
+
+// maxStateSize bounds the .reifu.state.json read before removing a worktree.
+const maxStateSize = 4 << 20
 
 func isProtectedBranch(ctx context.Context, repo Repo, cfg model.WorktreeConfig, branch string) bool {
 	if slices.Contains(cfg.EffectiveProtectedBranches(), branch) {

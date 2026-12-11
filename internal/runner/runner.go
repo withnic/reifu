@@ -170,6 +170,10 @@ func (e *execution) snapshot() *model.RunState {
 			state.Phases[i].CommitBase = &value
 		}
 		state.Phases[i].DeniedCommands = slices.Clone(state.Phases[i].DeniedCommands)
+		if decision := state.Phases[i].ReviewModeDecision; decision != nil {
+			value := *decision
+			state.Phases[i].ReviewModeDecision = &value
+		}
 	}
 	return &state
 }
@@ -495,11 +499,11 @@ func (e *execution) prepare() error {
 		}
 		for i := range e.run.Phases {
 			phase := &e.run.Phases[i]
-			mode, err := phaseReviewMode(e.Root, phase.File)
+			mode, locked, err := phaseReviewMode(e.Root, phase.File)
 			if err != nil {
 				return err
 			}
-			phase.ReviewMode = mode
+			phase.ReviewMode, phase.ReviewModeLocked = mode, locked
 		}
 	}
 	if e.run.FinalReview && e.run.NoCommit {
@@ -539,14 +543,21 @@ func (e *execution) prepare() error {
 	if err != nil {
 		return err
 	}
+	// Any pending phase may be raised into a review (spec 037 §2.6), but only
+	// full reviews and the final review read prompts/review.md.
 	phaseReviews := !e.run.NoReview && slices.ContainsFunc(e.run.Phases, func(phase model.PhaseRunRecord) bool {
-		return phase.Status != model.PhaseCompleted && phase.ReviewMode != "none"
+		return phase.Status != model.PhaseCompleted
+	})
+	fullReviews := !e.run.NoReview && slices.ContainsFunc(e.run.Phases, func(phase model.PhaseRunRecord) bool {
+		return phase.Status != model.PhaseCompleted && (phase.ReviewMode == "full" || phase.ReviewMode == "")
 	})
 	if phaseReviews || e.run.FinalReview {
 		e.reviewer, err = ResolveReviewer(e.Config, e.run.Reviewer, !e.run.ReviewFix)
 		if err != nil {
 			return err
 		}
+	}
+	if fullReviews || e.run.FinalReview {
 		if err := requireFile(e.Root, reviewPrompt); err != nil {
 			return err
 		}
@@ -579,30 +590,42 @@ func (e *execution) prepare() error {
 	return nil
 }
 
-func phaseReviewMode(root, file string) (string, error) {
+// reviewModeLockSuffixes follow a review mode to forbid lowering it (spec 037).
+var reviewModeLockSuffixes = []string{"（固定）", "(固定)", "(locked)"}
+
+// phaseReviewMode reads the phase file's review mode and whether it is locked.
+func phaseReviewMode(root, file string) (string, bool, error) {
 	body, err := readText(root, file)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	for _, line := range strings.Split(string(body), "\n") {
 		line = strings.TrimSpace(line)
-		mode, found := strings.CutPrefix(line, "* **レビュー**:")
+		value, found := strings.CutPrefix(line, "* **レビュー**:")
 		if !found {
-			mode, found = strings.CutPrefix(line, "* **Review**:")
+			value, found = strings.CutPrefix(line, "* **Review**:")
 		}
 		if found {
-			switch mode = strings.TrimSpace(mode); mode {
-			case "full", "light", "none":
-				return mode, nil
-			default:
-				return "", fmt.Errorf("%s: invalid review mode %q (use full, light, or none)", file, mode)
+			value = strings.TrimSpace(value)
+			for _, mode := range reviewModes {
+				rest, ok := strings.CutPrefix(value, mode)
+				if !ok {
+					continue
+				}
+				if rest = strings.TrimSpace(rest); rest == "" {
+					return mode, false, nil
+				}
+				if slices.Contains(reviewModeLockSuffixes, rest) {
+					return mode, true, nil
+				}
 			}
+			return "", false, fmt.Errorf("%s: invalid review mode %q (use full, light, or none)", file, value)
 		}
 		if strings.HasPrefix(line, "## ") {
 			break
 		}
 	}
-	return "", nil
+	return "", false, nil
 }
 
 // FormatSkippedPhases formats skipped phase names concisely for human output.
@@ -653,7 +676,9 @@ func (e *execution) preflight(ctx context.Context) error {
 			continue
 		}
 		step := resumeStep(phase)
-		phaseReview := !e.run.NoReview && phase.ReviewMode != "none"
+		// An undecided none phase that implements again may still be raised.
+		mayRaise := phase.ReviewMode == "none" && phase.ReviewModeDecision == nil && step == implementStep
+		phaseReview := !e.run.NoReview && (phase.ReviewMode != "none" || mayRaise)
 		needsImplementer = needsImplementer || step == implementStep || (step == implementCommitStep && gateCanFix) ||
 			(phaseReview && !e.run.ReviewFix && step != reviewCommitStep && e.run.ReviewRetries > 0)
 		needsReviewer = needsReviewer || (phaseReview && (step != reviewCommitStep || (e.run.ReviewFix && gateCanFix)))

@@ -114,7 +114,7 @@ reifu feature --agent codex
 
 位置引数・`--file`・標準入力のいずれかで要件を渡します。端末で要件を省略すると入力案内が出ます。質問にも続けて回答でき、単独の `.`、空行 2 回、または EOF で複数行の入力を確定します。回答前に終了したときは `reifu feature --resume` で質問に戻れます。要件・回答ファイルは 256 KiB 以下の UTF-8 テキストを使用してください。`--dir` で別のプロジェクトを指定しても、ファイルの相対パスは呼び出し元のディレクトリを基準に解決します。
 
-設計担当は `prompts/add_feature.md` をもとに `docs/specs/` の仕様書、`docs/design/` の更新、`prompts/phases/` の実装フェーズを作成します。`prompts/spec_review.md` に仕様・設計の観点を、`prompts/review.md` に実装コードの観点を追記できます。既定ではレビューの指摘が設計担当または実装担当へ差し戻されます。`--review-retries` で回数を指定でき、`--fix` を付けるとレビューワーが直接修正します。
+設計担当は `prompts/add_feature.md` をもとに `docs/specs/` の仕様書、`docs/design/` の更新、`prompts/phases/` の実装フェーズを作成します。仕様書には受け入れ基準とテストを `T1` などの ID で対応づけた「テスト設計」を含め、各フェーズの完了条件はそのフェーズで書くテストの ID を引きます。`prompts/spec_review.md` に仕様・設計の観点を、`prompts/review.md` に実装コードの観点を追記できます。既定ではレビューの指摘が設計担当または実装担当へ差し戻されます。`--review-retries` で回数を指定でき、`--fix` を付けるとレビューワーが直接修正します。
 
 `reifu feature` は設計レビュー合格後に成果物をコミットします（手動でコミットする場合は `--no-commit`）。作成したフェーズは `reifu run --agent codex --reviewer claude` で実装します（既定で完了済みフェーズはスキップされます）。`--phase` で 1 件、`--from` で指定フェーズ以降を選べ、完了済みフェーズを強制的に再実行したい場合は `--force` を付けます。進捗やコードレビューの結果は `reifu logs` と `reifu logs --review` で確認できます。
 
@@ -459,11 +459,30 @@ Codex 以外のエージェントも、信頼していないフォルダーで�
   * Node 系コマンドで `package.json` の `scripts` に該当スクリプトが未定義（または `npm init` のダミー）
 * 検証に失敗した場合のみ Exit `2` でエージェントへ差し戻します。
 
+#### 変更がなければ前回の合格を使う
+
+* 検証に合格すると、作業ツリーの状態の指紋（HEAD・`git status`・インデックスと作業ツリーの差分・未追跡ファイルの中身・`.reifu.jsonc`・reifu の版と実行ファイル・機密チェックの利用者情報から作る SHA-256）を `.reifu/verify-state.json` に保存します。保存するのは指紋だけで、ファイルの中身やパスは残しません。
+* 次に呼ばれたとき指紋が同じなら、機密チェックと `verify_steps` を走らせず、`stderr` に次の 1 行を出して Exit `0` で終わります（`stdout` は空のままです）。
+
+  ```text
+  reifu hook verify: skipped (no changes since the last passing verification; use --force to verify anyway)
+  ```
+
+* 検証するときは、先に保存した指紋を消します。失敗したとき、または検証ステップが作業ツリーを書き換えたとき（`gofmt -s -w .` が整形したなど）は保存せず、次の呼び出しでもう一度検証します。
+* `reifu hook verify --force [dir]`、または空でない環境変数 `REIFU_VERIFY_FORCE` で、変更がなくても必ず検証します（合格すれば保存します）。
+* `reifu run` のゲート（`workflow.gate_steps`）から起動するコマンドには `REIFU_VERIFY_FORCE=1` が渡るため、ゲートに書いた `reifu hook verify` は必ず検証します。エージェントのフックでは飛ばせます。
+* 次の変化は検出しません。確かめ直したいときは `--force` を使ってください。
+  * Git が無視するファイル（`node_modules/` などの依存のキャッシュ・ビルド成果物・`.env`）
+  * 作業ツリーの外（Go・Node などのツールチェーン、依存のキャッシュ、OS の設定）
+  * 環境変数（`UV_NO_SYNC` など）
+* Git 管理でないプロジェクト、Git の最上位でないプロジェクト（モノレポのサブディレクトリ）、サブモジュールのあるリポジトリ、未追跡ファイルが合計 64 MiB を超えるときは、指紋を取らずに毎回検証します。
+* この省略は応答ごとの自己検査を速くするためのもので、コミットの前の強制ではありません（コミットの前の検査はゲートと `reifu run` の機密チェックが受け持ちます）。
+
 ---
 
 ### コミット・push 前に秘密情報と個人情報を確認する
 
-- `reifu scan` で作業ツリーを検査します。`reifu hook verify` は `verify_steps` の前に同じ検査を行い、伏せた検出結果を stderr に表示します。エラーで終了コード `2` を返します。
+- `reifu scan` で作業ツリーを検査します。`reifu hook verify` は `verify_steps` の前に同じ検査を行い、伏せた検出結果を stderr に表示します。エラーで終了コード `2` を返します。前回の合格から変更がなければ、検査を走らせず前回の合格を使います（確かめ直すときは `reifu hook verify --force`）。
 - `reifu scan --unpushed` で、上流から `HEAD` までのコミットを検査します。上流がなければ `origin/HEAD`、次に `main` を使います。任意の範囲は `reifu scan --range main..HEAD` で指定できます。後続コミットで消した値も、追加したコミットに表示されます。作者・コミッターのメールアドレスに警告が出たら、GitHub の noreply アドレスを利用できます。
 - `reifu run` が検査で止まったら、ログまたは stderr で検出結果を確認し、作業ツリーを修正して `reifu run --resume --allow-dirty` で再開します。`--no-commit` のランはこの検査を省略します。
 - 誤検出を許可する場合はランの外で `.reifu.jsonc` の `scan.allow` にルールと値またはパスを設定し、その変更を先にコミットします。`private-key` と `home-path` では値が必須です。行内の `reifu:allow-secret` は、その行の警告を抑制します。
@@ -606,7 +625,7 @@ reifu run --agent codex --reviewer claude       # 異種ツールでのクロス
 reifu run --agent agy --reviewer gemini
 ```
 
-フェーズファイルの最初の節より前に `* **レビュー**: full`、`light`、`none` を指定できます。省略時は通常のレビューです。`light` は差分の要点と完了条件を確認し、差し戻しを最大 1 回にします。`none` はそのフェーズのレビューを省略します。`--final-review` を付けると、全フェーズ完了後にラン開始時から終了時までのコミットをまとめてレビューし、レポートを `final_review.md` に保存します。
+フェーズファイルの最初の節より前に `* **レビュー**: full`、`light`、`none` を指定できます。省略時は通常のレビューです。`light` は差分の要点と完了条件を確認し、差し戻しを最大 1 回にします。`none` はそのフェーズのレビューを省略します。値の後ろに `（固定）`・`(固定)`・`(locked)` を付けると固定になり（例: `* **レビュー**: full（固定）`）、実装担当はそのモードを下げられません。`--no-review` でなければ、実装担当は実装の報告に `REIFU_REVIEW_MODE: full`・`light`・`none` の行を書いてモードの見直しを求められます（reifu は実装担当自身の返答だけを読みます）。上げる要求はいつでも採り（`prompts/review.md` がなければ `full` の要求は `light` に留めます）、下げる要求は設計時から 1 段階だけ、固定でなく、`base_commit` から作業ツリーまでの差分の追加＋削除が `workflow.review_downgrade_max_lines`（既定 `200`、`0`〜`100000`）以下で、バイナリの変更がなく、保護パス（組み込みの `.reifu.jsonc`・`prompts/review.md`・`prompts/phases/**` と `workflow.review_protected_paths` のパターン。`/**` で終わるパターンは配下すべて）に触れないときだけ採ります。`--no-commit` のランでは差分を測れないため下げられません。判断はラン記録の `review_mode_decision` と標準エラーの 1 行（例: `review mode 47_xxx: light -> none`）に残り、`--resume` ではその判断を使います。`--final-review` を付けると、全フェーズ完了後にラン開始時から終了時までのコミットをまとめてレビューし、レポートを `final_review.md` に保存します。
 
 フェーズ失敗時に記録した作業ツリーの状態と一致すれば、`reifu run --resume` で未コミットの変更も引き継ぎます。失敗後にファイルを編集した場合や状態を記録できなかった場合は、差分を確認してから `--allow-dirty` を指定します。
 

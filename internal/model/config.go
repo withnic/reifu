@@ -187,6 +187,10 @@ type WorkflowModel struct {
 	GateRetries *int       `json:"gate_retries,omitempty"`
 	GateTimeout string     `json:"gate_timeout,omitempty"`
 	StepTimeout string     `json:"step_timeout,omitempty"`
+	// ReviewDowngradeMaxLines and ReviewProtectedPaths limit the implementer's
+	// request to lower a phase's review mode (spec 037).
+	ReviewDowngradeMaxLines *int     `json:"review_downgrade_max_lines,omitempty"`
+	ReviewProtectedPaths    []string `json:"review_protected_paths,omitempty"`
 }
 type CommandStep struct {
 	Step string `json:"step"`
@@ -332,6 +336,9 @@ func (c ReifuConfig) Validate() error {
 		}
 	}
 	if err := c.Workflow.validateGate(); err != nil {
+		return err
+	}
+	if err := c.Workflow.validateReviewMode(); err != nil {
 		return err
 	}
 	for i, step := range c.Workflow.VerifySteps {

@@ -282,6 +282,10 @@ func (e *execution) runGateCommand(ctx context.Context, i int, p *model.PhaseRun
 	tail := &tailBuffer{}
 	cmd := exec.CommandContext(runCtx, argv[0], argv[1:]...)
 	cmd.Dir = e.Root
+	// The gate checks before a commit, so `reifu hook verify` in a gate step
+	// always verifies (spec 038 §2.7). cmd.Environ keeps PWD=<Dir> on
+	// non-Windows systems, which os.Environ would drop.
+	cmd.Env = append(cmd.Environ(), "REIFU_VERIFY_FORCE=1")
 	out := io.MultiWriter(stream, tail)
 	cmd.Stdout, cmd.Stderr = out, out
 	cmd.WaitDelay = 2 * time.Second

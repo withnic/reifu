@@ -2,8 +2,10 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/withnic/reifu/internal/model"
+	"github.com/withnic/reifu/internal/verifycache"
 )
 
 func writeVerifyFile(t *testing.T, path, content string, mode os.FileMode) {
@@ -286,4 +289,346 @@ func sameResolvedPath(t *testing.T, a, b string) bool {
 		br = filepath.Clean(b)
 	}
 	return strings.EqualFold(ar, br)
+}
+
+// The tests in this file cover spec 038 T6–T11: `reifu hook verify` skips a
+// state that already passed. The verify step is a script that appends a line
+// to .reifu/count (outside the fingerprint), so the number of lines is the
+// number of verifications.
+
+const (
+	skipCountPath = ".reifu/count"
+	skipFailEnv   = "REIFU_TEST_VERIFY_FAIL"
+)
+
+type skipProject struct {
+	t    *testing.T
+	root string
+	cli  CLI
+	ver  string
+}
+
+// newSkipProject creates a project with the counting step. With git it is a
+// committed repository whose tracked.txt says "orig".
+func newSkipProject(t *testing.T, git bool, config func(*model.ReifuConfig)) *skipProject {
+	t.Helper()
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv(verifyForceEnv, "")
+	t.Setenv(skipFailEnv, "")
+	root := t.TempDir()
+	if runtime.GOOS == "windows" {
+		writeVerifyFile(t, filepath.Join(root, "count.bat"), "@echo off\r\n"+
+			"if not exist .reifu mkdir .reifu\r\n"+
+			"echo x>> .reifu\\count\r\n"+
+			"if exist rewrite echo rewritten> tracked.txt\r\n"+
+			"if defined "+skipFailEnv+" exit /b 1\r\n", 0644)
+	} else {
+		writeVerifyFile(t, filepath.Join(root, "count"), "#!/bin/sh\n"+
+			"mkdir -p .reifu\n"+
+			"echo x >> .reifu/count\n"+
+			"if [ -e rewrite ]; then echo rewritten > tracked.txt; fi\n"+
+			"if [ -n \"$"+skipFailEnv+"\" ]; then exit 1; fi\n", 0755)
+	}
+	cfg := model.ReifuConfig{
+		Version:  1,
+		Project:  model.ProjectMeta{Preset: "kotlin-android"},
+		Workflow: model.WorkflowModel{VerifySteps: [][]string{{"./count"}}},
+	}
+	if config != nil {
+		config(&cfg)
+	}
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeVerifyFile(t, filepath.Join(root, ".reifu.jsonc"), string(raw)+"\n", 0644)
+	writeVerifyFile(t, filepath.Join(root, "tracked.txt"), "orig\n", 0644)
+	exe := filepath.Join(t.TempDir(), "reifu-test-binary")
+	writeVerifyFile(t, exe, "binary v1\n", 0644)
+	p := &skipProject{t: t, root: root, ver: "v1"}
+	p.cli = CLI{WorkDir: root, HomeDir: t.TempDir(), verify: &verifyOptions{
+		version:    func() string { return p.ver },
+		executable: func() (string, error) { return exe, nil },
+	}}
+	if git {
+		p.git("init", "-q")
+		p.git("config", "user.name", "Reifu Test")
+		p.git("config", "user.email", "reifu@example.invalid")
+		p.git("config", "core.autocrlf", "false")
+		p.git("add", ".")
+		p.git("commit", "-qm", "initial")
+	}
+	return p
+}
+
+func (p *skipProject) git(args ...string) {
+	p.t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = p.root
+	if out, err := cmd.CombinedOutput(); err != nil {
+		p.t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+}
+
+func (p *skipProject) write(name, content string) {
+	p.t.Helper()
+	writeVerifyFile(p.t, filepath.Join(p.root, filepath.FromSlash(name)), content, 0644)
+}
+
+// run runs `reifu hook verify` and returns the exit code and stderr. stdout
+// must always stay empty.
+func (p *skipProject) run(stdin io.Reader, args ...string) (model.ExitCode, string) {
+	p.t.Helper()
+	var stdout, stderr bytes.Buffer
+	cli := p.cli
+	cli.Stdin, cli.Stdout, cli.Stderr = stdin, &stdout, &stderr
+	code := cli.Run(append([]string{"hook", "verify"}, args...))
+	if stdout.Len() != 0 {
+		p.t.Fatalf("hook verify wrote stdout: %q", stdout.String())
+	}
+	return code, stderr.String()
+}
+
+// expect runs hook verify and checks the exit code, whether the step ran and
+// whether the skip line was printed.
+func (p *skipProject) expect(wantCode model.ExitCode, wantVerified bool, args ...string) string {
+	p.t.Helper()
+	before := p.count()
+	code, stderr := p.run(nil, args...)
+	if code != wantCode {
+		p.t.Fatalf("hook verify %v exited %d, want %d; stderr=%s", args, code, wantCode, stderr)
+	}
+	verified := p.count() > before
+	if verified != wantVerified {
+		p.t.Fatalf("hook verify %v verified=%t, want %t; stderr=%s", args, verified, wantVerified, stderr)
+	}
+	skipped := strings.Contains(stderr, verifySkippedLine)
+	if skipped == wantVerified {
+		p.t.Fatalf("hook verify %v skip line=%t; stderr=%s", args, skipped, stderr)
+	}
+	if skipped && stderr != verifySkippedLine+"\n" {
+		p.t.Fatalf("a skip printed more than one line: %q", stderr)
+	}
+	return stderr
+}
+
+func (p *skipProject) count() int {
+	p.t.Helper()
+	data, err := os.ReadFile(filepath.Join(p.root, filepath.FromSlash(skipCountPath)))
+	if os.IsNotExist(err) {
+		return 0
+	}
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return strings.Count(string(data), "x")
+}
+
+func (p *skipProject) saved() bool {
+	p.t.Helper()
+	_, err := os.Lstat(filepath.Join(p.root, filepath.FromSlash(verifycache.StatePath)))
+	if err != nil && !os.IsNotExist(err) {
+		p.t.Fatal(err)
+	}
+	return err == nil
+}
+
+func (p *skipProject) requireSaved(want bool) {
+	p.t.Helper()
+	if got := p.saved(); got != want {
+		p.t.Fatalf("verify state saved=%t, want %t", got, want)
+	}
+}
+
+func TestHookVerifySkipsUnchanged(t *testing.T) {
+	p := newSkipProject(t, true, nil)
+	p.expect(model.ExitOK, true)
+	p.requireSaved(true)
+	p.expect(model.ExitOK, false)
+
+	p.write("tracked.txt", "changed\n")
+	p.expect(model.ExitOK, true)
+	p.expect(model.ExitOK, false)
+
+	p.write("new.txt", "untracked\n")
+	p.expect(model.ExitOK, true)
+	p.expect(model.ExitOK, false)
+	p.write("new.txt", "untracked, edited\n")
+	p.expect(model.ExitOK, true)
+	p.expect(model.ExitOK, false)
+}
+
+func TestHookVerifyFailureNotSaved(t *testing.T) {
+	p := newSkipProject(t, true, nil)
+	t.Setenv(skipFailEnv, "1")
+	p.expect(model.ExitDrift, true)
+	p.requireSaved(false)
+	p.expect(model.ExitDrift, true)
+
+	t.Setenv(skipFailEnv, "")
+	p.expect(model.ExitOK, true)
+	p.requireSaved(true)
+	// A forced verification of the same state that fails removes the state.
+	t.Setenv(skipFailEnv, "1")
+	p.expect(model.ExitDrift, true, "--force")
+	p.requireSaved(false)
+	p.expect(model.ExitDrift, true)
+	t.Setenv(skipFailEnv, "")
+	p.expect(model.ExitOK, true)
+	p.requireSaved(true)
+
+	// A secret scan error fails before the step and saves nothing.
+	p.write("secret.txt", "gh"+"p_"+strings.Repeat("a", 32)+"3f9a\n")
+	code, stderr := p.run(nil)
+	if code != model.ExitDrift || !strings.Contains(stderr, model.RuleAPIKey) {
+		t.Fatalf("secret scan: exit %d, stderr=%s", code, stderr)
+	}
+	p.requireSaved(false)
+	if p.count() != 6 {
+		t.Fatalf("the step ran despite the secret: count=%d", p.count())
+	}
+}
+
+func TestHookVerifyRerunsWhenKeyChanges(t *testing.T) {
+	for _, ignored := range []bool{false, true} {
+		name := map[bool]string{false: "tracked config", true: "ignored config"}[ignored]
+		t.Run(name, func(t *testing.T) {
+			p := newSkipProject(t, false, nil)
+			if ignored {
+				p.write(".gitignore", ".reifu.jsonc\n")
+			}
+			p.git("init", "-q")
+			p.git("config", "user.name", "Reifu Test")
+			p.git("config", "user.email", "reifu@example.invalid")
+			p.git("config", "core.autocrlf", "false")
+			p.git("add", ".")
+			p.git("commit", "-qm", "initial")
+			p.expect(model.ExitOK, true)
+			p.expect(model.ExitOK, false)
+			config, err := os.ReadFile(filepath.Join(p.root, ".reifu.jsonc"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.write(".reifu.jsonc", "// comment\n"+string(config))
+			p.expect(model.ExitOK, true)
+			p.expect(model.ExitOK, false)
+		})
+	}
+
+	p := newSkipProject(t, true, nil)
+	p.expect(model.ExitOK, true)
+	p.ver = "v2"
+	p.expect(model.ExitOK, true)
+	p.expect(model.ExitOK, false)
+
+	state := filepath.Join(p.root, filepath.FromSlash(verifycache.StatePath))
+	for _, corrupt := range []string{
+		"not json\n",
+		`{"version":1,"fingerprint":"` + strings.Repeat("a", 63) + `"}` + "\n",
+	} {
+		if err := os.WriteFile(state, []byte(corrupt), 0644); err != nil {
+			t.Fatal(err)
+		}
+		p.expect(model.ExitOK, true)
+		p.expect(model.ExitOK, false)
+	}
+}
+
+func TestHookVerifyForce(t *testing.T) {
+	p := newSkipProject(t, true, nil)
+	p.expect(model.ExitOK, true)
+	p.expect(model.ExitOK, true, "--force")
+	p.requireSaved(true)
+	p.expect(model.ExitOK, false)
+
+	t.Setenv(verifyForceEnv, "1")
+	p.expect(model.ExitOK, true)
+	p.requireSaved(true)
+	t.Setenv(verifyForceEnv, "")
+	p.expect(model.ExitOK, false)
+
+	// --force comes before [dir].
+	p.cli.WorkDir = t.TempDir()
+	p.expect(model.ExitOK, true, "--force", p.root)
+
+	var stdout, stderr bytes.Buffer
+	if code := (CLI{Stdout: &stdout, Stderr: &stderr}).Run([]string{"hook", "--help"}); code != model.ExitOK ||
+		!strings.Contains(stdout.String(), "Usage: reifu hook <verify> [--force] [dir]") {
+		t.Fatalf("hook --help: exit %d, stdout=%q", code, stdout.String())
+	}
+}
+
+func TestHookVerifyNonGitAndSelfModifying(t *testing.T) {
+	t.Run("not a Git repository", func(t *testing.T) {
+		p := newSkipProject(t, false, nil)
+		p.expect(model.ExitOK, true)
+		p.expect(model.ExitOK, true)
+		p.requireSaved(false)
+	})
+	t.Run("step rewrites a tracked file", func(t *testing.T) {
+		p := newSkipProject(t, true, nil)
+		p.write("rewrite", "on\n")
+		p.expect(model.ExitOK, true)
+		p.requireSaved(false)
+		// The rewritten state passes unchanged, so it is saved now.
+		p.expect(model.ExitOK, true)
+		p.requireSaved(true)
+		p.expect(model.ExitOK, false)
+	})
+}
+
+func TestHookVerifyExistingSkipsFirst(t *testing.T) {
+	calls := 0
+	fakeGit := func(context.Context, string, []string, io.Writer) error {
+		calls++
+		return errors.New("fake git")
+	}
+	setup := func(t *testing.T, config func(*model.ReifuConfig)) *skipProject {
+		p := newSkipProject(t, true, config)
+		p.cli.verify.fingerprint.Git = fakeGit
+		calls = 0
+		return p
+	}
+	quiet := func(p *skipProject, stdin io.Reader) {
+		p.t.Helper()
+		code, stderr := p.run(stdin)
+		if code != model.ExitOK || stderr != "" || calls != 0 || p.count() != 0 || p.saved() {
+			p.t.Fatalf("exit %d, stderr=%q, git calls=%d, count=%d, saved=%t", code, stderr, calls, p.count(), p.saved())
+		}
+	}
+
+	t.Run("stop_hook_active", func(t *testing.T) {
+		quiet(setup(t, nil), strings.NewReader(`{"stop_hook_active":true}`))
+	})
+	t.Run("BLOCKED_REPORT.md", func(t *testing.T) {
+		p := setup(t, nil)
+		p.write("BLOCKED_REPORT.md", "blocked\n")
+		quiet(p, nil)
+	})
+	t.Run("missing require_files", func(t *testing.T) {
+		quiet(setup(t, func(cfg *model.ReifuConfig) {
+			cfg.Workflow.RequireFiles = []string{"missing.txt"}
+		}), nil)
+	})
+	t.Run("control", func(t *testing.T) {
+		p := setup(t, nil)
+		p.expect(model.ExitOK, true)
+		if calls == 0 {
+			t.Fatal("the fingerprint did not start Git")
+		}
+		// A fingerprint that cannot be taken saves nothing.
+		p.requireSaved(false)
+	})
+	t.Run("no .reifu.jsonc", func(t *testing.T) {
+		p := newSkipProject(t, true, nil)
+		p.git("rm", "-q", ".reifu.jsonc")
+		p.git("commit", "-qm", "drop config")
+		for range 2 {
+			code, stderr := p.run(nil)
+			if code != model.ExitOK || p.saved() {
+				t.Fatalf("exit %d, saved=%t, stderr=%s", code, p.saved(), stderr)
+			}
+		}
+	})
 }

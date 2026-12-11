@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -25,6 +26,7 @@ func TestHelperAgentProcess(t *testing.T) {
 	if os.Getenv("REIFU_HELPER_AGENT") != "1" {
 		return
 	}
+	appendEnvLog(t, "agent")
 	if os.Getenv("REIFU_HELPER_MODE") == "grandchild" {
 		put(t, ".", "grandchild-started.txt", "started\n")
 		time.Sleep(1500 * time.Millisecond)
@@ -1143,7 +1145,8 @@ func TestPromptArgAndSpecialChars(t *testing.T) {
 			opts.Config.Runner.Agents["builder"] = []string{exe, "-test.run=^TestHelperAgentProcess$", "--", "implement", tc.arg}
 			opts.Config.Runner.Agents["critic"] = []string{exe, "-test.run=^TestHelperAgentProcess$", "--", "review", tc.arg}
 			special := "\xef\xbb\xbf---\r\n# 日本語テスト\r\nline with \"quotes\" and 'single'; semi & \\back\\slash\\\r\nlast line\n"
-			wantImpl := "---\n# 日本語テスト\nline with \"quotes\" and 'single'; semi & \\back\\slash\\\nlast line" + implementReportInstruction
+			wantImpl := "---\n# 日本語テスト\nline with \"quotes\" and 'single'; semi & \\back\\slash\\\nlast line" +
+				reviewModeInstruction("", false, true, model.DefaultReviewDowngradeMaxLines) + implementReportInstruction
 			put(t, opts.Root, "prompts/phases/01_alpha.md", special)
 			put(t, opts.Root, reviewPrompt, "レビュー手順: \"チェック\"; 完了\n")
 
@@ -1202,7 +1205,8 @@ func TestPromptArgSpillLongPrompt(t *testing.T) {
 		t.Fatalf("expected short pointer prompt, got %d bytes", len(capturedImpl))
 	}
 	spilledImpl, err := readText(opts.Root, implSpill)
-	if err != nil || string(spilledImpl) != strings.TrimRight(longImpl, "\n")+implementReportInstruction {
+	if err != nil || string(spilledImpl) != strings.TrimRight(longImpl, "\n")+
+		reviewModeInstruction("", false, false, model.DefaultReviewDowngradeMaxLines)+implementReportInstruction {
 		t.Fatalf("spilled implement prompt mismatch (len=%d, want=%d, err=%v)", len(spilledImpl), len(longImpl), err)
 	}
 
@@ -1555,6 +1559,507 @@ func TestAgentEmptyOutputNoDiffSafetyNet(t *testing.T) {
 		res, err := Run(context.Background(), opts)
 		if err != nil || res.State.Phases[0].Status != model.PhaseCompleted {
 			t.Fatalf("explained zero-diff phase failed: res=%+v err=%v", res.State, err)
+		}
+	})
+}
+
+func TestPhaseReviewModeLocked(t *testing.T) {
+	root := t.TempDir()
+	for _, tc := range []struct {
+		name, body string
+		mode       string
+		locked     bool
+		invalid    bool
+	}{
+		{"absent", "# Phase\n\nno mode\n", "", false, false},
+		{"after the first heading", "# Phase\n## Tasks\n* **レビュー**: none\n", "", false, false},
+		{"plain", "* **レビュー**: light\n", "light", false, false},
+		{"full-width", "* **レビュー**: full（固定）\n", "full", true, false},
+		{"half-width", "* **レビュー**: none(固定)\n", "none", true, false},
+		{"english", "  * **Review**: light (locked)  \n", "light", true, false},
+		{"english with 固定", "* **Review**: full （固定）\n", "full", true, false},
+		{"japanese with locked", "* **レビュー**: none(locked)\n", "none", true, false},
+		{"unknown suffix", "* **レビュー**: full locked\n", "", false, true},
+		{"unclosed", "* **レビュー**: full（固定\n", "", false, true},
+		{"spaced suffix", "* **Review**: full ( locked )\n", "", false, true},
+		{"glued value", "* **レビュー**: fullx\n", "", false, true},
+		{"unknown mode", "* **レビュー**: heavy（固定）\n", "", false, true},
+		{"empty", "* **レビュー**:\n", "", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			put(t, root, "phase.md", tc.body)
+			mode, locked, err := phaseReviewMode(root, "phase.md")
+			if tc.invalid {
+				if err == nil || !strings.Contains(err.Error(), "invalid review mode") {
+					t.Fatalf("err = %v", err)
+				}
+				return
+			}
+			if err != nil || mode != tc.mode || locked != tc.locked {
+				t.Fatalf("got %q %v (%v), want %q %v", mode, locked, err, tc.mode, tc.locked)
+			}
+		})
+	}
+}
+
+// TestHelperReviewModeAgent is the agent of the review mode tests. The phase
+// file drives the implementer with lines starting with @:
+//
+//	@write <path> <lines>  write a file
+//	@say <text>            write a line to stdout
+//	@fixsay <text>         write a line to stdout when fixing a review
+//	@echo                  echo the whole prompt to stderr, like codex
+//
+// Every call is appended to $REIFU_RM_LOG, outside the repository.
+func TestHelperReviewModeAgent(t *testing.T) {
+	if os.Getenv("REIFU_RM_HELPER") != "1" {
+		return
+	}
+	input, err := io.ReadAll(os.Stdin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	role, text := os.Args[len(os.Args)-1], string(input)
+	first := strings.TrimSpace(strings.SplitN(strings.TrimSpace(text), "\n", 2)[0])
+	record := func(line string) {
+		f, err := os.OpenFile(os.Getenv("REIFU_RM_LOG"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintln(f, line)
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	directives := func(prefix string, each func(string)) {
+		for _, line := range strings.Split(text, "\n") {
+			if rest, ok := strings.CutPrefix(strings.TrimSpace(line), prefix); ok {
+				each(rest)
+			}
+		}
+	}
+	switch {
+	case role == "review":
+		kind := "full"
+		if strings.Contains(text, "Review the main changes in the diff") {
+			kind = "light"
+		}
+		record("review " + strings.TrimPrefix(first, "# Phase ") + " " + kind)
+		verdict := os.Getenv("REIFU_RM_VERDICT")
+		if verdict == "fail-until-fixed" {
+			verdict = "REIFU_REVIEW: fail"
+			if _, err := os.Stat("fixed.txt"); err == nil {
+				verdict = ""
+			}
+		}
+		fmt.Fprintf(os.Stdout, "reviewed\n%s\n", firstSet(verdict, "REIFU_REVIEW: pass"))
+	case strings.Contains(text, "## レビュー差し戻し"):
+		record("review_fix " + first)
+		put(t, ".", "fixed.txt", "fixed\n")
+		directives("@fixsay ", func(rest string) { fmt.Fprintln(os.Stdout, rest) })
+		fmt.Fprintln(os.Stdout, "REIFU_IMPLEMENT: complete")
+	default:
+		section := "nosection"
+		if strings.Contains(text, "## レビューの重さの見直し") {
+			section = "section"
+			if strings.Contains(text, "固定のため下げられません") {
+				section += " locked"
+			}
+			if strings.Contains(text, "このランでは下げられません") {
+				section += " nocommit"
+			}
+		}
+		record("implement " + first + " " + section)
+		directives("@echo", func(string) { fmt.Fprint(os.Stderr, text) })
+		directives("@write ", func(rest string) {
+			name, count, _ := strings.Cut(rest, " ")
+			n, err := strconv.Atoi(count)
+			if err != nil {
+				t.Fatal(err)
+			}
+			put(t, ".", name, strings.Repeat("line\n", n))
+		})
+		directives("@say ", func(rest string) { fmt.Fprintln(os.Stdout, rest) })
+		if os.Getenv("REIFU_RM_INCOMPLETE") == "1" {
+			fmt.Fprintln(os.Stdout, "not yet\nREIFU_IMPLEMENT: incomplete")
+		} else {
+			fmt.Fprintln(os.Stdout, "REIFU_IMPLEMENT: complete")
+		}
+	}
+	os.Exit(0)
+}
+
+// reviewModeFixture is a committed repository with the given phases and the
+// review mode helper as both agents. It returns the diagnostics and the call log.
+func reviewModeFixture(t *testing.T, phases map[string]string) (Options, *bytes.Buffer, string) {
+	t.Helper()
+	opts, _ := fixture(t, true)
+	t.Setenv("REIFU_RM_HELPER", "1")
+	log := filepath.Join(t.TempDir(), "calls.log")
+	t.Setenv("REIFU_RM_LOG", log)
+	t.Setenv("REIFU_RM_VERDICT", "")
+	t.Setenv("REIFU_RM_INCOMPLETE", "")
+	for _, name := range []string{"01_alpha.md", "02_beta.md"} {
+		if err := os.Remove(filepath.Join(opts.Root, phasesDir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, body := range phases {
+		put(t, opts.Root, phasesDir+"/"+name+".md", name+"\n"+body)
+	}
+	gitOK(t, opts.Root, "add", "-A")
+	gitOK(t, opts.Root, "commit", "-m", "phases")
+	exe, err := filepath.Abs(os.Args[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts.Config.Runner.Agents["builder"] = []string{exe, "-test.run=^TestHelperReviewModeAgent$", "--", "implement"}
+	opts.Config.Runner.Agents["critic"] = []string{exe, "-test.run=^TestHelperReviewModeAgent$", "--", "review"}
+	opts.HeartbeatInterval = 50 * time.Millisecond
+	var diagnostics bytes.Buffer
+	opts.Diagnostics = &diagnostics
+	return opts, &diagnostics, log
+}
+
+func agentCalls(t *testing.T, log string) []string {
+	t.Helper()
+	data, err := os.ReadFile(log)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Split(strings.TrimSpace(strings.ReplaceAll(string(data), "\r\n", "\n")), "\n")
+}
+
+func requireDecision(t *testing.T, p model.PhaseRunRecord, mode string, want *model.ReviewModeDecision) {
+	t.Helper()
+	if p.ReviewMode != mode {
+		t.Errorf("%s: review mode = %q, want %q", p.Name, p.ReviewMode, mode)
+	}
+	if want == nil {
+		if p.ReviewModeDecision != nil {
+			t.Errorf("%s: unexpected decision %+v", p.Name, *p.ReviewModeDecision)
+		}
+		return
+	}
+	got := p.ReviewModeDecision
+	if got == nil {
+		t.Fatalf("%s: no decision, want %+v", p.Name, *want)
+	}
+	if got.Design != want.Design || got.Requested != want.Requested || got.Adopted != want.Adopted ||
+		got.Reason != want.Reason || got.RejectedBy != want.RejectedBy ||
+		(got.DiffLines == nil) != (want.DiffLines == nil) || (got.DiffLines != nil && *got.DiffLines != *want.DiffLines) {
+		t.Errorf("%s: decision = %+v (lines %v), want %+v (lines %v)", p.Name, *got, got.DiffLines, *want, want.DiffLines)
+	}
+}
+
+func intPtr(n int) *int { return &n }
+
+func TestRunReviewModeLowered(t *testing.T) {
+	opts, diagnostics, log := reviewModeFixture(t, map[string]string{
+		"01_alpha": "* **レビュー**: light\n\n@write small.txt 3\n@say a three line helper\n@say REIFU_REVIEW_MODE: none\n",
+		"02_beta":  "* **Review**: full\n\n@write beta.txt 4\n@say only a constant\n@say **REIFU_REVIEW_MODE: light**\n",
+	})
+	result, err := Run(context.Background(), opts)
+	if err != nil {
+		t.Fatalf("run: %v\n%s", err, diagnostics)
+	}
+	alpha, beta := result.State.Phases[0], result.State.Phases[1]
+	requireDecision(t, alpha, "none", &model.ReviewModeDecision{Design: "light", Requested: "none", Adopted: "none", Reason: "a three line helper", DiffLines: intPtr(3)})
+	requireDecision(t, beta, "light", &model.ReviewModeDecision{Design: "full", Requested: "light", Adopted: "light", Reason: "only a constant", DiffLines: intPtr(4)})
+	if want := []string{"implement 01_alpha section", "implement 02_beta section", "review 02_beta light"}; !slices.Equal(agentCalls(t, log), want) {
+		t.Fatalf("calls = %q, want %q", agentCalls(t, log), want)
+	}
+	requireContains(t, diagnostics.String(), "review mode 01_alpha: light -> none\n", "review mode 02_beta: full -> light\n")
+	// The ledger is in the implementation commit of the lowered phase.
+	subjects := strings.ReplaceAll(gitOK(t, opts.Root, "log", "-4", "--format=%s"), "\r", "")
+	if subjects != "fix(review): address review for 02_beta\nfeat(phase): complete 02_beta\nfeat(phase): complete 01_alpha\nphases" {
+		t.Fatalf("commits: %s", subjects)
+	}
+	files := gitOK(t, opts.Root, "show", "--name-only", "--format=", "HEAD~2")
+	requireContains(t, files, "small.txt", phasesDir+"/completed.json")
+	if alpha.ReviewCommit != "" || alpha.ReviewVerdict != "" {
+		t.Fatalf("the lowered phase was reviewed: %+v", alpha)
+	}
+	saved, err := loadState(opts.Root, checkpoint)
+	if err != nil || saved.Phases[0].ReviewModeDecision == nil || saved.Phases[0].ReviewModeDecision.Adopted != "none" {
+		t.Fatalf("saved decision: %+v (%v)", saved.Phases[0], err)
+	}
+}
+
+func TestRunReviewModeRejected(t *testing.T) {
+	t.Run("diff too large, protected paths and locked", func(t *testing.T) {
+		opts, diagnostics, log := reviewModeFixture(t, map[string]string{
+			"01_alpha": "* **レビュー**: light\n\n@write big.txt 10\n@say more than it looked\n@say REIFU_REVIEW_MODE: none\n",
+			"02_beta":  "* **レビュー**: full\n\n@write prompts/review.md 1\n@say REIFU_REVIEW_MODE: light\n",
+			"03_gamma": "* **レビュー**: full\n\n@write internal/fsx/a.go 1\n@say REIFU_REVIEW_MODE: light\n",
+			"04_delta": "* **レビュー**: light（固定）\n\n@write d.txt 1\n@say REIFU_REVIEW_MODE: none\n",
+		})
+		five := 5
+		opts.Config.Workflow.ReviewDowngradeMaxLines = &five
+		opts.Config.Workflow.ReviewProtectedPaths = []string{"internal/fsx/**"}
+		result, err := Run(context.Background(), opts)
+		if err != nil {
+			t.Fatalf("run: %v\n%s", err, diagnostics)
+		}
+		p := result.State.Phases
+		requireDecision(t, p[0], "light", &model.ReviewModeDecision{Design: "light", Requested: "none", Adopted: "light", Reason: "more than it looked", RejectedBy: model.ReviewRejectDiffTooLarge, DiffLines: intPtr(6)})
+		requireDecision(t, p[1], "full", &model.ReviewModeDecision{Design: "full", Requested: "light", Adopted: "full", RejectedBy: model.ReviewRejectProtectedPath, DiffLines: intPtr(2)})
+		requireDecision(t, p[2], "full", &model.ReviewModeDecision{Design: "full", Requested: "light", Adopted: "full", RejectedBy: model.ReviewRejectProtectedPath, DiffLines: intPtr(1)})
+		requireDecision(t, p[3], "light", &model.ReviewModeDecision{Design: "light", Requested: "none", Adopted: "light", RejectedBy: model.ReviewRejectLocked})
+		if !p[3].ReviewModeLocked || p[0].ReviewModeLocked {
+			t.Fatalf("locks: %v %v", p[0].ReviewModeLocked, p[3].ReviewModeLocked)
+		}
+		want := []string{
+			"implement 01_alpha section", "review 01_alpha light",
+			"implement 02_beta section", "review 02_beta full",
+			"implement 03_gamma section", "review 03_gamma full",
+			"implement 04_delta section locked", "review 04_delta light",
+		}
+		if got := agentCalls(t, log); !slices.Equal(got, want) {
+			t.Fatalf("calls = %q, want %q", got, want)
+		}
+		requireContains(t, diagnostics.String(),
+			"review mode 01_alpha: none requested, kept light (diff_too_large: 6 > 5 lines)\n",
+			"review mode 02_beta: light requested, kept full (protected_path)\n",
+			"review mode 03_gamma: light requested, kept full (protected_path)\n",
+			"review mode 04_delta: none requested, kept light (locked)\n")
+	})
+	t.Run("no commit", func(t *testing.T) {
+		opts, diagnostics, log := reviewModeFixture(t, map[string]string{
+			"01_alpha": "* **レビュー**: light\n\n@write a.txt 1\n@say REIFU_REVIEW_MODE: none\n",
+			"02_beta":  "* **レビュー**: light\n\n@write b.txt 1\n@say REIFU_REVIEW_MODE: none\n",
+		})
+		opts.NoCommit = true
+		result, err := Run(context.Background(), opts)
+		if err != nil {
+			t.Fatalf("run: %v\n%s", err, diagnostics)
+		}
+		for _, p := range result.State.Phases {
+			requireDecision(t, p, "light", &model.ReviewModeDecision{Design: "light", Requested: "none", Adopted: "light", RejectedBy: model.ReviewRejectFactsUnavailable})
+		}
+		want := []string{"implement 01_alpha section nocommit", "review 01_alpha light", "implement 02_beta section nocommit", "review 02_beta light"}
+		if got := agentCalls(t, log); !slices.Equal(got, want) {
+			t.Fatalf("calls = %q, want %q", got, want)
+		}
+		requireContains(t, diagnostics.String(), "review mode 02_beta: none requested, kept light (facts_unavailable)\n")
+	})
+}
+
+func TestRunReviewModeRaised(t *testing.T) {
+	t.Run("none to full", func(t *testing.T) {
+		opts, diagnostics, log := reviewModeFixture(t, map[string]string{
+			"01_alpha": "* **レビュー**: none\n\n@write a.txt 1\n@say touches the lock file\n@say REIFU_REVIEW_MODE: full\n",
+			"02_beta":  "* **レビュー**: none\n\n@write b.txt 1\n",
+		})
+		result, err := Run(context.Background(), opts)
+		if err != nil {
+			t.Fatalf("run: %v\n%s", err, diagnostics)
+		}
+		requireDecision(t, result.State.Phases[0], "full", &model.ReviewModeDecision{Design: "none", Requested: "full", Adopted: "full", Reason: "touches the lock file"})
+		requireDecision(t, result.State.Phases[1], "none", nil)
+		want := []string{"implement 01_alpha section", "review 01_alpha full", "implement 02_beta section"}
+		if got := agentCalls(t, log); !slices.Equal(got, want) {
+			t.Fatalf("calls = %q, want %q", got, want)
+		}
+		requireContains(t, diagnostics.String(), "review mode 01_alpha: none -> full\n")
+		if result.State.Phases[0].ReviewVerdict != VerdictPass || result.State.Phases[1].ReviewVerdict != "" {
+			t.Fatalf("the raised phase was not reviewed: %+v", result.State.Phases[0])
+		}
+	})
+	t.Run("all none checks the reviewer before starting", func(t *testing.T) {
+		opts, _, log := reviewModeFixture(t, map[string]string{
+			"01_alpha": "* **レビュー**: none\n\n@write a.txt 1\n",
+		})
+		opts.Config.Runner.Agents["critic"] = []string{filepath.Join(opts.Root, "missing-reviewer")}
+		if _, err := Run(context.Background(), opts); err == nil || !strings.Contains(err.Error(), "missing-reviewer") {
+			t.Fatalf("err = %v", err)
+		}
+		if calls := agentCalls(t, log); len(calls) != 0 {
+			t.Fatalf("an agent ran: %q", calls)
+		}
+	})
+	t.Run("resuming implement_commit needs no reviewer", func(t *testing.T) {
+		opts, diagnostics, log := reviewModeFixture(t, map[string]string{
+			"01_alpha": "* **レビュー**: none\n\n@write a.txt 1\n@say REIFU_REVIEW_MODE: full\n",
+		})
+		t.Setenv("REIFU_HELPER_GATE", "1")
+		exe, err := filepath.Abs(os.Args[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		zero := 0
+		opts.Config.Workflow.GateSteps = [][]string{{exe, "-test.run=^TestHelperGateProcess$"}}
+		opts.Config.Workflow.GateRetries = &zero
+		gate := opts.Config.Gate()
+		opts.GateApproved = func() (model.Gate, bool, error) { return gate, true, nil }
+		result, err := Run(context.Background(), opts)
+		var gateErr *GateFailedError
+		if !errors.As(err, &gateErr) || result.State.Phases[0].ResumeStep != implementCommitStep {
+			t.Fatalf("first run: %v (%+v)", err, result.State)
+		}
+		put(t, opts.Root, "gate-ok", "ok\n")
+		opts.Config.Runner.Agents["critic"] = []string{filepath.Join(opts.Root, "missing-reviewer")}
+		opts.Resume, opts.AllowDirty = true, true
+		result, err = Run(context.Background(), opts)
+		if err != nil {
+			t.Fatalf("resume: %v\n%s", err, diagnostics)
+		}
+		// The request was lost with the first run: the design mode stays.
+		requireDecision(t, result.State.Phases[0], "none", nil)
+		if got := agentCalls(t, log); !slices.Equal(got, []string{"implement 01_alpha section"}) {
+			t.Fatalf("calls = %q", got)
+		}
+	})
+	t.Run("missing review prompt keeps light", func(t *testing.T) {
+		opts, diagnostics, log := reviewModeFixture(t, map[string]string{
+			"01_alpha": "* **レビュー**: none\n\n@write a.txt 1\n@say REIFU_REVIEW_MODE: full\n",
+			"02_beta":  "* **レビュー**: light\n\n@write b.txt 1\n@say REIFU_REVIEW_MODE: full\n",
+		})
+		gitOK(t, opts.Root, "rm", "-q", reviewPrompt)
+		gitOK(t, opts.Root, "commit", "-m", "no review prompt")
+		opts.ReviewRetries, opts.ReviewRetriesSet = 0, true
+		t.Setenv("REIFU_RM_VERDICT", "REIFU_REVIEW: fail")
+		result, err := Run(context.Background(), opts)
+		var failed *ReviewFailedError
+		if !errors.As(err, &failed) {
+			t.Fatalf("first run: %v\n%s", err, diagnostics)
+		}
+		requireDecision(t, result.State.Phases[0], "light", &model.ReviewModeDecision{Design: "none", Requested: "full", Adopted: "light", RejectedBy: model.ReviewRejectReviewPromptMissing})
+		requireContains(t, diagnostics.String(), "review mode 01_alpha: full requested, none -> light (review_prompt_missing)\n")
+		t.Setenv("REIFU_RM_VERDICT", "")
+		opts.Resume, opts.ReviewRetriesSet = true, false
+		result, err = Run(context.Background(), opts)
+		if err != nil {
+			t.Fatalf("resume: %v\n%s", err, diagnostics)
+		}
+		requireDecision(t, result.State.Phases[0], "light", &model.ReviewModeDecision{Design: "none", Requested: "full", Adopted: "light", RejectedBy: model.ReviewRejectReviewPromptMissing})
+		requireDecision(t, result.State.Phases[1], "light", &model.ReviewModeDecision{Design: "light", Requested: "full", Adopted: "light", RejectedBy: model.ReviewRejectReviewPromptMissing})
+		want := []string{"implement 01_alpha section", "review 01_alpha light", "review 01_alpha light", "implement 02_beta section", "review 02_beta light"}
+		if got := agentCalls(t, log); !slices.Equal(got, want) {
+			t.Fatalf("calls = %q, want %q", got, want)
+		}
+		if summary := result.State.Summary(); summary.Status != model.PhaseCompleted {
+			t.Fatalf("summary: %+v", summary)
+		}
+	})
+}
+
+func TestRunReviewModeResumeAndIgnored(t *testing.T) {
+	t.Run("resume uses the recorded decision", func(t *testing.T) {
+		opts, diagnostics, log := reviewModeFixture(t, map[string]string{
+			"01_alpha": "* **レビュー**: full\n\n@write a.txt 2\n@say REIFU_REVIEW_MODE: light\n",
+		})
+		opts.ReviewRetries, opts.ReviewRetriesSet = 0, true
+		t.Setenv("REIFU_RM_VERDICT", "REIFU_REVIEW: fail")
+		if _, err := Run(context.Background(), opts); err == nil {
+			t.Fatal("the review did not fail")
+		}
+		// Neither the phase file nor the implementer is consulted again.
+		put(t, opts.Root, phasesDir+"/01_alpha.md", "01_alpha\n* **レビュー**: none\n")
+		t.Setenv("REIFU_RM_VERDICT", "")
+		diagnostics.Reset()
+		opts.Resume, opts.ReviewRetriesSet, opts.AllowDirty = true, false, true
+		result, err := Run(context.Background(), opts)
+		if err != nil {
+			t.Fatalf("resume: %v\n%s", err, diagnostics)
+		}
+		requireDecision(t, result.State.Phases[0], "light", &model.ReviewModeDecision{Design: "full", Requested: "light", Adopted: "light", DiffLines: intPtr(2)})
+		if want := []string{"implement 01_alpha section", "review 01_alpha light", "review 01_alpha light"}; !slices.Equal(agentCalls(t, log), want) {
+			t.Fatalf("calls = %q, want %q", agentCalls(t, log), want)
+		}
+		if strings.Contains(diagnostics.String(), "review mode") {
+			t.Fatalf("decided again: %s", diagnostics)
+		}
+	})
+	t.Run("resume keeps the lock", func(t *testing.T) {
+		opts, diagnostics, log := reviewModeFixture(t, map[string]string{
+			"01_alpha": "* **Review**: light (locked)\n\n@write a.txt 1\n@say REIFU_REVIEW_MODE: none\n",
+		})
+		t.Setenv("REIFU_RM_INCOMPLETE", "1")
+		var incomplete *ImplementIncompleteError
+		if _, err := Run(context.Background(), opts); !errors.As(err, &incomplete) {
+			t.Fatalf("first run: %v", err)
+		}
+		put(t, opts.Root, phasesDir+"/01_alpha.md", "01_alpha\n* **Review**: light\n\n@write a.txt 1\n@say REIFU_REVIEW_MODE: none\n")
+		t.Setenv("REIFU_RM_INCOMPLETE", "")
+		opts.Resume, opts.AllowDirty = true, true
+		result, err := Run(context.Background(), opts)
+		if err != nil {
+			t.Fatalf("resume: %v\n%s", err, diagnostics)
+		}
+		if !result.State.Phases[0].ReviewModeLocked {
+			t.Fatal("the lock was not kept")
+		}
+		requireDecision(t, result.State.Phases[0], "light", &model.ReviewModeDecision{Design: "light", Requested: "none", Adopted: "light", RejectedBy: model.ReviewRejectLocked})
+		if want := []string{"implement 01_alpha section locked", "implement 01_alpha section locked", "review 01_alpha light"}; !slices.Equal(agentCalls(t, log), want) {
+			t.Fatalf("calls = %q, want %q", agentCalls(t, log), want)
+		}
+	})
+	t.Run("no review", func(t *testing.T) {
+		opts, diagnostics, log := reviewModeFixture(t, map[string]string{
+			"01_alpha": "* **レビュー**: none\n\n@write a.txt 1\n@say REIFU_REVIEW_MODE: full\n",
+		})
+		opts.NoReview = true
+		result, err := Run(context.Background(), opts)
+		if err != nil {
+			t.Fatalf("run: %v\n%s", err, diagnostics)
+		}
+		requireDecision(t, result.State.Phases[0], "none", nil)
+		if want := []string{"implement 01_alpha nosection"}; !slices.Equal(agentCalls(t, log), want) {
+			t.Fatalf("calls = %q, want %q", agentCalls(t, log), want)
+		}
+	})
+	t.Run("review fix output is not read", func(t *testing.T) {
+		opts, diagnostics, log := reviewModeFixture(t, map[string]string{
+			"01_alpha": "* **レビュー**: full\n\n@write a.txt 1\n@fixsay REIFU_REVIEW_MODE: none\n",
+		})
+		t.Setenv("REIFU_RM_VERDICT", "fail-until-fixed")
+		result, err := Run(context.Background(), opts)
+		if err != nil {
+			t.Fatalf("run: %v\n%s", err, diagnostics)
+		}
+		requireDecision(t, result.State.Phases[0], "full", nil)
+		if want := []string{"implement 01_alpha section", "review 01_alpha full", "review_fix 01_alpha", "review 01_alpha full"}; !slices.Equal(agentCalls(t, log), want) {
+			t.Fatalf("calls = %q, want %q", agentCalls(t, log), want)
+		}
+	})
+	t.Run("an echoed prompt is not a request", func(t *testing.T) {
+		opts, diagnostics, log := reviewModeFixture(t, map[string]string{
+			"01_alpha": "* **レビュー**: light\n\nExample of the report:\nREIFU_REVIEW_MODE: none\n\n@write a.txt 1\n@echo\n",
+		})
+		result, err := Run(context.Background(), opts)
+		if err != nil {
+			t.Fatalf("run: %v\n%s", err, diagnostics)
+		}
+		requireDecision(t, result.State.Phases[0], "light", nil)
+		implementLog, err := readText(opts.Root, result.State.Phases[0].ImplementLog)
+		if err != nil {
+			t.Fatal(err)
+		}
+		requireContains(t, string(implementLog), "\nREIFU_REVIEW_MODE: none\n")
+		if want := []string{"implement 01_alpha section", "review 01_alpha light"}; !slices.Equal(agentCalls(t, log), want) {
+			t.Fatalf("calls = %q, want %q", agentCalls(t, log), want)
+		}
+	})
+	t.Run("silent agent", func(t *testing.T) {
+		opts, diagnostics, log := reviewModeFixture(t, map[string]string{
+			"01_alpha": "* **レビュー**: light\n\n@write a.txt 1\n",
+			"02_beta":  "\n@write b.txt 1\n",
+		})
+		result, err := Run(context.Background(), opts)
+		if err != nil {
+			t.Fatalf("run: %v\n%s", err, diagnostics)
+		}
+		requireDecision(t, result.State.Phases[0], "light", nil)
+		requireDecision(t, result.State.Phases[1], "", nil)
+		if want := []string{"implement 01_alpha section", "review 01_alpha light", "implement 02_beta section", "review 02_beta full"}; !slices.Equal(agentCalls(t, log), want) {
+			t.Fatalf("calls = %q, want %q", agentCalls(t, log), want)
+		}
+		if strings.Contains(diagnostics.String(), "review mode") {
+			t.Fatalf("decided without a request: %s", diagnostics)
 		}
 	})
 }
