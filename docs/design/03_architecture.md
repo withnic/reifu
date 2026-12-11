@@ -305,6 +305,7 @@ reifu/
    * `.reifu.state.json` 削除状態（`git clone` 直後シミュレート）からの `status --quiet`（Exit 2）および `reifu sync` ベースライン復元テスト、ならびに `.reifu.jsonc` 内の `//` コメントが `reifu sync --import` 後も保持されることの検証。
    * `preset list` / `preset export` の DI された一時設定ディレクトリ上での動作確認。
    * `CGO_ENABLED=0 go build ./cmd/reifu` および `go test -race ./...` によるデータ競合ゼロ検証。
+4. **テスト結果キャッシュを使わない（環境制約）**: reifu のテストは `t.TempDir()` などで毎回別の一時ディレクトリを使うため、Go のテスト結果キャッシュは必ず外れる。それでも `go test` は、前回のテストが触れたファイル（`cmd/reifu` だけで約 68 万件の `stat`）を毎回確かめ直す。Windows ではこの判定だけで 10 分を超え、テストが始まらないことがある。そのため reifu 自身の `verify_steps` は `go test -count=1 ./...` にしている（全体で約 4〜5 分。仕様 040）。go-cli プリセットの既定は変えない。
 
 ## コンパニオンとのプロセス連携
 
