@@ -88,6 +88,9 @@ type execution struct {
 	implementPath, reviewPath string
 	agySettingsRel            string
 	agySettingsData           []byte
+	// codexScope is the --disable/-c mcp_servers arguments probed once per
+	// execution for the built-in codex (spec 041 §2.2). Never persisted.
+	codexScope []string
 	// promptAdditions holds docs/agents/<agent>.md for agents that have no
 	// project file of their own for it (ADR-015).
 	promptAdditions map[string][]byte
@@ -703,6 +706,7 @@ func (e *execution) preflight(ctx context.Context) error {
 			return err
 		}
 	}
+	e.probeCodexFor(ctx, needsImplementer, needsReviewer)
 	e.gitRepo, err = IsGitRepo(ctx, e.Root)
 	if e.run.NoCommit {
 		return ctx.Err()

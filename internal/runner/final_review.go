@@ -25,6 +25,8 @@ func (e *execution) reviewRun(ctx context.Context) error {
 	if e.agySettingsRel != "" && !reviewer.IsCustom && reviewer.Name == "agy" {
 		reviewer = withAgySettings(reviewer, e.agySettingsRel)
 	}
+	// Reuse the arguments probed in preflight; the final review does not probe again.
+	reviewer = withCodexScope(reviewer, e.codexScope)
 	guide, err := readText(e.Root, reviewPrompt)
 	if err != nil {
 		return err

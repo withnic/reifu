@@ -2146,3 +2146,161 @@ func TestRunReviewModeResumeAndIgnored(t *testing.T) {
 		}
 	})
 }
+
+// T4: a run probes Codex once and applies the same scope to the implementer,
+// the phase reviewer and the final reviewer.
+func TestRunCodexScopeProbedOnce(t *testing.T) {
+	opts, progress := fixture(t, true)
+	dir := fakeCodexOnPath(t)
+	t.Setenv("REIFU_FAKE_CODEX_DELEGATE", "1")
+	t.Setenv("REIFU_HELPER_VERDICT", "REIFU_REVIEW: pass")
+	opts.Implementer, opts.Reviewer = "codex", "codex"
+	opts.Phase, opts.FinalReview = "01_alpha", true
+	res, err := Run(context.Background(), opts)
+	if err != nil || res.State == nil || res.State.FinalReviewVerdict != VerdictPass {
+		t.Fatalf("run = %+v (%v)\n%s", res.State, err, progress)
+	}
+	probes, argv := fakeCodexCalls(t, dir)
+	if !slices.Equal(probes, []string{"features", "mcp"}) {
+		t.Fatalf("probes = %q, want one features and one mcp probe", probes)
+	}
+	if len(argv) != 3 {
+		t.Fatalf("agent calls = %q, want implement, review and final review", argv)
+	}
+	for _, line := range argv {
+		if !strings.HasSuffix(strings.TrimSpace(line), fakeCodexScope) {
+			t.Errorf("agent args %q do not end with %q", line, fakeCodexScope)
+		}
+	}
+	if !strings.Contains(argv[0], "workspace-write") || !strings.Contains(argv[1], "read-only") || !strings.Contains(argv[2], "read-only") {
+		t.Fatalf("agent calls = %q", argv)
+	}
+	if strings.Contains(progress.String(), "could not inspect codex") {
+		t.Fatalf("unexpected probe warning:\n%s", progress)
+	}
+}
+
+// T4: resuming from the commit step needs no agent, so Codex is not probed.
+func TestRunCodexScopeNotProbedWithoutCodexStep(t *testing.T) {
+	opts, progress := fixture(t, true)
+	dir := fakeCodexOnPath(t)
+	opts.Implementer, opts.NoReview, opts.Phase = "codex", true, "01_alpha"
+	e := execution{Options: opts}
+	if err := e.prepare(); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	base := gitOK(t, opts.Root, "rev-parse", "HEAD")
+	phase := &e.run.Phases[0]
+	phase.Status, phase.ResumeStep, phase.CommitBase = model.PhaseImplementing, implementCommitStep, &base
+	put(t, opts.Root, phase.ImplementLog, "completed agent\n")
+	put(t, opts.Root, "generated.txt", "generated\n")
+	if err := e.save(); err != nil {
+		t.Fatal(err)
+	}
+	if sha, err := CommitAll(ctx, opts.Root, "feat(phase): complete "+phase.Name); err != nil || sha == "" {
+		t.Fatalf("commit: %q (%v)", sha, err)
+	}
+	opts.Resume, opts.Phase, opts.NoReview = true, "", false
+	res, err := Run(ctx, opts)
+	if err != nil || res.State.Phases[0].Status != model.PhaseCompleted {
+		t.Fatalf("resume = %+v (%v)\n%s", res.State, err, progress)
+	}
+	if probes, argv := fakeCodexCalls(t, dir); len(probes) != 0 || len(argv) != 0 {
+		t.Fatalf("probes = %q, agent calls = %q", probes, argv)
+	}
+}
+
+// T4: --dry-run never probes Codex and plans the unprobed Codex arguments.
+func TestDryRunDoesNotProbeCodex(t *testing.T) {
+	requireUnprobed := func(t *testing.T, dir string, argv ...[]string) {
+		t.Helper()
+		if probes, calls := fakeCodexCalls(t, dir); len(probes) != 0 || len(calls) != 0 {
+			t.Fatalf("probes = %q, agent calls = %q", probes, calls)
+		}
+		for _, a := range argv {
+			if len(a) == 0 || a[0] != "codex" || a[len(a)-1] != "-" {
+				t.Fatalf("plan argv = %q", a)
+			}
+			for _, arg := range a {
+				if arg == "--disable" || strings.HasPrefix(arg, "mcp_servers.") {
+					t.Fatalf("plan argv has probed arguments: %q", a)
+				}
+			}
+		}
+	}
+	t.Run("run", func(t *testing.T) {
+		opts, progress := fixture(t, true)
+		dir := fakeCodexOnPath(t)
+		opts.Implementer, opts.Reviewer, opts.DryRun = "codex", "codex", true
+		res, err := Run(context.Background(), opts)
+		if err != nil || res.Plan == nil || res.Plan.Reviewer == nil {
+			t.Fatalf("plan = %+v (%v)", res.Plan, err)
+		}
+		requireUnprobed(t, dir, res.Plan.Agent.Argv, res.Plan.Reviewer.Argv)
+		if strings.Contains(progress.String(), "could not inspect codex") {
+			t.Fatalf("dry run warned:\n%s", progress)
+		}
+	})
+	t.Run("feature", func(t *testing.T) {
+		opts := featureFixture(t, "")
+		dir := fakeCodexOnPath(t)
+		opts.Agent, opts.Reviewer, opts.DryRun = "codex", "codex", true
+		res, err := RunFeature(context.Background(), opts)
+		if err != nil || res.Plan == nil || res.Plan.Reviewer == nil {
+			t.Fatalf("plan = %+v (%v)", res.Plan, err)
+		}
+		requireUnprobed(t, dir, res.Plan.Agent.Argv, res.Plan.Reviewer.Argv)
+	})
+	t.Run("spec review", func(t *testing.T) {
+		opts := specReviewFixture(t)
+		dir := fakeCodexOnPath(t)
+		opts.Agent, opts.Reviewer, opts.DryRun = "codex", "codex", true
+		res, err := RunSpecReview(context.Background(), opts)
+		if err != nil || res.Plan == nil || res.Plan.Reviewer != "codex" {
+			t.Fatalf("plan = %+v (%v)", res.Plan, err)
+		}
+		requireUnprobed(t, dir)
+	})
+}
+
+// T4: feature, spec review and lessons extract probe once after resolving the
+// Codex path and pass the scope to the agent.
+func TestCodexScopeAppliedAtEntries(t *testing.T) {
+	for _, entry := range []string{"feature", "spec review", "lessons extract"} {
+		t.Run(entry, func(t *testing.T) {
+			var dir string
+			ctx := context.Background()
+			switch entry {
+			case "feature":
+				opts := featureFixture(t, "")
+				dir = fakeCodexOnPath(t)
+				opts.Agent, opts.Reviewer, opts.NoCommit = "codex", "codex", true
+				_, _ = RunFeature(ctx, opts) // The fake codex answers no marker; only its arguments matter.
+			case "spec review":
+				opts := specReviewFixture(t)
+				dir = fakeCodexOnPath(t)
+				opts.Agent, opts.Reviewer, opts.NoCommit = "codex", "codex", true
+				_, _ = RunSpecReview(ctx, opts)
+			case "lessons extract":
+				base, _ := fixture(t, true)
+				dir = fakeCodexOnPath(t)
+				put(t, base.Root, ".reifu/runs/2026/01_review.md", "Historical finding\n")
+				_, _ = ExtractLessons(ctx, LessonsExtractOptions{Root: base.Root, Config: base.Config, Agent: "codex",
+					Kind: "code", NoCommit: true, Progress: io.Discard})
+			}
+			probes, argv := fakeCodexCalls(t, dir)
+			if !slices.Equal(probes, []string{"features", "mcp"}) {
+				t.Fatalf("probes = %q", probes)
+			}
+			if len(argv) == 0 {
+				t.Fatal("the fake codex agent was not started")
+			}
+			for _, line := range argv {
+				if !strings.HasSuffix(strings.TrimSpace(line), fakeCodexScope) {
+					t.Errorf("agent args %q do not end with %q", line, fakeCodexScope)
+				}
+			}
+		})
+	}
+}

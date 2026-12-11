@@ -186,6 +186,11 @@ func runLessonsJobs(ctx context.Context, opts LessonsExtractOptions, result *mod
 	if err != nil {
 		return err
 	}
+	e.implementPath = executable
+	e.probeCodexFor(ctx, true, false)
+	if text := strings.TrimSpace(warnings.String()); text != "" {
+		result.Warnings = strings.Split(text, "\n")
+	}
 	if err := e.loadPromptAdditions(); err != nil {
 		return err
 	}

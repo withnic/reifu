@@ -327,6 +327,7 @@ func (s *specReviewExecution) prepare(ctx context.Context) (model.SpecReviewPlan
 	if err != nil {
 		return plan, err
 	}
+	s.probeCodexFor(ctx, s.implementer.Name != "", true)
 	return plan, s.loadPromptAdditions()
 }
 
