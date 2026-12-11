@@ -13,12 +13,13 @@
 
 「薄いグローバル・自己完結型ローカル」原則（`docs/design/01_project_overview.md` §解決する課題 2）は、プロジェクトの動きをプロジェクトの中のファイルで決め、グローバル設定の影響で見えないところで変わることを避ける。グローバルに登録された MCP サーバーや、エージェントの版で増えるツールがランに混ざるのは、この原則に反する。
 
-本仕様では、組み込みのエージェントを起動するときに、使えるツールと MCP を reifu が決める。
+本仕様では、組み込みのエージェントを起動するときに、使えるツールと MCP を reifu が決める。ツールの一覧は、設定の正本である `.reifu.jsonc` の `runner.tools` で変えられるようにし、書かなければ reifu の既定値を使う。
 
 ### 1.1 In-Scope
 
-* Claude: `--tools` で使える組み込みのツールを列挙する。`--strict-mcp-config` でグローバルの MCP を止め、プロジェクトの `.mcp.json` だけを読ませる。
-* Codex: 不要な機能のうち、今の Codex にあるものだけを `--disable` で止める。プロジェクトの `.codex/config.toml` で定義していない MCP サーバーを止める。
+* `.reifu.jsonc` の `runner.tools`（`claude.implement`・`claude.review`・`codex_disable`・`global_mcp`）と、その既定値・検証（§2.0）。
+* Claude: `--tools` で使える組み込みのツールを、実装する側とレビューする側で別々に列挙する。既定では `--strict-mcp-config` でグローバルの MCP を止め、プロジェクトの `.mcp.json` だけを読ませる（`global_mcp` で変えられる）。
+* Codex: 止める機能のうち、今の Codex にあるものだけを `--disable` で止める。プロジェクトの `.codex/config.toml` で定義していない MCP サーバーを止める。
 * 権限エラーの救済（ゲートがあり、完了を報告したとき）を agy にも広げ、設計書に書く。
 * 拒否の案内を、コマンドの拒否とツールの拒否で分ける。
 
@@ -30,8 +31,42 @@
 * ゲートが空のときの権限エラー（今と同じく失敗。ADR-023 の「作業が欠けたまま次に進ませない」を保つ）。
 * グローバル設定（`~/.claude.json`・`~/.codex/config.toml` など）の書き換え。
 * 全体のテストをゲートへ移すこと（別の仕様で扱う）。
+* 安全側の差し引き（読み取り専用で書き込み系、ネットワークなしで Web 系を除く）・救済の条件・Codex を調べる打ち切り時間・既存の固定の許可（`Read(~/.cargo/...)`・`Read(~/go/pkg/mod/...)`・レビュー担当の `Bash(git diff)` など）の設定化（コードで固定のまま）。
+* 生成する `.reifu.jsonc` のテンプレートとプリセットへの `runner.tools` の書き出し（書き出すとプロジェクトごとに一覧が固定され、reifu の既定値の改善が届かなくなるため。書かなければ既定値を使う）。
 
 ## 2. 詳細仕様
+
+### 2.0 設定（`.reifu.jsonc` の `runner.tools`）
+
+```jsonc
+"runner": {
+  "tools": {
+    "claude": {
+      // 実装する側（run の実装・修正、feature の実装担当、spec review の修正担当、lessons extract）。ランで使ってよいものの上限
+      "implement": ["Bash", "Read", "Glob", "Grep", "Skill", "ToolSearch", "TaskStop", "Edit", "Write", "NotebookEdit", "WebSearch"],
+      // レビューする側（run のレビュー・最終レビュー、feature と spec review のレビュー担当）。ランで使ってよいものの上限
+      "review": ["Bash", "Read", "Glob", "Grep", "Skill", "ToolSearch", "TaskStop", "Edit", "Write", "NotebookEdit", "WebSearch"]
+    },
+    // Codex で止める機能（今の Codex にあるものだけを渡す。§2.2）
+    "codex_disable": ["computer_use", "browser_use", "browser_use_external", "browser_use_full_cdp_access", "in_app_browser", "image_generation", "apps", "plugins", "remote_plugin", "multi_agent", "sleep_tool"],
+    // グローバル（ホームの設定）に登録された MCP サーバーをランで使うか。既定は false（止める）
+    "global_mcp": false
+  }
+}
+```
+
+* `model.RunnerConfig` に `Tools *RunnerTools`（`json:"tools,omitempty"`）を足す。`RunnerTools` は `Claude *ClaudeTools`（`implement`・`review`）、`CodexDisable`、`GlobalMCP *bool`。どのキーも「書かれていない」と「空」を区別する（ポインタ、または `nil` のスライスと空のスライスを分ける）。
+* **既定値**: `runner.tools` がない、またはキーが書かれていないときは、上の値を既定値として使う（`model` の定数。`EffectiveClaudeTools(role)`・`EffectiveCodexDisable()`・`EffectiveGlobalMCP()` のような関数で取り出す）。`claude.implement` と `claude.review` は別々に既定値に戻る（片方だけ書いてよい）。
+* **役割の対応**: `ResolveAgent`（`readOnly` なし）で作る Claude は `implement`、`ResolveReviewer` で作る Claude は `review` を使う。レビュー担当が読み取り専用か（`--fix` の有無）は §2.1 の差し引きで扱い、一覧は同じ `review` を使う。
+* **検証**（`RunnerConfig.Validate`。`reifu sync`・`reifu run` などの既存の検証の経路で効く）:
+  * `claude.implement`・`claude.review`: 書かれているなら空の配列は不可（`--tools ""` はツールがなくなり、エージェントが何もできないため。既定値に戻すにはキーを消す）。各要素は `^[A-Z][A-Za-z0-9]*$`（組み込みのツール名の形。`Bash(git *)` のような権限の書き方は不可。カンマ・空白・制御文字を含めない）。重複は不可。
+  * `codex_disable`: 空の配列は可（何も止めない）。各要素は `^[a-z][a-z0-9_]*$`（Codex の機能名の形）。重複は不可。
+  * `global_mcp`: 真偽値。
+  * エラーは既存の `invalid("runner.tools.claude.review[2]", ...)` の形で、どの要素かが分かるように出す。
+* **`global_mcp` が真のとき**: Claude に `--strict-mcp-config` と `--mcp-config` を付けない（今と同じく、グローバルとプロジェクトの MCP を Claude Code の通常の読み方で読む）。Codex の MCP サーバーを止めない（`codex mcp list` も実行しない）。「薄いグローバル・自己完結型ローカル」原則の例外を、プロジェクトが `.reifu.jsonc` で明示的に選ぶ形にする。
+* ツール名・機能名が実在するかは検証しない（エージェントの版で変わるため）。Claude に知らないツール名を渡したときの動きは Claude Code に任せる。Codex は §2.2 のとおり、今の版にある名前だけを渡す。
+* `agents.overrides`（エージェントごとの設定の上書き）の対象にはしない（`runner` はエージェントごとの上書きの対象外のまま）。
+* この設定はランの起動引数にだけ使い、`reifu sync` が書き出すエージェントの設定ファイル（`.claude/settings.json` など）には入れない。ドリフト検知の対象も増えない。
 
 ### 2.1 Claude の起動引数
 
@@ -41,18 +76,18 @@
 claude -p --output-format stream-json --verbose
   [--permission-mode acceptEdits]          # 今と同じ（read-only では付けない）
   --tools <列挙>                           # 新規
-  --strict-mcp-config                      # 新規
-  [--mcp-config .mcp.json]                 # 新規（プロジェクトに .mcp.json があるとき）
+  [--strict-mcp-config]                    # 新規（global_mcp が偽のとき）
+  [--mcp-config .mcp.json]                 # 新規（global_mcp が偽で、プロジェクトに .mcp.json があるとき）
   --allowedTools Read(~/.cargo/registry/src/**) Read(~/go/pkg/mod/**)   # 今と同じ。最後に置く
 ```
 
 * **`--allowedTools` を最後に置く**: `ResolveReviewer` は `--allowedTools` の値の続きとして `Bash(git diff)` などを末尾に足す。`--tools` などをその後ろに置くと、足した値が `--tools` の値として読まれるため。
-* **`--tools` の値**: カンマ区切りの 1 つの引数。
-  * 常に: `Bash`・`Read`・`Glob`・`Grep`・`Skill`・`ToolSearch`・`TaskStop`
-  * 読み取り専用でないとき（`sandbox.mode` が `read-only` でなく、読み取り専用のレビューでもないとき）: `Edit`・`Write`・`NotebookEdit` を足す
-  * `sandbox.network_access` が真のとき: `WebSearch` を足す
-  * 順序はこの表のとおり固定する（テストと `reifu status` の表示を安定させるため）。
-  * `Task`（サブエージェント）・`Monitor`・`Cron*`・`ScheduleWakeup`・`PushNotification`・`RemoteTrigger`・`SendMessage`・`ListAgents`・`EnterWorktree`・`ExitWorktree` などは入れない。
+* **`--tools` の値**: 役割に応じた `runner.tools.claude.implement` または `runner.tools.claude.review`（なければ既定値。§2.0）から、次を差し引いた残りをカンマ区切りの 1 つの引数にする。
+  * 読み取り専用のとき（`sandbox.mode` が `read-only`、または読み取り専用のレビュー）: 書き込み系の `Edit`・`Write`・`NotebookEdit` を除く。
+  * `sandbox.network_access` が偽のとき: ネットワーク系の `WebSearch`・`WebFetch` を除く。
+  * 書き込み系・ネットワーク系の名前の集合は reifu の定数（設定にはしない。安全側の差し引きを利用者の一覧で外せないようにするため）。
+  * 順序は設定（または既定値）の順のまま（テストと表示を安定させるため）。差し引いた結果が空なら、ランを始めずにエラーにする（例: 読み取り専用のレビューで一覧が `Edit` だけ）。
+  * 既定値には `Task`（サブエージェント）・`Monitor`・`Cron*`・`ScheduleWakeup`・`PushNotification`・`RemoteTrigger`・`SendMessage`・`ListAgents`・`EnterWorktree`・`ExitWorktree` などを入れない。利用者が設定で足すことはできる（自己責任。HOWTO に危ないものを書く）。
 * **`--mcp-config .mcp.json`**: プロジェクトルートの `.mcp.json` を `os.Lstat` で見て、通常のファイルのときだけ付ける（シンボリックリンク・ディレクトリ・ないときは付けない）。値はルートからの相対パス `.mcp.json`（エージェントの作業ディレクトリはルート）。
 * 対象は組み込みの `claude` を使うすべての呼び出し（`run` の実装・レビュー・修正・最終レビュー、`feature`、`spec review`、`lessons extract`）。`resolveAgent` で引数を作るので、呼び出し元は変えない。`resolveAgent` がルートを知らないため、`.mcp.json` の確認に使うルートを渡せるようにする（例: 引数を足す、または `cfg` から得る）。
 
@@ -67,9 +102,9 @@ codex exec -s <mode> -c sandbox_workspace_write.network_access=<bool> -c approva
   -
 ```
 
-* **止める機能の一覧**（`internal/runner` の定数）: `computer_use`・`browser_use`・`browser_use_external`・`browser_use_full_cdp_access`・`in_app_browser`・`image_generation`・`apps`・`plugins`・`remote_plugin`・`multi_agent`・`sleep_tool`。
+* **止める機能の一覧**: `runner.tools.codex_disable`（なければ既定値。§2.0）。
 * **今の Codex にある機能だけを渡す**: `codex features list` を実行し、各行の最初の列（空白で区切った 1 つ目）を機能名の集合とする。上の一覧のうち集合にある名前だけを `--disable` で渡す（段階が `removed` でも集合にあれば渡してよい）。集合にない名前は渡さない（渡すと Codex が起動しないため）。
-* **MCP**: `codex mcp list --json` を実行し、配列の各要素の `name` を得る。プロジェクトの `.codex/config.toml` で定義したサーバーは止めない。それ以外で `enabled` が真のものを `-c mcp_servers.<name>.enabled=false` で止める。
+* **MCP**（`runner.tools.global_mcp` が偽のときだけ）: `codex mcp list --json` を実行し、配列の各要素の `name` を得る。プロジェクトの `.codex/config.toml` で定義したサーバーは止めない。それ以外で `enabled` が真のものを `-c mcp_servers.<name>.enabled=false` で止める。
   * プロジェクトで定義したサーバーの判定: `.codex/config.toml`（ルート内の通常のファイル。`fsx` で確かめ、リンクは辿らない）の各行を見て、`[mcp_servers.<name>]` の形の表見出し（前後の空白は無視、`<name>` は `[A-Za-z0-9_-]+`）にある名前の集合とする。引用符付きの名前などそれ以外の形は判定しない（止める側に倒れる。プロジェクトのサーバーを止めても危なくはない）。
   * `name` が `[A-Za-z0-9_-]+` でないサーバーは `-c` に渡さず、警告の 1 行を出す（TOML のキーの解釈を変えさせないため）。
 * **調べる時と回数**: 組み込みの `codex` を使う実行（`run`・`feature`・`spec review`・`lessons extract`）の開始時に 1 回だけ調べ、その実行の中では同じ引数を使う。作業ディレクトリはプロジェクトルート。
@@ -89,29 +124,31 @@ codex exec -s <mode> -c sandbox_workspace_write.network_access=<bool> -c approva
 * 実装は、Claude と agy の権限エラーを同じ型（例: `agentPermissionError`。エージェント名・拒否されたコマンド・拒否されたツールを持つ）で表し、`steps.go` の判定を両方に効かせる。`spec review` の既存の救済（`soleClaudePermissionError`）の対象と動きは変えない。
 * **案内を分ける**: 拒否されたものを、コマンド（Claude の `Bash`、agy の `run_command` などシェルのコマンド）とツール（それ以外）に分ける。
   * コマンド: 今と同じく「`permissions.allow_commands` に足して `reifu run --resume`」と案内する。
-  * ツール: `allow_commands` を案内しない。「`<tool>` は reifu のランでは使えません（仕様 041）」と書く。
+  * ツール: `allow_commands` を案内しない。「`<tool>` は reifu のランでは使えません。使わせるなら `.reifu.jsonc` の `runner.tools.claude.implement`（レビューのステップでは `runner.tools.claude.review`）に足してください（仕様 041）」と書く（agy では `runner.tools` が効かないため、後半を付けない）。
   * ラン終了時の `Denied commands` の一覧（`runner.go`）も、コマンドとツールで分けて出す。ツールの一覧には `allow_commands` の案内を付けない。
   * イベント（`--stream-json`）とラン記録の `denied_commands` の形は変えない（互換性のため。ツール名も今と同じくそこに入る）。
 
 ### 2.5 互換性・セキュリティ
 
-* 既存の `.reifu.jsonc`・`.reifu.state.json`・ラン記録の形は変えない。
-* Claude で、今まで使えた組み込みのツールのうち列挙しないものは、ランで使えなくなる（意図した変更）。グローバルの MCP もランで使えなくなる。プロジェクトで使うなら `.mcp.json`（Claude）・`.codex/config.toml`（Codex）に定義する。
+* `.reifu.jsonc` には省略できる `runner.tools` が増えるだけで、既存の設定はそのまま読める（書かなければ既定値）。`.reifu.state.json`・ラン記録の形は変えない。
+* Claude で、今まで使えた組み込みのツールのうち列挙しないものは、ランで使えなくなる（意図した変更）。グローバルの MCP も、既定ではランで使えなくなる。プロジェクトで使うなら `.mcp.json`（Claude）・`.codex/config.toml`（Codex）に定義するか、`runner.tools.global_mcp` を真にする。
 * Codex の調べた結果（機能名・サーバー名）は引数にだけ使い、ログには止めた名前だけを出す（サーバーのコマンドや環境変数は出さない）。
 
 ### 2.6 文書
 
-* `docs/design/02_data_modeling.md` §4.4 の既定エージェントコマンド一覧: Claude（`--tools`・`--strict-mcp-config`・`--mcp-config`・`--allowedTools` を含む今の引数）と Codex（`--disable`・`-c mcp_servers.<name>.enabled=false`）の行を直す。§2.4 の救済の条件を書く。
-* `docs/adr/033_agent_tool_scope.md`: Claude は列挙（許可の一覧）、Codex は調べたうえでの止める一覧、グローバルの MCP は止めてプロジェクトの定義だけを使う、agy は対象外、救済はゲートを条件にする、の判断と、採らなかった案（`--disallowedTools` で 1 つずつ止める・`-c 'mcp_servers={}'`・`codex exec --ignore-user-config`・Monitor を許可する）と理由。
-* `HOWTO.md`: ランのエージェントが使えるツールと MCP、プロジェクトで MCP を使う方法、ツールが拒否されたときの案内。
+* `docs/design/02_data_modeling.md`: `.reifu.jsonc` のスキーマの説明に `runner.tools`（`claude.implement`・`claude.review`・`codex_disable`・`global_mcp`、既定値・検証・役割の対応・差し引き）を足す。§4.4 の既定エージェントコマンド一覧: Claude（`--tools`・`--strict-mcp-config`・`--mcp-config`・`--allowedTools` を含む今の引数）と Codex（`--disable`・`-c mcp_servers.<name>.enabled=false`）の行を直す。§2.4 の救済の条件を書く。
+* `docs/adr/033_agent_tool_scope.md`: Claude は役割ごとの列挙（許可の一覧）、Codex は調べたうえでの止める一覧、グローバルの MCP は既定で止めてプロジェクトの定義だけを使う（`global_mcp` で明示的に例外にできる）、安全側の差し引きと救済の条件は設定にしない、agy は対象外、救済はゲートを条件にする、の判断と、採らなかった案（`--disallowedTools` で 1 つずつ止める・`-c 'mcp_servers={}'`・`codex exec --ignore-user-config`・Monitor を許可する）と理由。
+* `HOWTO.md`: ランのエージェントが使えるツールと MCP、`runner.tools` で一覧を変える方法（足すと危ないツールの例）、プロジェクトで MCP を使う方法、ツールが拒否されたときの案内（拒否されたツールを使わせたいなら `runner.tools.claude.implement` または `review` に足す）、`global_mcp` を真にしたときの影響。
+* ADR-033 の判断に、一覧を `.reifu.jsonc` で変えられるようにし、テンプレートには書き出さないことと、その理由を含める。
 
 ## 3. テスト設計
 
 | ID | 確かめること | 置き場所 | テスト名の案 | 種別 |
 | --- | --- | --- | --- | --- |
-| T1 | Claude の引数: `--tools` の列挙（書き込みあり・読み取り専用・ネットワークあり）、`--strict-mcp-config`、`--allowedTools` が最後でレビューの `Bash(...)` がその後に続く、カスタムのエージェントは変わらない | `internal/runner/agents_test.go` | `TestResolveAgentClaudeToolScope` | 単体（表駆動） |
-| T2 | `.mcp.json` が通常のファイルのときだけ `--mcp-config .mcp.json`（ない・ディレクトリ・シンボリックリンクでは付かない） | `internal/runner/agents_test.go` | `TestClaudeProjectMCPConfig` | 単体（一時ディレクトリ） |
-| T3 | Codex の調べた結果から引数を作る: 一覧のうちある機能だけ `--disable`、`removed` も可、ない名前は渡さない、プロジェクトのサーバーは止めない、`enabled` が偽のものは止めない、不正な名前は渡さず警告、調べるのに失敗したら足さずに警告 | `internal/runner/agents_test.go`（または新しい `codex_scope_test.go`） | `TestCodexScopeArgs` | 単体（出力の文字列を渡す） |
+| T0 | `runner.tools` の既定値と検証: ないとき・キーがないときは既定値（`implement` と `review` は別々に既定値に戻る）、`claude.implement`・`claude.review` の空配列・不正な名前・重複はエラー、`codex_disable` の空配列は可・不正な名前と重複はエラー、`global_mcp` の既定は偽、エラーに要素の位置が出る、JSON の読み書きで省略が保たれる | `internal/model/run_state_test.go`（または `config_test.go`） | `TestRunnerToolsDefaultsAndValidate` | 単体（表駆動） |
+| T1 | Claude の引数: `--tools` の列挙（既定値・設定した一覧、実装する側は `implement`・レビューする側は `review` を使う、書き込みあり・読み取り専用・ネットワークの有無での差し引き、差し引いて空ならエラー）、`global_mcp` が偽なら `--strict-mcp-config` があり真ならない、`--allowedTools` が最後でレビューの `Bash(...)` がその後に続く、カスタムのエージェントは変わらない | `internal/runner/agents_test.go` | `TestResolveAgentClaudeToolScope` | 単体（表駆動） |
+| T2 | `global_mcp` が偽で `.mcp.json` が通常のファイルのときだけ `--mcp-config .mcp.json`（ない・ディレクトリ・シンボリックリンク・`global_mcp` が真では付かない） | `internal/runner/agents_test.go` | `TestClaudeProjectMCPConfig` | 単体（一時ディレクトリ） |
+| T3 | Codex の調べた結果から引数を作る: 一覧（既定値・設定した一覧・空の一覧）のうちある機能だけ `--disable`、`removed` も可、ない名前は渡さない、プロジェクトのサーバーは止めない、`enabled` が偽のものは止めない、`global_mcp` が真なら MCP を調べず止めない、不正な名前は渡さず警告、調べるのに失敗したら足さずに警告 | `internal/runner/agents_test.go`（または新しい `codex_scope_test.go`） | `TestCodexScopeArgs` | 単体（出力の文字列を渡す） |
 | T4 | 実行の開始時に 1 回だけ調べ、実装とレビューの Codex に同じ引数が渡る | `internal/runner/runner_test.go` | `TestRunCodexScopeProbedOnce` | 結合（偽の `codex` スクリプトが受け取った引数と呼ばれた回数を記録） |
 | T5 | agy の権限エラー: ゲートがあり `complete` なら警告してゲートへ進む、ゲートが空なら失敗、`incomplete` なら失敗 | `internal/runner/runner_test.go` | `TestAgyPermissionDenialWithGate` | 結合（偽の agy の `stream-json`） |
 | T6 | 案内を分ける: Claude で `Monitor` が拒否されたら `allow_commands` を案内しない、`Bash` のコマンドなら案内する、ラン終了時の一覧がコマンドとツールに分かれる、`denied_commands` の形は今と同じ | `internal/runner/claude_output_test.go`・`runner_test.go` | `TestDenialAdviceSplitsToolsAndCommands` | 単体・結合 |
@@ -122,8 +159,10 @@ codex exec -s <mode> -c sandbox_workspace_write.network_access=<bool> -c approva
 
 ## 4. 受け入れ基準
 
-- [ ] Claude の組み込みのツールが、役割（書き込みあり・読み取り専用）とネットワークの設定に応じた列挙だけになる（T1）。
-- [ ] Claude はグローバルの MCP を読まず、プロジェクトの `.mcp.json`（通常のファイル）だけを読む（T1・T2）。
+- [ ] `.reifu.jsonc` の `runner.tools` で Claude のツール（役割ごと）・Codex の止める機能・グローバルの MCP を使うかを変えられ、書かなければ既定値を使い、不正な値は検証で止まる（T0）。
+- [ ] Claude の組み込みのツールが、設定（または既定値）から役割（書き込みあり・読み取り専用）とネットワークの設定に応じて差し引いた列挙だけになる（T1）。
+- [ ] Claude は既定ではグローバルの MCP を読まず、プロジェクトの `.mcp.json`（通常のファイル）だけを読む。`global_mcp` が真なら今と同じ読み方になる（T1・T2）。
+- [ ] 実装する側とレビューする側で、Claude のツールの一覧を別々に設定できる（T0・T1）。
 - [ ] レビュー担当の `Bash(...)` の許可が今と同じく効く（T1）。
 - [ ] Codex は、止める一覧のうち今の版にある機能だけを止め、知らない機能名で起動しなくなることがない（T3・T4）。
 - [ ] Codex は、プロジェクトで定義していない MCP サーバーを止める（T3）。
@@ -147,5 +186,5 @@ codex exec -s <mode> -c sandbox_workspace_write.network_access=<bool> -c approva
 
 | フェーズ | 内容 | レビュー | テスト |
 | --- | --- | --- | --- |
-| `51_agent_tool_scope.md` | Claude の `--tools`・MCP、Codex の機能と MCP を調べて止める | full（固定） | T1〜T4 |
+| `51_agent_tool_scope.md` | `runner.tools` の設定、Claude の `--tools`・MCP、Codex の機能と MCP を調べて止める | full（固定） | T0〜T4 |
 | `52_permission_denials_and_docs.md` | agy への救済の拡大、拒否の案内の分割、`docs/design/02`・ADR-033・`HOWTO.md` | full（固定） | T5・T6・M1（手順を残す） |
