@@ -28,6 +28,7 @@ type CLI struct {
 	// gate-approvals.json when nonempty (used in tests).
 	CacheDir string
 	updates  *updateOptions
+	verify   *verifyOptions
 }
 
 const usage = `Usage: reifu <command> [options]

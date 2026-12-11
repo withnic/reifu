@@ -118,7 +118,7 @@ reifu sync
 | `reifu preset list / export` | 内蔵・カスタムプリセットの一覧表示および書き出し |
 | `reifu preset apply <name> [dir]` | プリセットで決まる設定・`CORE.md`（古い構成では `AGENTS.md`）の Development commands・`.gitignore` だけを切り替え（`--dry-run`、`--json` 対応） |
 | `reifu subagent init [dir]` | オプトインで Antigravity サブエージェント（`.agents/agents/neon-specialist.md`）配置と `CORE.md`（古い構成では `AGENTS.md`）への委譲ルール追記（`--model`, `--effort`, `--force`, `--dry-run`, `--json` 対応） |
-| `reifu hook verify [dir]` | `.reifu.jsonc` の `workflow.verify_steps` をシェル非経由で検証実行 |
+| `reifu hook verify [--force] [dir]` | `.reifu.jsonc` の `workflow.verify_steps` をシェル非経由で検証実行。前回の合格から変更がなければ飛ばす（`--force` または `REIFU_VERIFY_FORCE` で必ず検証。`reifu run` のゲートでは必ず検証） |
 | `reifu scan [dir]` | 作業ツリーや未 push のコミットの秘密情報・個人情報を検査（`--unpushed` / `--range` / `--json` / `--strict`） |
 | `reifu version` | バージョン・コミットハッシュ・ビルド情報を表示（`--json`、`-v` / `--version` 対応） |
 | `reifu version --check` | GitHub Releases で最新版を確認（`--json` 対応） |

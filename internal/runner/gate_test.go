@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +21,7 @@ func TestHelperGateProcess(t *testing.T) {
 	if os.Getenv("REIFU_HELPER_GATE") != "1" {
 		return
 	}
+	appendEnvLog(t, "gate")
 	if os.Getenv("REIFU_HELPER_GATE_SLEEP") == "1" {
 		time.Sleep(10 * time.Second)
 	}
@@ -29,6 +31,78 @@ func TestHelperGateProcess(t *testing.T) {
 	}
 	fmt.Fprintln(os.Stdout, "e2e: passed")
 	os.Exit(0)
+}
+
+// appendEnvLog appends what a helper process sees in its environment to the
+// file named by REIFU_HELPER_ENV_LOG (outside the project root).
+func appendEnvLog(t *testing.T, who string) {
+	path := os.Getenv("REIFU_HELPER_ENV_LOG")
+	if path == "" {
+		return
+	}
+	force, set := os.LookupEnv("REIFU_VERIFY_FORCE")
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "%s\t%t\t%s\t%s\n", who, set, force, os.Getenv("PWD"))
+}
+
+// TestGateSetsVerifyForce checks that gate commands always verify (spec 038
+// T12): they see REIFU_VERIFY_FORCE=1 while reifu itself and the agents do
+// not, and on non-Windows systems PWD stays the project root.
+func TestGateSetsVerifyForce(t *testing.T) {
+	opts, _ := gateFixture(t, 9)
+	logPath := filepath.Join(t.TempDir(), "env.log")
+	t.Setenv("REIFU_HELPER_ENV_LOG", logPath)
+	if _, set := os.LookupEnv("REIFU_VERIFY_FORCE"); set {
+		t.Skip("REIFU_VERIFY_FORCE is set in the test environment")
+	}
+	if _, err := Run(context.Background(), opts); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if _, set := os.LookupEnv("REIFU_VERIFY_FORCE"); set {
+		t.Fatal("reifu set REIFU_VERIFY_FORCE in its own environment")
+	}
+	data, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootInfo, err := os.Stat(opts.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gates, agents := 0, 0
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		fields := strings.Split(line, "\t")
+		if len(fields) != 4 {
+			t.Fatalf("bad log line %q", line)
+		}
+		switch fields[0] {
+		case "gate":
+			gates++
+			if fields[1] != "true" || fields[2] != "1" {
+				t.Errorf("gate saw REIFU_VERIFY_FORCE set=%s value=%q", fields[1], fields[2])
+			}
+			if runtime.GOOS != "windows" {
+				info, err := os.Stat(fields[3])
+				if err != nil || !os.SameFile(info, rootInfo) {
+					t.Errorf("gate saw PWD=%q (%v), want the project root %q", fields[3], err, opts.Root)
+				}
+			}
+		case "agent":
+			agents++
+			if fields[1] != "false" {
+				t.Errorf("agent saw REIFU_VERIFY_FORCE=%q", fields[2])
+			}
+		}
+	}
+	// The gate fails once, the agent fixes it, then the implement and review
+	// gates pass.
+	if gates < 3 || agents == 0 {
+		t.Fatalf("gate runs = %d, agent runs = %d:\n%s", gates, agents, data)
+	}
 }
 
 func gateFixture(t *testing.T, retries int) (Options, model.Gate) {

@@ -26,6 +26,7 @@ func TestHelperAgentProcess(t *testing.T) {
 	if os.Getenv("REIFU_HELPER_AGENT") != "1" {
 		return
 	}
+	appendEnvLog(t, "agent")
 	if os.Getenv("REIFU_HELPER_MODE") == "grandchild" {
 		put(t, ".", "grandchild-started.txt", "started\n")
 		time.Sleep(1500 * time.Millisecond)

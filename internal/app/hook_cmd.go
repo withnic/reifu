@@ -19,6 +19,7 @@ import (
 	"github.com/withnic/reifu/internal/scan"
 	"github.com/withnic/reifu/internal/syncer"
 	"github.com/withnic/reifu/internal/sysenv"
+	"github.com/withnic/reifu/internal/verifycache"
 )
 
 type hookStdinPayload struct {
@@ -27,13 +28,13 @@ type hookStdinPayload struct {
 
 func (c CLI) hook(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: reifu hook <verify> [dir]")
+		return errors.New("usage: " + hookUsage)
 	}
 	switch args[0] {
 	case "verify":
 		return c.hookVerify(args[1:])
 	case "--help", "-h", "help":
-		_, err := fmt.Fprintln(c.Stdout, "Usage: reifu hook <verify> [dir]")
+		_, err := fmt.Fprintln(c.Stdout, "Usage: "+hookUsage)
 		return err
 	default:
 		return fmt.Errorf("unknown hook command %q", args[0])
@@ -44,8 +45,12 @@ func (c CLI) hook(args []string) error {
 // cross-platform way without shell syntax differences or stdout pollution.
 // It exits 0 when stop_hook_active is true, BLOCKED_REPORT.md exists, or any
 // require_files entry is not yet present; it exits 2 when a verification step fails.
+// When the fingerprint of the project matches the last passing verification it
+// exits 0 without scanning or running steps, unless --force or
+// REIFU_VERIFY_FORCE asks to verify anyway (spec 038 §2.1).
 func (c CLI) hookVerify(args []string) error {
-	f := c.flags("hook verify", "[dir]")
+	f := c.flags("hook verify", "[--force] [dir]")
+	force := f.Bool("force", false, "verify even when nothing changed since the last passing verification")
 	root, err := c.projectRoot(f, "hook verify", args)
 	if err != nil {
 		return err
@@ -75,6 +80,107 @@ func (c CLI) hookVerify(args []string) error {
 		}
 	}
 	ctx := context.Background()
+	var before string
+	if master != nil && parseErr == nil {
+		before = c.verifyFingerprint(ctx, root, master)
+	}
+	forced := *force || os.Getenv(verifyForceEnv) != ""
+	if before != "" && !forced {
+		if saved, ok := verifycache.Load(root); ok && saved == before {
+			_, err := fmt.Fprintln(c.Stderr, verifySkippedLine)
+			return err
+		}
+	}
+	if err := verifycache.Clear(root); err != nil {
+		fmt.Fprintf(c.Stderr, "warning: could not remove verify state %s: %v\n", verifycache.StatePath, verifyStateCause(err))
+	}
+	if err := c.runHookVerify(ctx, root, master, cfg, parseErr); err != nil {
+		return err
+	}
+	if before == "" {
+		return nil
+	}
+	// A step that rewrote the worktree (gofmt -w) did not verify the new
+	// state, so only an unchanged fingerprint is saved.
+	if after := c.verifyFingerprint(ctx, root, master); after == before {
+		if err := verifycache.Save(root, before); err != nil {
+			fmt.Fprintf(c.Stderr, "warning: could not save verify state %s: %v\n", verifycache.StatePath, verifyStateCause(err))
+		}
+	}
+	return nil
+}
+
+const (
+	hookUsage = "reifu hook <verify> [--force] [dir]"
+	// verifyForceEnv set to any nonempty value works like --force. reifu run
+	// sets it for gate commands.
+	verifyForceEnv    = "REIFU_VERIFY_FORCE"
+	verifySkippedLine = "reifu hook verify: skipped (no changes since the last passing verification; use --force to verify anyway)"
+)
+
+// verifyOptions replace the reifu build and executable that enter the verify
+// fingerprint (used in tests).
+type verifyOptions struct {
+	version     func() string
+	executable  func() (string, error)
+	fingerprint verifycache.Options
+}
+
+// verifyFingerprint returns the fingerprint of root, or "" when it cannot be
+// taken (the caller then verifies and saves nothing; nothing is printed).
+func (c CLI) verifyFingerprint(ctx context.Context, root string, master []byte) string {
+	version, executable := verifyVersion, os.Executable
+	var options verifycache.Options
+	if v := c.verify; v != nil {
+		if v.version != nil {
+			version = v.version
+		}
+		if v.executable != nil {
+			executable = v.executable
+		}
+		options = v.fingerprint
+	}
+	exe, err := executable()
+	if err != nil {
+		return ""
+	}
+	fingerprint, err := options.Fingerprint(ctx, root, verifycache.Inputs{
+		Config:     master,
+		Version:    version(),
+		Executable: exe,
+		Identity:   c.scanIdentity(),
+	})
+	if err != nil {
+		return ""
+	}
+	return fingerprint
+}
+
+// verifyVersion encodes the parts of the running build that enter the
+// fingerprint (spec 038 §2.2).
+func verifyVersion() string {
+	info := CurrentVersionInfo()
+	data, _ := json.Marshal(struct {
+		Version   string `json:"version"`
+		Commit    string `json:"commit"`
+		Dirty     bool   `json:"dirty"`
+		GoVersion string `json:"go_version"`
+		OS        string `json:"os"`
+		Arch      string `json:"arch"`
+	}{info.Version, info.Commit, info.Dirty, info.GoVersion, info.OS, info.Arch})
+	return string(data)
+}
+
+func verifyStateCause(err error) error {
+	if cause := errors.Unwrap(err); cause != nil {
+		return cause
+	}
+	return err
+}
+
+// runHookVerify runs the secret scan, the configuration checks and
+// workflow.verify_steps.
+func (c CLI) runHookVerify(ctx context.Context, root string, master []byte, cfg model.ReifuConfig, parseErr error) error {
 	repo, err := scan.Open(ctx, root)
 	if err == nil {
 		result, err := repo.Scan(ctx, scan.Options{GuardConfig: true, Identity: c.scanIdentity()})

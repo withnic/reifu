@@ -459,11 +459,30 @@ Codex 以外のエージェントも、信頼していないフォルダーで�
   * Node 系コマンドで `package.json` の `scripts` に該当スクリプトが未定義（または `npm init` のダミー）
 * 検証に失敗した場合のみ Exit `2` でエージェントへ差し戻します。
 
+#### 変更がなければ前回の合格を使う
+
+* 検証に合格すると、作業ツリーの状態の指紋（HEAD・`git status`・インデックスと作業ツリーの差分・未追跡ファイルの中身・`.reifu.jsonc`・reifu の版と実行ファイル・機密チェックの利用者情報から作る SHA-256）を `.reifu/verify-state.json` に保存します。保存するのは指紋だけで、ファイルの中身やパスは残しません。
+* 次に呼ばれたとき指紋が同じなら、機密チェックと `verify_steps` を走らせず、`stderr` に次の 1 行を出して Exit `0` で終わります（`stdout` は空のままです）。
+
+  ```text
+  reifu hook verify: skipped (no changes since the last passing verification; use --force to verify anyway)
+  ```
+
+* 検証するときは、先に保存した指紋を消します。失敗したとき、または検証ステップが作業ツリーを書き換えたとき（`gofmt -s -w .` が整形したなど）は保存せず、次の呼び出しでもう一度検証します。
+* `reifu hook verify --force [dir]`、または空でない環境変数 `REIFU_VERIFY_FORCE` で、変更がなくても必ず検証します（合格すれば保存します）。
+* `reifu run` のゲート（`workflow.gate_steps`）から起動するコマンドには `REIFU_VERIFY_FORCE=1` が渡るため、ゲートに書いた `reifu hook verify` は必ず検証します。エージェントのフックでは飛ばせます。
+* 次の変化は検出しません。確かめ直したいときは `--force` を使ってください。
+  * Git が無視するファイル（`node_modules/` などの依存のキャッシュ・ビルド成果物・`.env`）
+  * 作業ツリーの外（Go・Node などのツールチェーン、依存のキャッシュ、OS の設定）
+  * 環境変数（`UV_NO_SYNC` など）
+* Git 管理でないプロジェクト、Git の最上位でないプロジェクト（モノレポのサブディレクトリ）、サブモジュールのあるリポジトリ、未追跡ファイルが合計 64 MiB を超えるときは、指紋を取らずに毎回検証します。
+* この省略は応答ごとの自己検査を速くするためのもので、コミットの前の強制ではありません（コミットの前の検査はゲートと `reifu run` の機密チェックが受け持ちます）。
+
 ---
 
 ### コミット・push 前に秘密情報と個人情報を確認する
 
-- `reifu scan` で作業ツリーを検査します。`reifu hook verify` は `verify_steps` の前に同じ検査を行い、伏せた検出結果を stderr に表示します。エラーで終了コード `2` を返します。
+- `reifu scan` で作業ツリーを検査します。`reifu hook verify` は `verify_steps` の前に同じ検査を行い、伏せた検出結果を stderr に表示します。エラーで終了コード `2` を返します。前回の合格から変更がなければ、検査を走らせず前回の合格を使います（確かめ直すときは `reifu hook verify --force`）。
 - `reifu scan --unpushed` で、上流から `HEAD` までのコミットを検査します。上流がなければ `origin/HEAD`、次に `main` を使います。任意の範囲は `reifu scan --range main..HEAD` で指定できます。後続コミットで消した値も、追加したコミットに表示されます。作者・コミッターのメールアドレスに警告が出たら、GitHub の noreply アドレスを利用できます。
 - `reifu run` が検査で止まったら、ログまたは stderr で検出結果を確認し、作業ツリーを修正して `reifu run --resume --allow-dirty` で再開します。`--no-commit` のランはこの検査を省略します。
 - 誤検出を許可する場合はランの外で `.reifu.jsonc` の `scan.allow` にルールと値またはパスを設定し、その変更を先にコミットします。`private-key` と `home-path` では値が必須です。行内の `reifu:allow-secret` は、その行の警告を抑制します。
