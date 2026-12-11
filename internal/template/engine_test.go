@@ -150,6 +150,9 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 				if !strings.Contains(text, "偽の時計") {
 					t.Errorf("%s lacks the no-real-time test rule:\n%s", prompt, text)
 				}
+				if !strings.Contains(text, "実機確認") || !strings.Contains(text, "数分に収め") {
+					t.Errorf("%s lacks the short manual check rule:\n%s", prompt, text)
+				}
 				if prompt == "prompts/phase0.md" && !strings.Contains(text, "§5 の依存の向きの検査を含める") {
 					t.Errorf("phase0 does not ask Phase 1 to add the dependency check:\n%s", text)
 				}
@@ -219,13 +222,13 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 			if arch := files["docs/design/03_architecture.md"]; section == "" || !bytes.Contains(arch, []byte(section)) {
 				t.Errorf("%s 03_architecture lacks %q:\n%s", name, section, arch)
 			}
-			if !bytes.Contains(files["prompts/review.md"], []byte("偽の時計")) {
+			if !bytes.Contains(files["prompts/review.md"], []byte("偽の時計")) || !bytes.Contains(files["prompts/review.md"], []byte("実時間の完走を待つ手順")) {
 				t.Errorf("review.md lacks the no-real-time test rule:\n%s", files["prompts/review.md"])
 			}
 			if !bytes.Contains(files["prompts/phase0.md"], []byte("{{ .Name }}")) {
 				t.Fatal("{{ }} delimiter content was altered")
 			}
-			for _, rule := range []string{"## 4. テストの回し方", "詳細出力を付けない", "`-race`", "実時間を待たない"} {
+			for _, rule := range []string{"## 4. テストの回し方", "詳細出力を付けない", "`-race`", "実時間を待たない", "未確認として理由とともに記録し"} {
 				if !bytes.Contains(files["CORE.md"], []byte(rule)) {
 					t.Fatalf("CORE.md missing the test rule %q:\n%s", rule, files["CORE.md"])
 				}
