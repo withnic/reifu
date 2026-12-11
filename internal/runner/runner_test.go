@@ -418,38 +418,118 @@ func TestInspectStatusProject(t *testing.T) {
 	}
 }
 
+// fakeClaudeOnPath puts a claude script that records each call into calls.txt
+// next to it and makes it the only claude on PATH.
+func fakeClaudeOnPath(t *testing.T) (dir string) {
+	t.Helper()
+	dir = t.TempDir()
+	name, body := "claude", "#!/bin/sh\necho called >> \"$(dirname \"$0\")/calls.txt\"\n"
+	if runtime.GOOS == "windows" {
+		name, body = "claude.cmd", "@echo called>>\"%~dp0calls.txt\"\r\n"
+	}
+	put(t, dir, name, body)
+	if err := os.Chmod(filepath.Join(dir, name), 0755); err != nil {
+		t.Fatal(err)
+	}
+	// Keep git and the rest of PATH; the fake claude comes first.
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return dir
+}
+
+// T1: status shows claude even when a run would stop on an empty tool scope.
+func TestInspectStatusClaudeEmptyToolScope(t *testing.T) {
+	dir := fakeClaudeOnPath(t)
+	cfg := model.ReifuConfig{Runner: model.RunnerConfig{Tools: &model.RunnerTools{
+		Claude: &model.ClaudeTools{Implement: &[]string{"Edit"}},
+	}}}
+	cfg.Sandbox.Mode = model.SandboxReadOnly
+	root := t.TempDir()
+	if _, err := ResolveAgent(root, cfg, "claude"); !errors.Is(err, errEmptyToolScope) {
+		t.Fatalf("precondition: err = %v, want errEmptyToolScope", err)
+	}
+	status := InspectStatus(context.Background(), root, cfg)
+	i := slices.IndexFunc(status.Agents, func(a model.AgentStatus) bool { return a.Name == "claude" })
+	if i < 0 {
+		t.Fatalf("agents = %+v", status.Agents)
+	}
+	claude := status.Agents[i]
+	if !claude.Available || claude.IsCustom || !strings.HasPrefix(strings.ToLower(claude.Executable), strings.ToLower(dir)) {
+		t.Fatalf("claude status = %+v, want the fake claude in %s", claude, dir)
+	}
+}
+
+// T1: --fix with the final review resolves the read-only final reviewer in
+// prepare, so an empty scope stops the run before any agent is started.
+func TestRunFixFinalReviewEmptyToolScopeStopsBeforeStart(t *testing.T) {
+	newOpts := func(t *testing.T, finalReview bool) (Options, string) {
+		opts, _ := fixture(t, true)
+		dir := fakeClaudeOnPath(t)
+		opts.Implementer, opts.Reviewer = "claude", "claude"
+		opts.ReviewFix, opts.ReviewFixSet = true, true
+		opts.FinalReview = finalReview
+		opts.Config.Runner.Tools = &model.RunnerTools{Claude: &model.ClaudeTools{Review: &[]string{"Edit"}}}
+		return opts, filepath.Join(dir, "calls.txt")
+	}
+	opts, calls := newOpts(t, true)
+	_, err := Run(context.Background(), opts)
+	if !errors.Is(err, errEmptyToolScope) {
+		t.Fatalf("err = %v, want errEmptyToolScope", err)
+	}
+	requireContains(t, err.Error(), "runner.tools.claude.review", "read-only review")
+	if _, statErr := os.Stat(calls); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("fake claude was called (%v)", statErr)
+	}
+	if _, statErr := os.Lstat(filepath.Join(opts.Root, ".reifu", "runs")); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("the run started: %v", statErr)
+	}
+
+	// Control: without the final review the writable phase reviewer keeps Edit.
+	opts, _ = newOpts(t, false)
+	opts.DryRun = true
+	res, err := Run(context.Background(), opts)
+	if err != nil {
+		t.Fatalf("--fix without the final review must pass prepare: %v", err)
+	}
+	if res.Plan == nil || res.Plan.Reviewer == nil || !slices.Contains(res.Plan.Reviewer.Argv, "Edit") {
+		t.Fatalf("plan = %+v", res.Plan)
+	}
+}
+
 func TestResolveAgent(t *testing.T) {
 	cfg := model.ReifuConfig{}
+	projectRoot := t.TempDir()
 	for name, want := range map[string][]string{
 		"claude": {"claude", "-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits",
-			"--allowedTools", "Read(~/.cargo/registry/src/**)", "Read(~/go/pkg/mod/**)"}, "codex": {"codex", "exec", "-s", "workspace-write", "-c",
+			"--tools", "Bash,Read,Glob,Grep,Skill,ToolSearch,TaskStop,Edit,Write,NotebookEdit", "--strict-mcp-config",
+			"--allowedTools", "Glob", "Grep", "Skill", "ToolSearch", "TaskStop",
+			"Read(~/.cargo/registry/src/**)", "Read(~/go/pkg/mod/**)"}, "codex": {"codex", "exec", "-s", "workspace-write", "-c",
 			"sandbox_workspace_write.network_access=false", "-c", `approval_policy="never"`, "-"},
 		"gemini": {"gemini", "-p", ""}, "agy": {"agy", "--mode", "accept-edits", "--output-format", "stream-json", "--print={prompt}"},
 		"antigravity": {"agy", "--mode", "accept-edits", "--output-format", "stream-json", "--print={prompt}"},
 	} {
-		a, err := ResolveAgent(cfg, name)
+		a, err := ResolveAgent(projectRoot, cfg, name)
 		if err != nil || a.IsCustom || !reflect.DeepEqual(a.Argv, want) || a.Name != want[0] {
 			t.Errorf("%s = %+v (%v)", name, a, err)
 		}
 	}
 	readOnly := model.ReifuConfig{Sandbox: model.SandboxModel{Mode: model.SandboxReadOnly}}
-	if a, err := ResolveAgent(readOnly, "claude"); err != nil || slices.Contains(a.Argv, "--permission-mode") {
+	if a, err := ResolveAgent(projectRoot, readOnly, "claude"); err != nil || slices.Contains(a.Argv, "--permission-mode") {
 		t.Errorf("read-only claude must not accept edits: %+v (%v)", a, err)
 	}
 	full := model.ReifuConfig{Sandbox: model.SandboxModel{Mode: model.SandboxDangerFullAccess, ApprovalPolicy: model.ApprovalOnRequest}}
-	if a, err := ResolveAgent(full, "claude"); err != nil || !slices.Contains(a.Argv, "acceptEdits") || slices.Contains(a.Argv, "bypassPermissions") {
+	if a, err := ResolveAgent(projectRoot, full, "claude"); err != nil || !slices.Contains(a.Argv, "acceptEdits") || slices.Contains(a.Argv, "bypassPermissions") {
 		t.Errorf("danger-full-access claude accepts edits only: %+v (%v)", a, err)
 	}
 	cfg.Runner.Agents = map[string][]string{"antigravity": {"alias"}, "agy": {"override"}, "claude": {"custom", "-p"}}
 	cfg.Runner.Agents["codex"] = []string{"custom-codex", "--custom-flag"}
 	cfg.Sandbox.NetworkAccess = true
 	cfg.Sandbox.ApprovalPolicy = model.ApprovalOnRequest
-	custom, err := ResolveAgent(cfg, "codex")
+	custom, err := ResolveAgent(projectRoot, cfg, "codex")
 	if err != nil || !custom.IsCustom || !reflect.DeepEqual(custom.Argv, cfg.Runner.Agents["codex"]) {
 		t.Fatalf("custom codex = %+v (%v)", custom, err)
 	}
 	for _, tc := range []struct{ name, exe string }{{"antigravity", "alias"}, {"agy", "override"}, {"claude", "custom"}} {
-		a, err := ResolveAgent(cfg, tc.name)
+		a, err := ResolveAgent(projectRoot, cfg, tc.name)
 		if err != nil || !a.IsCustom || a.Argv[0] != tc.exe {
 			t.Errorf("%s = %+v (%v)", tc.name, a, err)
 		}
@@ -463,7 +543,7 @@ func TestResolveAgent(t *testing.T) {
 		t.Errorf("relative agent path resolved to %q (%v), want it under the project root", got, err)
 	}
 	delete(cfg.Runner.Agents, "antigravity")
-	a, err := ResolveAgent(cfg, "antigravity")
+	a, err := ResolveAgent(projectRoot, cfg, "antigravity")
 	if err != nil || !a.IsCustom || a.Argv[0] != "override" || a.Name != "agy" {
 		t.Fatalf("alias fallback: %+v (%v)", a, err)
 	}
@@ -475,11 +555,14 @@ func TestResolveReviewer(t *testing.T) {
 	}}}
 	cfg.Sandbox.NetworkAccess = true
 	cfg.Sandbox.ApprovalPolicy = model.ApprovalOnRequest
+	projectRoot := t.TempDir()
 	for _, tc := range []struct {
 		name     string
 		readOnly []string
 	}{
-		{"claude", []string{"claude", "-p", "--output-format", "stream-json", "--verbose", "--allowedTools",
+		{"claude", []string{"claude", "-p", "--output-format", "stream-json", "--verbose",
+			"--tools", "Bash,Read,Glob,Grep,Skill,ToolSearch,TaskStop,WebSearch", "--strict-mcp-config",
+			"--allowedTools", "Glob", "Grep", "Skill", "ToolSearch", "TaskStop", "WebSearch",
 			"Read(~/.cargo/registry/src/**)", "Read(~/go/pkg/mod/**)",
 			"Bash(git diff)", "Bash(git diff --stat)", "Bash(git status)", "Bash(git status --short)",
 			"Bash(git ls-files)", "Bash(git ls-files --eol)", "Bash(git log)", "Bash(reifu link --check)", "Bash(reifu status)"}},
@@ -490,18 +573,18 @@ func TestResolveReviewer(t *testing.T) {
 		{"custom", cfg.Runner.Agents["custom"]},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := ResolveReviewer(cfg, tc.name, true)
+			got, err := ResolveReviewer(projectRoot, cfg, tc.name, true)
 			if err != nil || !slices.Equal(got.Argv, tc.readOnly) || got.IsCustom != (tc.name == "custom") {
 				t.Fatalf("read-only reviewer = %+v (%v), want %q", got, err, tc.readOnly)
 			}
-			want, err := ResolveAgent(cfg, tc.name)
+			want, err := ResolveAgent(projectRoot, cfg, tc.name)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if tc.name == "claude" {
-				want.Argv = append(want.Argv, tc.readOnly[8:]...)
+				want.Argv = append(want.Argv, tc.readOnly[slices.Index(tc.readOnly, "Bash(git diff)"):]...)
 			}
-			got, err = ResolveReviewer(cfg, tc.name, false)
+			got, err = ResolveReviewer(projectRoot, cfg, tc.name, false)
 			if err != nil || !reflect.DeepEqual(got, want) {
 				t.Fatalf("editable reviewer = %+v (%v), want %+v", got, err, want)
 			}

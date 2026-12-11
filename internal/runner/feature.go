@@ -303,12 +303,12 @@ func (f *featureExecution) prepare(ctx context.Context) error {
 	if s.Agent == "" {
 		return fmt.Errorf("missing design agent; specify --agent or set runner.agent")
 	}
-	f.implementer, err = ResolveAgent(f.Config, s.Agent)
+	f.implementer, err = ResolveAgent(f.Root, f.Config, s.Agent)
 	if err != nil {
 		return err
 	}
 	if !s.NoReview {
-		f.reviewer, err = ResolveReviewer(f.Config, s.Reviewer, !s.ReviewFix)
+		f.reviewer, err = ResolveReviewer(f.Root, f.Config, s.Reviewer, !s.ReviewFix)
 		if err != nil {
 			return err
 		}

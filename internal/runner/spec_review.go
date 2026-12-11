@@ -264,7 +264,7 @@ func (s *specReviewExecution) prepare(ctx context.Context) (model.SpecReviewPlan
 	if reviewer == "" {
 		return plan, fmt.Errorf("missing reviewer; specify --reviewer or set runner.reviewer or runner.agent")
 	}
-	s.reviewer, err = ResolveReviewer(s.Config, reviewer, !plan.ReviewFix)
+	s.reviewer, err = ResolveReviewer(s.Root, s.Config, reviewer, !plan.ReviewFix)
 	if err != nil {
 		return plan, err
 	}
@@ -273,7 +273,7 @@ func (s *specReviewExecution) prepare(ctx context.Context) (model.SpecReviewPlan
 		if agent == "" {
 			return plan, fmt.Errorf("missing revision agent; specify --agent or set runner.agent")
 		}
-		s.implementer, err = ResolveAgent(s.Config, agent)
+		s.implementer, err = ResolveAgent(s.Root, s.Config, agent)
 		if err != nil {
 			return plan, err
 		}

@@ -18,7 +18,7 @@ func (e *execution) reviewRun(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	reviewer, err := ResolveReviewer(e.Config, e.run.Reviewer, true)
+	reviewer, err := ResolveReviewer(e.Root, e.Config, e.run.Reviewer, true)
 	if err != nil {
 		return err
 	}

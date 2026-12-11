@@ -74,7 +74,7 @@ func (c ReifuConfig) MarshalJSON() ([]byte, error) {
 		scan = &c.Scan
 	}
 	if c.Runner.EffectiveAgent() != "" || c.Runner.Reviewer != "" || len(c.Runner.Agents) != 0 ||
-		c.Runner.Notify != "" || c.Runner.ReviewFix || c.Runner.ReviewRetries != nil {
+		c.Runner.Notify != "" || c.Runner.ReviewFix || c.Runner.ReviewRetries != nil || c.Runner.Tools != nil {
 		runner = &c.Runner
 	}
 	type skillsJSON struct {

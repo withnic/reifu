@@ -539,7 +539,7 @@ func (e *execution) prepare() error {
 	if e.run.Agent == "" {
 		return fmt.Errorf("missing implementation agent; specify --agent or set runner.agent in .reifu.jsonc")
 	}
-	e.implementer, err = ResolveAgent(e.Config, e.run.Agent)
+	e.implementer, err = ResolveAgent(e.Root, e.Config, e.run.Agent)
 	if err != nil {
 		return err
 	}
@@ -552,8 +552,16 @@ func (e *execution) prepare() error {
 		return phase.Status != model.PhaseCompleted && (phase.ReviewMode == "full" || phase.ReviewMode == "")
 	})
 	if phaseReviews || e.run.FinalReview {
-		e.reviewer, err = ResolveReviewer(e.Config, e.run.Reviewer, !e.run.ReviewFix)
+		e.reviewer, err = ResolveReviewer(e.Root, e.Config, e.run.Reviewer, !e.run.ReviewFix)
 		if err != nil {
+			return err
+		}
+	}
+	if e.run.FinalReview && e.run.ReviewFix {
+		// The final review always rebuilds a read-only reviewer
+		// (final_review.go); resolve it now so an empty tool scope stops the
+		// run before any phase is implemented (spec 041 §2.1).
+		if _, err := ResolveReviewer(e.Root, e.Config, e.run.Reviewer, true); err != nil {
 			return err
 		}
 	}

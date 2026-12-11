@@ -57,7 +57,9 @@ func InspectStatus(ctx context.Context, root string, cfg model.ReifuConfig) mode
 	slices.Sort(names)
 	for _, name := range slices.Compact(names) {
 		agent := model.AgentStatus{Name: name}
-		if command, err := ResolveAgent(cfg, name); err == nil {
+		// An empty Claude tool scope only stops a run; status still shows the
+		// executable (spec 041 §2.1).
+		if command, err := ResolveAgent(root, cfg, name); err == nil || errors.Is(err, errEmptyToolScope) {
 			agent.IsCustom = command.IsCustom
 			if executable, err := lookPath(root, command); err == nil {
 				agent.Executable = executable
