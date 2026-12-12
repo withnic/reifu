@@ -13,6 +13,7 @@ import (
 
 	"github.com/withnic/reifu/internal/compiler"
 	"github.com/withnic/reifu/internal/jsonc"
+	"github.com/withnic/reifu/internal/sysenv"
 )
 
 const (
@@ -299,7 +300,7 @@ func TestHookVerifyPythonUV(t *testing.T) {
 	s.run(0, "new", s.root, "--preset", "python-uv", "--link-mode", "copy", "--no-hooks")
 	s.write("pyproject.toml", "[project]\nname = \"hook-app\"\n")
 	generated := s.read(".reifu.jsonc")
-	root, err := filepath.EvalSymlinks(s.root)
+	root, err := sysenv.ResolvePath(s.root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -313,7 +314,7 @@ func TestHookVerifyPythonUV(t *testing.T) {
 			if !slices.Equal(call.Args, want[i][1:]) {
 				t.Errorf("call %d args = %q, want %q", i, call.Args, want[i][1:])
 			}
-			dir, err := filepath.EvalSymlinks(call.Dir)
+			dir, err := sysenv.ResolvePath(call.Dir)
 			if err != nil || dir != root {
 				t.Errorf("call %d cwd = %q (%v), want %q", i, call.Dir, err, root)
 			}
