@@ -205,7 +205,7 @@ codex exec -s <mode> -c sandbox_workspace_write.network_access=<bool> -c approva
 - [x] Claude は既定ではグローバルとプロジェクトのどちらの MCP も読まない（`--strict-mcp-config` だけ）。`project_mcp` が真ならプロジェクトの `.mcp.json`（通常のファイル）だけを読み、`global_mcp` が真なら今と同じ読み方になる（T1・T2）。
 - [x] 実装する側とレビューする側で、Claude のツールの一覧を別々に設定できる（T0・T1）。
 - [x] レビュー担当の `Bash(...)` の許可が今と同じく効く（T1）。
-- [ ] Claude の一覧に入れたツール（範囲つきの `Bash`・`Read`・`Edit`・`Write`・`NotebookEdit` を除く）は `--allowedTools` でも承認され、差し引いたものは承認されない（T1・M1）。
+- [x] Claude の一覧に入れたツール（範囲つきの `Bash`・`Read`・`Edit`・`Write`・`NotebookEdit` を除く）は `--allowedTools` でも承認され、差し引いたものは承認されない（T1・M1）。
 - [x] Codex は、止める一覧のうち今の版にある機能だけを止め、知らない機能名で起動しなくなることがない。実行の開始時に 1 回だけ調べ、実装・レビュー・最終レビューに同じ引数が渡る（T3・T4）。
 - [x] Codex は、既定では有効な MCP サーバーをすべて止め、`project_mcp` が真ならプロジェクトで定義していないものだけを止める（T3）。
 - [x] Codex を調べるのに失敗しても（打ち切り・出力や設定ファイルが上限を超える場合を含む）ランは止まらず、警告が出る（T3）。
@@ -213,7 +213,7 @@ codex exec -s <mode> -c sandbox_workspace_write.network_access=<bool> -c approva
 - [x] agy の権限エラーは、`status` が `SUCCESS` で、ゲートがあって完了を報告したときだけ警告にしてゲートへ進み、それ以外は今と同じく失敗する。`spec review` の救済は Claude のままで agy には広がらない（T5）。
 - [x] ツールの拒否に `allow_commands` を案内せず、`runner.tools` に足す案内（範囲つきのツールと MCP のツールでは出さない。MCP のツールには専用の文言）を出す。コマンドの拒否には今と同じく案内する（T6）。
 - [x] `docs/design/02`・ADR-033・`HOWTO.md` が本仕様と一致する（Phase 53 のタスク 4 の文書の照合で確かめる）。
-- [ ] 実際の Claude Code と Codex で、引数が受け付けられ、ツールと MCP が絞られることを手動で確かめた（M1）。
+- [x] 実際の Claude Code と Codex で、引数が受け付けられ、ツールと MCP が絞られることを手動で確かめた（M1）。
 
 ## 5. 手動確認の手順
 
@@ -225,6 +225,17 @@ codex exec -s <mode> -c sandbox_workspace_write.network_access=<bool> -c approva
 4. 手順 3 のプロジェクトで `.reifu.jsonc` の `runner.tools.project_mcp` を真にして `reifu run --dry-run --json --agent claude` を実行し、引数に `--mcp-config .mcp.json` が入ることを確かめる（実際に起動するかは ADR-033 に書いた想定のとおりかを見るため、実行してよい環境でだけ `reifu run` を行い、目印のファイルの有無を記録する。そのときプロンプトで MCP のツールを 1 回呼ばせ、`permission_denials` に `mcp__` の拒否が出るか（§2.0 のとおり承認されないか）と、出たときの案内の文言を記録する）。確認後は `.mcp.json` と目印を取り除き、手順 5 の前に設定を既定に戻して一時プロジェクトでコミットする。
 5. 同じプロジェクトで、実際の Codex に引数・stdin・stdout・終了コードを引き継ぐテスト用の `codex` ラッパーを PATH の先頭に置く。実行前に実体のパスを解決しておき、ラッパーは `exec` の引数だけをプロジェクト外に記録する。`reifu run --agent codex` を実行し、Codex が完走して `warning: could not inspect codex` が出ないことを確かめる。実体の `codex features list` にある停止対象に `--disable <機能名>` が、有効な MCP サーバーに `-c mcp_servers.<名前>.enabled=false` が渡ったことを記録する。
 6. 手元の Codex に MCP サーバーがない場合、手順 5 の MCP の部分は「サーバーなし」と記録する（グローバル設定を書き換えて足さない）。
+
+### M1 の結果（2026-12-12）
+
+環境: Windows 11、reifu `d19ad9c`（main）、Claude Code 2.1.332、Codex CLI 0.172.0。一時プロジェクトは `go-cli`。ラッパーは Go で書いた `claude.exe`・`codex.exe` を PATH の先頭に置いた。
+
+* **手順 2（dry-run）**: Claude の引数は `--tools Bash,Read,Glob,Grep,Skill,ToolSearch,TaskStop,Edit,Write,NotebookEdit,WebSearch`・`--strict-mcp-config` で、`--mcp-config` はなかった。`--allowedTools` は `Glob`・`Grep`・`Skill`・`ToolSearch`・`TaskStop`・`WebSearch` の後に固定の 2 件が続き、素の `Bash`・`Read`・`Edit`・`Write`・`NotebookEdit` はなかった。Codex の引数に `--disable`・`-c mcp_servers` はなく、Codex を調べた警告もなかった。
+* **手順 3（Claude の実ラン）**: `system` / `init` の `tools` は `--tools` の 11 件と一致し、余分なツールはなかった。`mcp_servers` は空で、目印のファイルはできなかった。`tool_use` に `ToolSearch`・`Skill`・`WebSearch` があり、`permission_denials` は空だった。一時プロジェクトは未信頼で、Claude Code は `.claude/settings.json` の `permissions.allow` を無視すると表示したため、承認は `--allowedTools` によるものと確かめられた。
+* **手順 4**: `project_mcp` を真にした dry-run で、引数に `--mcp-config .mcp.json` が入った。実ランは行っていない。
+* **手順 5（Codex の実ラン）**: Codex は引数を受け付けて最後まで返答し、`warning: could not inspect codex` は出なかった。`codex features list` にある停止対象の 11 件（`computer_use`・`browser_use`・`browser_use_external`・`browser_use_full_cdp_access`・`in_app_browser`・`image_generation`・`apps`・`plugins`・`remote_plugin`・`multi_agent`・`sleep_tool`）すべてに `--disable` が渡った。
+* **手順 6**: `codex mcp list --json` は `[]` だったため、MCP は「サーバーなし」。
+* **M1 の範囲外で見つかったこと**: Codex のフェーズは `REIFU_IMPLEMENT: incomplete` で止まった。原因は二つ。一つは、Codex に `Skill` ツールがないこと（確認用のプロンプトが Claude 向けだったため）。もう一つは、`workspace-write` の sandbox の中で `reifu hook verify` の `go vet` が Go のビルドキャッシュ（`%LOCALAPPDATA%\go-build`）を開けず、Access is denied で失敗したこと。後者は別の課題として扱う。
 
 ## 6. フェーズ
 
