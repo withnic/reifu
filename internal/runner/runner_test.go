@@ -77,6 +77,19 @@ func TestHelperAgentProcess(t *testing.T) {
 			fmt.Fprintln(os.Stdout, `{"event":"step_update","step_update":{"step_index":1,"state":"ERROR","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"cargo test --all"},"error":{"type":"TOOL_ERROR","message":"permission check failed for unsandboxed \"cargo test --all\": user denied permission to run command:\ncargo test --all"}}}}`)
 			fmt.Fprintln(os.Stderr, `jetski: no output produced — a tool required the "command" permission that headless mode cannot prompt for, so it was auto-denied.`)
 			fmt.Fprintln(os.Stdout, `{"event":"result","result":{"conversation_id":"c2","status":"SUCCESS","response":"","num_turns":1,"denied_actions":[{"action":"command","display_name":"Bash"}]}}`)
+		case "denied-report":
+			if role != "spec" {
+				put(t, ".", "gate-ok", "ready\n")
+			}
+			report := os.Getenv("REIFU_TEST_REPORT")
+			input, err := io.ReadAll(os.Stdin)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if role != "spec" && strings.Contains(string(input), "REIFU_REVIEW: pass") {
+				report = "REIFU_REVIEW: pass"
+			}
+			fmt.Fprintf(os.Stdout, `{"event":"result","result":{"status":%q,"response":%q,"denied_actions":[{"action":"command","display_name":"git status"}]}}`+"\n", os.Getenv("REIFU_TEST_STATUS"), report)
 		case "empty-response":
 			fmt.Fprintln(os.Stdout, `{"event":"init","conversation_id":"c3","init":{"cwd":"."}}`)
 			fmt.Fprintln(os.Stdout, `{"event":"result","result":{"conversation_id":"c3","status":"SUCCESS","response":"   \n","num_turns":1}}`)
@@ -115,6 +128,12 @@ func TestHelperAgentProcess(t *testing.T) {
 		}
 		fmt.Fprintln(os.Stdout, claudeInit)
 		switch os.Getenv("REIFU_CLAUDE_SCENARIO") {
+		case "mixed-denials":
+			fmt.Fprintln(os.Stdout, `{"type":"result","subtype":"success","result":"done","permission_denials":[{"tool_name":"Monitor"},{"tool_name":"Bash","tool_input":{"command":"npm test"}},{"tool_name":"Read"},{"tool_name":"mcp__x__y"}]}`)
+			os.Exit(0)
+		case "spec-denied":
+			fmt.Fprintln(os.Stdout, `{"type":"result","subtype":"success","result":"REIFU_REVIEW: pass","permission_denials":[{"tool_name":"Bash","tool_input":{"command":"git status"}}]}`)
+			os.Exit(0)
 		case "success":
 			put(t, ".", "claude-"+role+".txt", "ok "+role+"\n")
 			fmt.Fprintln(os.Stdout, claudeBashUse)
@@ -1434,6 +1453,94 @@ func TestCommandLineUTF16Len(t *testing.T) {
 	// BMP Japanese char = 1 UTF-16 unit, non-BMP emoji = 2 UTF-16 units.
 	if got := utf16Len("あ😀"); got != 3 {
 		t.Fatalf("utf16Len(あ😀) = %d, want 3", got)
+	}
+}
+
+func TestAgyPermissionDenialWithGate(t *testing.T) {
+	for _, tc := range []struct {
+		name, status, report string
+		gate, fixReview      bool
+		wantGates            int
+	}{
+		{"complete", "SUCCESS", "REIFU_IMPLEMENT: complete", true, false, 1},
+		{"fix review pass", "SUCCESS", "REIFU_IMPLEMENT: complete", true, true, 2},
+		{"empty gate", "SUCCESS", "REIFU_IMPLEMENT: complete", false, false, 0},
+		{"incomplete", "SUCCESS", "REIFU_IMPLEMENT: incomplete", true, false, 0},
+		{"missing report", "SUCCESS", "done", true, false, 0},
+		{"failed status", "ERROR", "REIFU_IMPLEMENT: complete", true, false, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opts, _ := gateFixture(t, 0)
+			opts.NoReview, opts.ReviewFix = !tc.fixReview, tc.fixReview
+			opts.Implementer, opts.Reviewer = "agy", "agy"
+			if !tc.gate {
+				opts.Config.Workflow.GateSteps = nil
+			}
+			opts.Config.Runner.Agents["agy"] = append(opts.Config.Runner.Agents["builder"], "--output-format", "stream-json")
+			t.Setenv("REIFU_HELPER_MODE", "agy-stream")
+			t.Setenv("REIFU_AGY_SCENARIO", "denied-report")
+			t.Setenv("REIFU_TEST_STATUS", tc.status)
+			t.Setenv("REIFU_TEST_REPORT", tc.report)
+			var diag bytes.Buffer
+			opts.Diagnostics = &diag
+			trace := filepath.Join(t.TempDir(), "gate.log")
+			t.Setenv("REIFU_HELPER_ENV_LOG", trace)
+			_, err := Run(context.Background(), opts)
+			if (err == nil) != (tc.wantGates > 0) {
+				t.Fatalf("err=%v diagnostics=%q", err, diag.String())
+			}
+			data, readErr := os.ReadFile(trace)
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			if strings.Count(string(data), "gate\t") != tc.wantGates || strings.Count(diag.String(), "continuing to the approved verification gate") != tc.wantGates {
+				t.Fatalf("gate trace %q; diagnostics=%q", data, diag.String())
+			}
+			if tc.wantGates == 0 {
+				want := "permissions.allow_commands"
+				if tc.status != "SUCCESS" {
+					want = "reported status"
+				}
+				requireContains(t, err.Error(), want)
+			}
+		})
+	}
+	for _, agent := range []string{"agy", "claude"} {
+		t.Run("spec review "+agent, func(t *testing.T) {
+			opts := specReviewFixture(t)
+			opts.Specs, opts.Reviewer = []string{specReviewAlpha}, agent
+			opts.Config.Runner.Agents[agent] = []string{opts.Config.Runner.Agents["critic"][0], "-test.run=^TestHelperAgentProcess$", "--", "spec", "--output-format", "stream-json"}
+			t.Setenv("REIFU_HELPER_MODE", agent+"-stream")
+			t.Setenv("REIFU_CLAUDE_SCENARIO", "spec-denied")
+			t.Setenv("REIFU_AGY_SCENARIO", "denied-report")
+			t.Setenv("REIFU_TEST_STATUS", "SUCCESS")
+			t.Setenv("REIFU_TEST_REPORT", "REIFU_REVIEW: pass")
+			var diag bytes.Buffer
+			opts.Diagnostics = &diag
+			_, err := RunSpecReview(context.Background(), opts)
+			if agent == "agy" {
+				if err == nil {
+					t.Fatal("agy permission denial was rescued")
+				}
+				requireContains(t, err.Error(), "git status", "permissions.allow_commands")
+			} else if err != nil || !strings.Contains(diag.String(), "reifu ran the denied checks") {
+				t.Fatalf("err=%v diagnostics=%s", err, &diag)
+			}
+		})
+	}
+}
+
+func TestAgyToolDenialAdvice(t *testing.T) {
+	p := newAgyOutputParser(agyOutputStreamJSON, implementStep, "agy", &bytes.Buffer{})
+	fmt.Fprintln(p, `{"event":"result","result":{"status":"SUCCESS","denied_actions":[{"action":"read_file","display_name":"Read file"}]}}`)
+	out := p.finish()
+	if out.Err == nil || !slices.Equal(out.DeniedCommands, []string{"Read file"}) {
+		t.Fatalf("outcome=%+v", out)
+	}
+	msg := out.Err.Error()
+	requireContains(t, msg, "Read file", "ランでは使えません")
+	if strings.Contains(msg, "allow_commands") || strings.Contains(msg, "runner.tools") {
+		t.Fatalf("unexpected advice: %s", msg)
 	}
 }
 

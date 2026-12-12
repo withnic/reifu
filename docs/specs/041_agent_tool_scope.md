@@ -200,30 +200,30 @@ codex exec -s <mode> -c sandbox_workspace_write.network_access=<bool> -c approva
 
 ## 4. 受け入れ基準
 
-- [ ] `.reifu.jsonc` の `runner.tools` で Claude のツール（役割ごと）・Codex の止める機能・グローバルとプロジェクトの MCP を使うかを変えられ、書かなければ既定値を使い、不正な値は検証で止まる（T0）。
-- [ ] Claude の組み込みのツールが、設定（または既定値）から役割（書き込みあり・読み取り専用）とネットワークの設定に応じて差し引いた列挙だけになる。差し引いて空ならランは理由つきで始まる前に止まり（`--fix` のランで最終レビューの読み取り専用のレビュー担当だけが空になる場合を含む）、`reifu status` は使えない扱いにしない（T1）。
-- [ ] Claude は既定ではグローバルとプロジェクトのどちらの MCP も読まない（`--strict-mcp-config` だけ）。`project_mcp` が真ならプロジェクトの `.mcp.json`（通常のファイル）だけを読み、`global_mcp` が真なら今と同じ読み方になる（T1・T2）。
-- [ ] 実装する側とレビューする側で、Claude のツールの一覧を別々に設定できる（T0・T1）。
-- [ ] レビュー担当の `Bash(...)` の許可が今と同じく効く（T1）。
+- [x] `.reifu.jsonc` の `runner.tools` で Claude のツール（役割ごと）・Codex の止める機能・グローバルとプロジェクトの MCP を使うかを変えられ、書かなければ既定値を使い、不正な値は検証で止まる（T0）。
+- [x] Claude の組み込みのツールが、設定（または既定値）から役割（書き込みあり・読み取り専用）とネットワークの設定に応じて差し引いた列挙だけになる。差し引いて空ならランは理由つきで始まる前に止まり（`--fix` のランで最終レビューの読み取り専用のレビュー担当だけが空になる場合を含む）、`reifu status` は使えない扱いにしない（T1）。
+- [x] Claude は既定ではグローバルとプロジェクトのどちらの MCP も読まない（`--strict-mcp-config` だけ）。`project_mcp` が真ならプロジェクトの `.mcp.json`（通常のファイル）だけを読み、`global_mcp` が真なら今と同じ読み方になる（T1・T2）。
+- [x] 実装する側とレビューする側で、Claude のツールの一覧を別々に設定できる（T0・T1）。
+- [x] レビュー担当の `Bash(...)` の許可が今と同じく効く（T1）。
 - [ ] Claude の一覧に入れたツール（範囲つきの `Bash`・`Read`・`Edit`・`Write`・`NotebookEdit` を除く）は `--allowedTools` でも承認され、差し引いたものは承認されない（T1・M1）。
-- [ ] Codex は、止める一覧のうち今の版にある機能だけを止め、知らない機能名で起動しなくなることがない。実行の開始時に 1 回だけ調べ、実装・レビュー・最終レビューに同じ引数が渡る（T3・T4）。
-- [ ] Codex は、既定では有効な MCP サーバーをすべて止め、`project_mcp` が真ならプロジェクトで定義していないものだけを止める（T3）。
-- [ ] Codex を調べるのに失敗しても（打ち切り・出力や設定ファイルが上限を超える場合を含む）ランは止まらず、警告が出る（T3）。
-- [ ] `run`・`feature`・`spec review`・`lessons extract` の `--dry-run` では Codex を調べず、計画の Codex の引数は調べて足す部分を含まない。dry-run でないときは、どの入口でも実行ファイルのパスを解決した後に 1 回だけ調べて引数が当たり、Codex を使わない再開では調べない（T4）。
-- [ ] agy の権限エラーは、`status` が `SUCCESS` で、ゲートがあって完了を報告したときだけ警告にしてゲートへ進み、それ以外は今と同じく失敗する。`spec review` の救済は Claude のままで agy には広がらない（T5）。
-- [ ] ツールの拒否に `allow_commands` を案内せず、`runner.tools` に足す案内（範囲つきのツールと MCP のツールでは出さない。MCP のツールには専用の文言）を出す。コマンドの拒否には今と同じく案内する（T6）。
-- [ ] `docs/design/02`・ADR-033・`HOWTO.md` が本仕様と一致する（Phase 53 のタスク 4 の文書の照合で確かめる）。
+- [x] Codex は、止める一覧のうち今の版にある機能だけを止め、知らない機能名で起動しなくなることがない。実行の開始時に 1 回だけ調べ、実装・レビュー・最終レビューに同じ引数が渡る（T3・T4）。
+- [x] Codex は、既定では有効な MCP サーバーをすべて止め、`project_mcp` が真ならプロジェクトで定義していないものだけを止める（T3）。
+- [x] Codex を調べるのに失敗しても（打ち切り・出力や設定ファイルが上限を超える場合を含む）ランは止まらず、警告が出る（T3）。
+- [x] `run`・`feature`・`spec review`・`lessons extract` の `--dry-run` では Codex を調べず、計画の Codex の引数は調べて足す部分を含まない。dry-run でないときは、どの入口でも実行ファイルのパスを解決した後に 1 回だけ調べて引数が当たり、Codex を使わない再開では調べない（T4）。
+- [x] agy の権限エラーは、`status` が `SUCCESS` で、ゲートがあって完了を報告したときだけ警告にしてゲートへ進み、それ以外は今と同じく失敗する。`spec review` の救済は Claude のままで agy には広がらない（T5）。
+- [x] ツールの拒否に `allow_commands` を案内せず、`runner.tools` に足す案内（範囲つきのツールと MCP のツールでは出さない。MCP のツールには専用の文言）を出す。コマンドの拒否には今と同じく案内する（T6）。
+- [x] `docs/design/02`・ADR-033・`HOWTO.md` が本仕様と一致する（Phase 53 のタスク 4 の文書の照合で確かめる）。
 - [ ] 実際の Claude Code と Codex で、引数が受け付けられ、ツールと MCP が絞られることを手動で確かめた（M1）。
 
 ## 5. 手動確認の手順
 
 ### M1
 
-1. reifu を本ブランチからビルドする。
-2. 一時プロジェクト（`go-cli`、Git の最初のコミット済み）で `reifu run --dry-run --agent claude` を実行し、表示された Claude の引数に `--tools`・`--strict-mcp-config` があり、`--mcp-config` がないこと、`--allowedTools` に承認する列挙（既定値なら `Glob`・`Grep`・`Skill`・`ToolSearch`・`TaskStop`、`network_access=true` なら `WebSearch` も）が固定の 2 件の前に入り、素の `Bash`・`Read`・`Edit`・`Write`・`NotebookEdit` が入らないことを確かめる。続けて `reifu run --dry-run --agent codex` を実行し、Codex の引数に `--disable`・`-c mcp_servers` が入らないこと（dry-run では調べない）と、警告が出ないことを確かめる。
-3. 一時プロジェクトのルートに、起動すると一時プロジェクトの中に目印のファイル（例: `mcp-started.txt`）を作るだけのサーバーを定義した `.mcp.json` を置き、Claude Code でこのプロジェクトの MCP を承認しないまま、1 フェーズだけのプロンプトで `reifu run --agent claude` を実行する。`.reifu.jsonc` の `sandbox.network_access` は真にしておき、プロンプトでは `WebSearch` で何か 1 件を検索することと、`Skill` を 1 回呼ぶこと（使えるスキルがなければ一覧を見るだけでよい）を指示する。実装のログの最初の `init`（`claude` の `stream-json`）で、`tools` が `--tools` の列挙どおり（列挙にない `Monitor`・`Agent` などがない）で `mcp_servers` が空であること、目印のファイルができないこと（未承認の `.mcp.json` のサーバーが既定のランで起動しないこと）を確かめる。さらに、実装のログの `result` の `permission_denials` に `WebSearch`・`Skill` の拒否がないこと（列挙したツールを実際に呼ばせても承認されること）を確かめる。拒否が出たら、`--allowedTools` に足した名前と拒否された名前を記録する。
-4. 手順 3 のプロジェクトで `.reifu.jsonc` の `runner.tools.project_mcp` を真にして `reifu run --dry-run --agent claude` を実行し、引数に `--mcp-config .mcp.json` が入ることを確かめる（実際に起動するかは ADR-033 に書いた想定のとおりかを見るため、実行してよい環境でだけ `reifu run` を行い、目印のファイルの有無を記録する。そのときプロンプトで MCP のツールを 1 回呼ばせ、`permission_denials` に `mcp__` の拒否が出るか（§2.0 のとおり承認されないか）と、出たときの案内の文言を記録する）。確かめたら `.mcp.json` と目印のファイルを消す。
-5. 同じプロジェクトで `reifu run --agent codex` を実行し、Codex が起動して終わること、`warning: could not inspect codex` が出ないこと（調べて止めただけで失敗しないこと）を確かめる。
+1. reifu を本ブランチからビルドする。以下の各ランでは同じ 1 フェーズを `--phase <フェーズ名> --force --no-review` で指定する。設定・プロンプトの変更は実行前に一時プロジェクトでコミットする。
+2. 一時プロジェクト（`go-cli`、Git の最初のコミット済み）で `reifu run --dry-run --json --agent claude` を実行し、表示された Claude の引数に `--tools`・`--strict-mcp-config` があり、`--mcp-config` がないこと、`--allowedTools` に承認する列挙（既定値なら `Glob`・`Grep`・`Skill`・`ToolSearch`・`TaskStop`、`network_access=true` なら `WebSearch` も）が固定の 2 件の前に入り、素の `Bash`・`Read`・`Edit`・`Write`・`NotebookEdit` が入らないことを確かめる。続けて `reifu run --dry-run --json --agent codex` を実行し、Codex の引数に `--disable`・`-c mcp_servers` が入らないこと（dry-run では調べない）と、警告が出ないことを確かめる。
+3. 一時プロジェクトのルートに、起動すると一時プロジェクトの中に目印のファイル（例: `mcp-started.txt`）を作り、確認用の無害なツールを 1 つ返す MCP サーバーを定義した `.mcp.json` を置き、Claude Code でこのプロジェクトの MCP を承認しないまま、1 フェーズだけのプロンプトで `reifu run --agent claude` を実行する。`.reifu.jsonc` の `sandbox.network_access` は真にしておき、プロンプトでは `WebSearch` で何か 1 件を検索することと、`Skill` を 1 回呼ぶこと（実行できる無害なスキルを一時プロジェクトに用意する）を指示する。reifu の実装ログは整形済みなので、実行前にテスト用の `claude` ラッパーを PATH の先頭に置く。引数・stdin を実際の Claude にそのまま渡し、stdout をランごとにプロジェクト外の一時ファイルにも複写して、元の stdout・終了コードを reifu に返す。`runner.agents` は上書きしない。取得した生の `stream-json` の `system` / `init` で、`tools` が `--tools` の列挙どおり（列挙にない `Monitor`・`Agent` などがない）で `mcp_servers` が空であること、目印のファイルができないこと（未承認の `.mcp.json` のサーバーが既定のランで起動しないこと）を確かめる。さらに、生の `assistant` メッセージの `tool_use` に `WebSearch`・`Skill` の両方があることを確認し、取得した `result` の `permission_denials` に `WebSearch`・`Skill` の拒否がないこと（列挙したツールを実際に呼ばせても承認されること）を確かめる。拒否が出たら、`--allowedTools` に足した名前と拒否された名前を記録する。
+4. 手順 3 のプロジェクトで `.reifu.jsonc` の `runner.tools.project_mcp` を真にして `reifu run --dry-run --json --agent claude` を実行し、引数に `--mcp-config .mcp.json` が入ることを確かめる（実際に起動するかは ADR-033 に書いた想定のとおりかを見るため、実行してよい環境でだけ `reifu run` を行い、目印のファイルの有無を記録する。そのときプロンプトで MCP のツールを 1 回呼ばせ、`permission_denials` に `mcp__` の拒否が出るか（§2.0 のとおり承認されないか）と、出たときの案内の文言を記録する）。確認後は `.mcp.json` と目印を取り除き、手順 5 の前に設定を既定に戻して一時プロジェクトでコミットする。
+5. 同じプロジェクトで、実際の Codex に引数・stdin・stdout・終了コードを引き継ぐテスト用の `codex` ラッパーを PATH の先頭に置く。実行前に実体のパスを解決しておき、ラッパーは `exec` の引数だけをプロジェクト外に記録する。`reifu run --agent codex` を実行し、Codex が完走して `warning: could not inspect codex` が出ないことを確かめる。実体の `codex features list` にある停止対象に `--disable <機能名>` が、有効な MCP サーバーに `-c mcp_servers.<名前>.enabled=false` が渡ったことを記録する。
 6. 手元の Codex に MCP サーバーがない場合、手順 5 の MCP の部分は「サーバーなし」と記録する（グローバル設定を書き換えて足さない）。
 
 ## 6. フェーズ

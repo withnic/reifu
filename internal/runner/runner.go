@@ -873,7 +873,6 @@ func (e *execution) notify(message string, success bool) {
 func (e *execution) summary() {
 	var body strings.Builder
 	fmt.Fprintf(&body, "# Run %s\n\n| Phase | Status | Implementation | Review | Duration (ms) | Reports |\n| --- | --- | --- | --- | ---: | --- |\n", e.run.RunID)
-	var deniedLines []string
 	for _, p := range e.run.Phases {
 		reports := ""
 		if p.ImplementLog != "" {
@@ -896,27 +895,63 @@ func (e *execution) summary() {
 		}
 		fmt.Fprintf(&body, "| %s | %s | %s | %s | %d | %s |\n",
 			strings.ReplaceAll(p.Name, "|", "\\|"), status, p.ImplementCommit, p.ReviewCommit, p.DurationMS, reports)
-		if len(p.DeniedCommands) > 0 {
-			quoted := make([]string, len(p.DeniedCommands))
-			for i, cmd := range p.DeniedCommands {
-				quoted[i] = fmt.Sprintf("`%s`", strings.ReplaceAll(cmd, "`", "'"))
-			}
-			deniedLines = append(deniedLines, fmt.Sprintf("- %s: %s", p.Name, strings.Join(quoted, ", ")))
-		}
 	}
-	if len(deniedLines) > 0 {
-		body.WriteString("\n## Denied commands\n\n")
-		body.WriteString("Candidates to review for `permissions.allow_commands` in `.reifu.jsonc`:\n\n")
-		for _, line := range deniedLines {
-			body.WriteString(line + "\n")
-		}
-	}
+	body.WriteString(DenialSummary(e.Root, e.run))
 	if e.run.FinalReviewVerdict != "" {
 		fmt.Fprintf(&body, "\nFinal review: [%s](final/final_review.md)\n", e.run.FinalReviewVerdict)
 	}
 	if err := fsx.WriteFileAtomic(e.Root, e.run.RunDir+"/summary.md", []byte(body.String())); err != nil {
 		fmt.Fprintf(e.Progress, "warning: write run summary: %v\n", err)
 	}
+}
+
+// DenialSummary renders step-specific advice from the detailed command log.
+func DenialSummary(root string, run model.RunState) string {
+	var commands, tools, unknown []string
+	for _, phase := range run.Phases {
+		if len(phase.DeniedCommands) == 0 {
+			continue
+		}
+		log, _ := ReadPhaseCommands(root, run, phase.Name)
+		seen := make(map[string]bool)
+		for _, rec := range log.Commands {
+			label := firstSet(rec.Command, rec.Tool)
+			if rec.Status != model.CommandDenied || rec.DeniedBy != "headless_auto_deny" || !slices.Contains(phase.DeniedCommands, label) {
+				continue
+			}
+			seen[label] = true
+			var dest *[]string
+			var line string
+			if deniedShellCommand(rec.Agent, rec.Tool) {
+				dest = &commands
+				line = fmt.Sprintf("- %s: %q", phase.Name, label)
+			} else {
+				dest = &tools
+				line = fmt.Sprintf("- %s: %s", phase.Name, toolDenialAdvice(rec.Agent, rec.Step, rec.Tool))
+			}
+			if !slices.Contains(*dest, line) {
+				*dest = append(*dest, line)
+			}
+		}
+		// A legacy record may have labels without a readable command log.
+		for _, label := range phase.DeniedCommands {
+			if !seen[label] {
+				unknown = append(unknown, fmt.Sprintf("- %s: %q", phase.Name, label))
+			}
+		}
+	}
+	var body strings.Builder
+	if len(commands) > 0 {
+		body.WriteString("\n## Denied commands\n\nCandidates to review for `permissions.allow_commands` in `.reifu.jsonc` before `reifu run --resume`:\n\n")
+		body.WriteString(strings.Join(commands, "\n") + "\n")
+	}
+	if len(tools) > 0 {
+		body.WriteString("\n## Denied tools\n\n" + strings.Join(tools, "\n") + "\n")
+	}
+	if len(unknown) > 0 {
+		body.WriteString("\n## Denied actions\n\n" + strings.Join(unknown, "\n") + "\n")
+	}
+	return body.String()
 }
 
 func summaryLink(runDir, rel string) string {

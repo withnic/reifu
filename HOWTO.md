@@ -645,19 +645,42 @@ reifu run --agent agy --reviewer gemini
 ```
 
 * `runner.agents` で差し替えたコマンドは、書いた引数のまま動きます。Claude に編集させるには `--permission-mode acceptEdits` を、途中の様子と拒否を reifu に読ませるには `--output-format stream-json --verbose` を入れてください。
-* Claude が確認の要るツール（許可していないコマンドなど）を拒否されると、そのステップは失敗し、拒否されたものがランのエラーと `summary.md` に出ます。`.reifu.jsonc` の `permissions.allow_commands` に足して `reifu sync` し、`reifu run --resume` で続けます。deny に当たったもの（`git push` など）は記録だけで、失敗にはしません。
+
+#### ランで使うツールと MCP を選ぶ
+
+組み込みの Claude では、実装・修正・設計・知見抽出には `runner.tools.claude.implement`、レビュー（最終レビューや `--fix` を含む）には `runner.tools.claude.review` を使います。どちらも既定は Bash・Read・Glob・Grep・Skill・ToolSearch・TaskStop・Edit・Write・NotebookEdit・WebSearch です。片方だけ変えるには、たとえば次のように `.reifu.jsonc` の `runner` に `tools` を追加します。配列にはその役割で使わせたい名前をすべて書きます。
+
+```jsonc
+"tools": {
+  "claude": { "review": ["Bash", "Read", "Glob", "Grep", "Skill"] }
+}
+```
+
+読み取り専用では編集系、ネットワーク無効では WebSearch・WebFetch が除かれます。残った一覧は `--tools` で渡し、`--allowedTools` でも承認します。Bash・Read・Edit・Write・NotebookEdit は従来どおりコマンドやパスの範囲内で承認します。Agent を足すとサブエージェントの起動、Monitor を足すと監視の開始も確認なしで許可されるため、その役割に必要な場合だけ追加してください。
+
+Codex は `runner.tools.codex_disable` に並べた機能のうち、インストール済みの版にあるものを止めます。空配列ならどの機能も止めません。agy・Gemini とカスタムの起動引数にはこの一覧は適用されません。上の設定例のように `runner.agents.claude` を指定している場合、Claude に `runner.tools` を適用するには、その起動コマンドの指定を外してください。
+
+組み込みの Claude・Codex は既定でプロジェクトとホームの MCP をともに止めます。プロジェクトのサーバーだけを使うには `runner.tools.project_mcp` を `true` にします。Claude は通常ファイルの `.mcp.json` を明示して読み、そのコマンドが Claude Code のプロジェクト MCP 承認を経ず、Bash の許可範囲外で起動します。中身を信頼できる場合だけ有効にしてください。Codex はプロジェクトの `.codex/config.toml` にある `[mcp_servers.<name>]` を残し、プロジェクトの信頼設定に従います。`runner.tools.global_mcp: true` を選ぶと `project_mcp` は無視され、ホームのサーバーを含む通常の読み方に戻ります。Claude のプロジェクト MCP も通常の承認に従います。
+
+拒否された項目は `reifu logs` と `summary.md` で確認できます。
+
+* シェルコマンドなら必要なパターンを `permissions.allow_commands` に足し、Claude では `reifu sync` してから `reifu run --resume` します。
+* Claude の組み込みツールなら、使わせたい役割の一覧に足します。範囲つきのツールは一覧に足しても範囲外の操作は許可されません。agy にはツール一覧の設定はありません。
+* MCP サーバーの起動と、そのツールの承認は別です。reifu は `mcp__...` を承認せず、`runner.tools` にも書けません。使わせるツールは Claude Code の設定（`.claude/settings.json` の `permissions.allow` など）で承認してください。
+
+Claude・agy の確認待ちによる拒否は、承認済みゲートが空でなく、実装・修正が `complete`、または `--fix` のレビューが `pass` を報告したときだけ、警告してゲートへ進みます。agy は `SUCCESS` が必要です。明示的な deny ルールによる拒否は履歴に記録します。
 
 #### エージェント別の既定コマンドとプロンプト引き渡し（`stdin` / `{prompt}`）
 
 | エージェント | 既定の起動引数 | プロンプト渡し方 |
 | --- | --- | --- |
-| `claude` | `["claude", "-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits"]`（`sandbox.mode` が `read-only` なら `--permission-mode acceptEdits` なし） | `stdin` |
-| `codex` | `codex exec -s <sandbox.mode> -c sandbox_workspace_write.network_access=<true/false> -c approval_policy="<sandbox.approval_policy>" -` | `stdin` |
+| `claude` | `claude -p --output-format stream-json --verbose [--permission-mode acceptEdits] --tools <列挙> [--strict-mcp-config] [--mcp-config .mcp.json] --allowedTools <承認する列挙> Read(~/.cargo/registry/src/**) Read(~/go/pkg/mod/**) [Bash(...) ...]`（`acceptEdits` は書き込み可能なときだけ） | `stdin` |
+| `codex` | `codex exec -s <sandbox.mode> -c sandbox_workspace_write.network_access=<true/false> -c approval_policy="<sandbox.approval_policy>" [--disable <feature>]... [-c mcp_servers.<name>.enabled=false]... -`（dry-run では調査せず、追加引数を省く） | `stdin` |
 | `gemini` | `["gemini", "-p", ""]` | `stdin` |
 | `agy`（`antigravity`） | `["agy", "--mode", "accept-edits", "--output-format", "stream-json", "--print={prompt}"]` | 引数（`{prompt}` 展開、`stdin` なし） |
 
 * **引数へのプロンプト差し込み（`{prompt}`）**: `runner.agents` の 2 番目以降の要素（`argv[1:]`）に `{prompt}` を含めると、プロンプト本文（UTF-8 / LF）を引数として直接渡し、`stdin` は閉じます（`argv[0]` には指定不可）。コマンドライン長が 24,000 UTF-16 コード単位を超える長文プロンプトは、Windows の 32,767 文字上限などを回避するため自動的に `.reifu/runs/<run-id>/<phase>_<step>_prompt.md` へ書き出し、そのファイルを読んで従う短い指示を引数に渡します。
-* **`agy`（Antigravity CLI）のヘッドレス権限と失敗検知**: `agy` はプロジェクト内の `.gemini/settings.json` を読まず永続設定はグローバル `~/.gemini/antigravity-cli/settings.json` のみのため、内蔵 `agy` の実行時に `.reifu.jsonc` の `permissions`（`allow_commands` / `deny_commands` / リテラル `deny_paths`）を `.reifu/runs/<run-id>/agy-settings.json` へ変換し、`--settings` で当該セッションにのみ適用します。グローバル設定は一切変更せず、`--dangerously-skip-permissions` も既定では付与しません（`runner.agents.agy` でカスタム定義した場合は指定引数をそのまま使います）。また `--output-format stream-json` の結果を解析し、終了コードが `0` でも `status != "SUCCESS"`・`denied_actions` 発生・空レスポンスのいずれかならステップを `failed` で安全停止します（実装ログやレビューレポートには生の JSON ではなく人間が読める要約と応答本文を記録します）。
+* **`agy`（Antigravity CLI）のヘッドレス権限と失敗検知**: `agy` はプロジェクト内の `.gemini/settings.json` を読まず永続設定はグローバル `~/.gemini/antigravity-cli/settings.json` のみのため、内蔵 `agy` の実行時に `.reifu.jsonc` の `permissions`（`allow_commands` / `deny_commands` / リテラル `deny_paths`）を `.reifu/runs/<run-id>/agy-settings.json` へ変換し、`--settings` で当該セッションにのみ適用します。グローバル設定は一切変更せず、`--dangerously-skip-permissions` も既定では付与しません（`runner.agents.agy` でカスタム定義した場合は指定引数をそのまま使います）。また `--output-format stream-json` の結果を解析し、終了コードが `0` でも `status != "SUCCESS"`・空レスポンス・上のゲート条件を満たさない確認待ちの拒否のいずれかならステップを `failed` で安全停止します（実装ログやレビューレポートには生の JSON ではなく人間が読める要約と応答本文を記録します）。
 * **コマンド履歴の確認と許可追加の手順**: `agy` が実行または拒否されたコマンドはフェーズごとに `.reifu/runs/<run-id>/<phase>_commands.json` に記録され、許可不足による拒否コマンドは `reifu logs`・`reifu logs --json`・`summary.md` および停止時のエラーに表示されます。`reifu` は許可を自動追加しないため、停止時は次の手順で再開してください。
   1. `reifu logs`（または `.reifu/runs/<run-id>/<phase>_commands.json`）で拒否されたコマンドを確認する。
   2. 許可してよいコマンドのパターンだけを `.reifu.jsonc` の `permissions.allow_commands` に手動で追記する（必要なら `reifu sync` で他エージェント設定にも反映）。

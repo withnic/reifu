@@ -143,7 +143,7 @@ func TestPhaseAgentProcess(t *testing.T) {
 	if os.Getenv("REIFU_CLI_TEST_AGY_DENIED") == "1" {
 		fmt.Fprintln(os.Stdout, `{"event":"init","conversation_id":"cli-1","init":{"cwd":"."}}`)
 		fmt.Fprintln(os.Stdout, `{"event":"step_update","step_update":{"step_index":1,"state":"ERROR","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"go test ./..."},"error":{"type":"TOOL_ERROR","message":"permission check failed for unsandboxed \"go test ./...\": user denied permission to run command:\ngo test ./..."}}}}`)
-		fmt.Fprintln(os.Stdout, `{"event":"result","result":{"conversation_id":"cli-1","status":"SUCCESS","response":"","num_turns":1,"denied_actions":[{"action":"command","display_name":"Bash"}]}}`)
+		fmt.Fprintln(os.Stdout, `{"event":"result","result":{"conversation_id":"cli-1","status":"SUCCESS","response":"","num_turns":1,"denied_actions":[{"action":"command","display_name":"Bash"},{"action":"read_file","display_name":"Read file"}]}}`)
 		os.Exit(0)
 	}
 	prompt, err := io.ReadAll(os.Stdin)
@@ -2104,18 +2104,24 @@ func TestAgyDeniedCommandsCLI(t *testing.T) {
 	contains(t, stderr, "permissions.allow_commands")
 	events := parseRunEvents(t, stdout)
 	last := events[len(events)-1]
-	if last.Type != model.EventRunFailed || !slices.Equal(last.DeniedCommands, []string{"go test ./..."}) {
+	if last.Type != model.EventRunFailed || !slices.Equal(last.DeniedCommands, []string{"go test ./...", "Read file"}) {
 		t.Fatalf("run_failed event = %+v", last)
 	}
 
 	logsOut, _ := s.run(model.ExitOK, "logs")
 	contains(t, logsOut, "Denied commands")
 	contains(t, logsOut, `"go test ./..."`)
+	commands, tools, ok := strings.Cut(logsOut, "## Denied tools")
+	if !ok || strings.Contains(commands, "Read file") || strings.Contains(tools, "allow_commands") || strings.Contains(tools, "runner.tools") {
+		t.Fatalf("denial lists: %s", logsOut)
+	}
+	contains(t, commands, "permissions.allow_commands")
+	contains(t, tools, `"Read file" は reifu のランでは使えません`)
 
 	logsJSON, _ := s.run(model.ExitOK, "logs", "--json")
 	var state model.RunState
 	parseCLIJSON(t, logsJSON, &state)
-	if len(state.Phases) != 1 || state.Phases[0].CommandsLog == "" || !slices.Equal(state.Phases[0].DeniedCommands, []string{"go test ./..."}) {
+	if len(state.Phases) != 1 || state.Phases[0].CommandsLog == "" || !slices.Equal(state.Phases[0].DeniedCommands, []string{"go test ./...", "Read file"}) {
 		t.Fatalf("logs --json state = %+v", state)
 	}
 }

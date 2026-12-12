@@ -134,6 +134,27 @@
 
 任意の `scan.allow` の各項目には `rule` と、`value`（完全一致）または `path`（リポジトリ相対・スラッシュ区切りのグロブ）が必要。両方があれば両方の一致が必要。`private-key` と `home-path` は `value` が必須。対象ルールは [仕様 010](../specs/010_secret_scan.md) を参照。ランとフックは `HEAD` に対する `scan` の変更を `scan-config-changed` として扱う。作業ツリーの検査は `.reifu/runs/` に加え、ランがコミットしないランタイムパス（`model.RuntimePaths`）を `.gitignore` の有無にかかわらず除外する。履歴の検査では `.reifu/runs/` 以外を除外しない。
 
+### 組み込みエージェントの `runner.tools`
+
+各キーは省略でき、省略したキーだけ次の既定値を使う。設定はランの起動引数に反映される。
+
+| キー | 既定値 | 対象と検証 |
+| --- | --- | --- |
+| `claude.implement` | `Bash, Read, Glob, Grep, Skill, ToolSearch, TaskStop, Edit, Write, NotebookEdit, WebSearch` | run の実装・差し戻し修正、feature の設計・修正、spec review の修正、lessons extract |
+| `claude.review` | implement と同じ既定値 | run のレビュー（`--fix` を含む）・最終レビュー、feature・spec review のレビュー |
+| `codex_disable` | `computer_use, browser_use, browser_use_external, browser_use_full_cdp_access, in_app_browser, image_generation, apps, plugins, remote_plugin, multi_agent, sleep_tool` | 重複のない `^[a-z][a-z0-9_]*$` の配列。空配列なら機能を止めない |
+| `global_mcp`・`project_mcp` | ともに `false` | 真偽値 |
+
+Claude の各一覧は独立した空でない配列で、各要素は `^[A-Z][A-Za-z0-9]*$`、重複不可。検証エラーは該当キーと要素の位置を示す。ツール名・機能名の実在は設定検証の対象外。読み取り専用なら Edit・Write・NotebookEdit、ネットワーク無効なら WebSearch・WebFetch を取り除く。残りが空なら開始前に失敗する。残った順で `--tools` に列挙し、範囲つきの Bash・Read・Edit・Write・NotebookEdit を除いて `--allowedTools` にも足し、承認する。範囲つきの許可はプロジェクトの権限、acceptEdits、固定の Read とレビュー用 Bash のルールに従う。
+
+| global_mcp | project_mcp | Claude | Codex |
+| --- | --- | --- | --- |
+| false | false | `--strict-mcp-config` のみ | 有効なサーバーをすべて止める |
+| false | true | strict に加え、通常ファイルの `.mcp.json` を明示してプロジェクト MCP の承認を経ずに起動 | `.codex/config.toml` の `[mcp_servers.<name>]` にあるものだけ残す |
+| true | 任意 | Claude Code 標準の設定と承認に従う | MCP を調査せず、登録済みサーバーを止めない |
+
+MCP ツールは Claude の一覧に指定できず、承認は Claude Code の設定に従う。Codex は実行開始時に一度調べ、実在する機能と有効なサーバーにだけ §4.4 の追加引数を渡す。調査に失敗した部分は警告して省く。
+
 ## **2.3 Go データ型定義（`internal/model`）**
 
 ```go
@@ -334,10 +355,12 @@ type ReifuConfig struct {
 
 | エージェント名 | 既定 `argv` | プロンプト引き渡し | 備考 |
 | :---- | :---- | :---- | :---- |
-| `claude` | `["claude", "-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits"]`（`sandbox.mode` が `read-only` なら `--permission-mode acceptEdits` なし） | `stdin` | `.claude/settings.json` を参照。`stream-json` の文・ツールの結果・`permission_denied`・`result` を読み、確認が要って拒否されたツールがあれば失敗にする（deny のルールに当たったもの（`has been denied`）は記録だけ）。差し替えたコマンドでも `--output-format stream-json` があれば読む |
-| `codex` | `codex exec -s <sandbox.mode> -c sandbox_workspace_write.network_access=<true/false> -c approval_policy="<sandbox.approval_policy>" -` | `stdin` | 値は `.reifu.jsonc` の `sandbox` から取得。カスタム定義は指定引数をそのまま使用 |
+| `claude` | `claude -p --output-format stream-json --verbose [--permission-mode acceptEdits] --tools <列挙> [--strict-mcp-config] [--mcp-config .mcp.json] --allowedTools <承認する列挙> Read(~/.cargo/registry/src/**) Read(~/go/pkg/mod/**) [Bash(...) ...]`（`acceptEdits` は書き込み可能なときだけ） | `stdin` | `.claude/settings.json` を参照。`stream-json` の文・ツールの結果・`permission_denied`・`result` を読み、確認が要った拒否は下記のゲート条件で扱う（deny のルールに当たったもの（`has been denied`）は記録だけ）。差し替えたコマンドでも `--output-format stream-json` があれば読む |
+| `codex` | `codex exec -s <sandbox.mode> -c sandbox_workspace_write.network_access=<true/false> -c approval_policy="<sandbox.approval_policy>" [--disable <feature>]... [-c mcp_servers.<name>.enabled=false]... -`（dry-run では調査せず、追加引数を省く） | `stdin` | 値は `.reifu.jsonc` の `sandbox` から取得。カスタム定義は指定引数をそのまま使用 |
 | `gemini` | `["gemini", "-p", ""]` | `stdin` | `.gemini/settings.json` を参照 |
 | `agy`（別名: `antigravity`） | `["agy", "--mode", "accept-edits", "--output-format", "stream-json", "--print={prompt}"]` | 引数（`{prompt}` 展開、`stdin` なし） | `.reifu.jsonc` の `permissions` が非空の場合、ラン開始時に `--settings .reifu/runs/<run-id>/agy-settings.json` を自動付与。`stream-json` のツール呼び出しと `result` を解析し、失敗判定とコマンド履歴記録を行う |
+
+Claude・agy の確認待ちによる権限エラーだけなら、承認済みの `workflow.gate_steps` が空でなく、実装・修正が `REIFU_IMPLEMENT: complete` または `--fix` のレビューが `REIFU_REVIEW: pass` を報告した場合に警告してゲートへ進む。ゲートが空、未完了、判定行なしの場合は失敗する。agy の `status != "SUCCESS"` は拒否に優先して失敗する。spec review で決まった読み取りコマンドを代行する救済は Claude だけに適用する。
 
 ### `{prompt}` プレースホルダと長文プロンプト退避
 
@@ -359,7 +382,7 @@ type ReifuConfig struct {
 
 ### フェーズ別コマンド履歴（`.reifu/runs/<run-id>/<phase>_commands.json`）スキーマ
 
-`agy`（`--output-format stream-json` または `json`）の実行時に取得できたコマンド実行・拒否履歴をフェーズ単位で UTF-8 / LF の JSON として保存する。`PhaseRunRecord`（`.reifu.run.json` / `run.json`）には任意フィールド `commands_log`（相対パス）と `denied_commands`（ヘッドレス自動拒否されたコマンドまたはツール名の配列）を記録する。`--resume` で同一ステップを再実行した場合は当該ステップのエントリを最新結果で置き換える。
+Claude（`stream-json`）と agy（`stream-json` または `json`）の実行時に取得できたコマンド実行・拒否履歴をフェーズ単位で UTF-8 / LF の JSON として保存する。`PhaseRunRecord`（`.reifu.run.json` / `run.json`）には任意フィールド `commands_log`（相対パス）と `denied_commands`（ヘッドレス自動拒否されたコマンドまたはツール名の配列）を記録する。`--resume` で同一ステップを再実行した場合は当該ステップのエントリを最新結果で置き換える。
 
 ```json
 {
@@ -687,9 +710,9 @@ type ReifuConfig struct {
 | `step_completed` | フェーズ識別情報, `step`, `agent`, `commit`, `path` |
 | `phase_completed` | フェーズ識別情報, `status: "completed"` |
 | `secret_scan_failed` | フェーズ識別情報、`step`（`implement_commit` / `review_commit`）、`errors`、`warnings`、`rule_counts`（ルール ID → 件数）。検出値・ファイル名は含まない。続く `phase_failed` は `status: "failed"`。 |
-| `phase_failed` | フェーズ識別情報, `status: "failed" \| "blocked"`, `error`, `denied_commands`（許可不足で拒否されたコマンドがある場合） |
+| `phase_failed` | フェーズ識別情報, `status: "failed" \| "blocked"`, `error`, `denied_commands`（許可不足で拒否されたコマンドまたはツールがある場合） |
 | `run_completed` | `run_id`, `status: "completed"`, `state` |
-| `run_failed` | `run_id`, `status: "failed" \| "blocked"`, `error`, `denied_commands`（許可不足で拒否されたコマンドがある場合）, `state` |
+| `run_failed` | `run_id`, `status: "failed" \| "blocked"`, `error`, `denied_commands`（許可不足で拒否されたコマンドまたはツールがある場合）, `state` |
 
 Codex を使う dry-run は `run_started` に続けて終端の `run_plan` を返す。`codex_trust` は `trusted`、`untrusted`、`unknown` のいずれかで、`run --dry-run --json` の計画にも含まれる。
 

@@ -266,9 +266,9 @@ func (c CLI) runPhases(args []string) (runErr error) {
 				}
 			}
 		}
-		return errors.Join(c.printRunState(plan.State), printSkippedPhases(c.Stdout, result.Skipped))
+		return errors.Join(c.printRunState(root, plan.State), printSkippedPhases(c.Stdout, result.Skipped))
 	case result.State != nil:
-		return errors.Join(err, c.printRunState(*result.State), printSkippedPhases(c.Stdout, result.Skipped))
+		return errors.Join(err, c.printRunState(root, *result.State), printSkippedPhases(c.Stdout, result.Skipped))
 	}
 	return err
 }

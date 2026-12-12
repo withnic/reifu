@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -57,7 +58,7 @@ func TestClaudeOutputParser(t *testing.T) {
 	t.Run("an edit that needed approval fails the step", func(t *testing.T) {
 		out, got := parseClaude(claudeWriteUse, claudeWriteDeny, claudeWriteError, claudeText,
 			`{"type":"result","subtype":"success","is_error":false,"result":"x","permission_denials":[{"tool_name":"Write","tool_use_id":"t2","tool_input":{"file_path":"src/a.ts"}}]}`)
-		if got.Err == nil || !strings.Contains(got.Err.Error(), `"Write"`) || !strings.Contains(got.Err.Error(), "allow_commands") {
+		if got.Err == nil || !strings.Contains(got.Err.Error(), `"Write"`) || !strings.Contains(got.Err.Error(), "許可されません") || strings.Contains(got.Err.Error(), "allow_commands") {
 			t.Fatalf("err = %v", got.Err)
 		}
 		if !strings.Contains(out, "[tool] Write: src/a.ts (denied: headless_auto_deny)\n") || len(got.Commands) != 1 {
@@ -97,6 +98,60 @@ func TestClaudeOutputParser(t *testing.T) {
 			t.Fatalf("output %q err %v", out, got.Err)
 		}
 	})
+}
+
+func TestDenialAdviceSplitsToolsAndCommands(t *testing.T) {
+	for _, tc := range []struct{ step, tool, want string }{
+		{implementStep, "Monitor", "runner.tools.claude.implement"},
+		{reviewStep, "Monitor", "runner.tools.claude.review"},
+		{reviewFixStep, "Monitor", "runner.tools.claude.implement"},
+		{implementStep, "Read", "この操作"},
+		{implementStep, "Edit", "この操作"},
+		{implementStep, "Write", "この操作"},
+		{implementStep, "NotebookEdit", "この操作"},
+		{implementStep, "mcp__x__y", ".claude/settings.json の permissions.allow"},
+		{implementStep, "Bash", "permissions.allow_commands"},
+	} {
+		p := newClaudeOutputParser(tc.step, "claude", &bytes.Buffer{})
+		fmt.Fprintf(p, `{"type":"assistant","message":{"content":[{"type":"tool_use","name":%q,"id":"t1","input":{}}]}}`+"\n", tc.tool)
+		fmt.Fprintln(p, `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":"permission required"}]}}`)
+		fmt.Fprintf(p, `{"type":"result","subtype":"success","result":"done","permission_denials":[{"tool_name":%q,"tool_use_id":"t1","tool_input":{"command":"npm test"}}]}`, tc.tool)
+		outcome := p.finish()
+		if len(outcome.Commands) != 1 || outcome.Commands[0].Status != model.CommandDenied {
+			t.Fatalf("%s/%s: records=%+v", tc.step, tc.tool, outcome.Commands)
+		}
+		err := outcome.Err
+		if err == nil {
+			t.Fatalf("%s: no denial", tc.tool)
+		}
+		msg := err.Error()
+		if !strings.Contains(msg, tc.want) || strings.Contains(msg, "allow_commands") != (tc.tool == "Bash") || strings.Contains(msg, "runner.tools") != (tc.tool == "Monitor") {
+			t.Errorf("%s/%s: %s", tc.step, tc.tool, msg)
+		}
+	}
+
+	opts, _ := fixture(t, true)
+	opts.Phase, opts.Implementer, opts.NoReview = "01_alpha", "claude", true
+	opts.Config.Runner.Agents["claude"] = append(opts.Config.Runner.Agents["builder"], "--output-format", "stream-json")
+	t.Setenv("REIFU_HELPER_MODE", "claude-stream")
+	t.Setenv("REIFU_CLAUDE_SCENARIO", "mixed-denials")
+	var last model.RunEvent
+	opts.EventSink = func(ev model.RunEvent) { last = ev }
+	res, err := Run(context.Background(), opts)
+	want := []string{"Monitor", "npm test", "Read", "mcp__x__y"}
+	if err == nil || res.State == nil || !slices.Equal(res.State.Phases[0].DeniedCommands, want) || !slices.Equal(last.DeniedCommands, want) {
+		t.Fatalf("state=%+v event=%+v err=%v", res.State, last, err)
+	}
+	summary, err := readText(opts.Root, res.State.RunDir+"/summary.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	commands, tools, ok := strings.Cut(string(summary), "## Denied tools")
+	if !ok || strings.Contains(commands, "Monitor") || strings.Contains(tools, "allow_commands") || strings.Contains(tools, "npm test") {
+		t.Fatalf("summary: %s", summary)
+	}
+	requireContains(t, commands, "## Denied commands", "permissions.allow_commands", "npm test")
+	requireContains(t, tools, "Monitor", "runner.tools.claude.implement", "Read", "この操作", "MCP のツール", "mcp__x__y")
 }
 
 func TestClaudeStreamRun(t *testing.T) {
