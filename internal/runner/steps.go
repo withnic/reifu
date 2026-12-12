@@ -656,7 +656,7 @@ func (e *execution) agentWithInstruction(ctx context.Context, i int, p *model.Ph
 	if agyMode := detectAgyOutputMode(a); agyMode != agyOutputText {
 		parser = newAgyOutputParser(agyMode, step, a.Name, readable)
 	} else if usesClaudeStream(a) {
-		parser = newClaudeOutputParser(step, a.Name, readable)
+		parser = newClaudeOutputParser(step, a, readable)
 	}
 	if parser != nil {
 		cmd.Stdout = io.MultiWriter(parser, tail)
@@ -692,7 +692,7 @@ func (e *execution) agentWithInstruction(ctx context.Context, i int, p *model.Ph
 		}
 		if runErr == nil && ctx.Err() == nil {
 			parseErr = outcome.Err
-			if _, denied := parseErr.(*claudePermissionError); denied && !e.gate.Empty() {
+			if _, denied := parseErr.(*agentPermissionError); denied && !e.gate.Empty() {
 				report, _, _ := lastMarker(outcome.Response, implementReportKey)
 				verdict, _ := parseReviewVerdict(outcome.Response)
 				if ((step == implementStep || step == reviewFixStep) && report == "complete") ||

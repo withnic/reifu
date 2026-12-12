@@ -430,7 +430,7 @@ func TestFeatureAnswer(t *testing.T) {
 }
 
 func TestParserFinalResponse(t *testing.T) {
-	claude := newClaudeOutputParser("plan", "claude", io.Discard)
+	claude := newClaudeOutputParser("plan", AgentCommand{Name: "claude"}, io.Discard)
 	fmt.Fprintln(claude, `{"type":"assistant","message":{"content":[{"type":"text","text":"Looking"}]}}`)
 	fmt.Fprintln(claude, `{"type":"result","subtype":"success","result":"Final"}`)
 	if got := claude.finish(); got.Err != nil || got.Response != "Final" {

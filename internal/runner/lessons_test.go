@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -436,5 +437,46 @@ func TestInvalidScanConfigRemainsSafeStop(t *testing.T) {
 	gitOK(t, opts.Root, "commit", "-m", "invalid scan config")
 	if _, err := Run(context.Background(), opts); model.ExitCodeOf(err) != model.ExitDrift {
 		t.Fatalf("want exit 2, got %v\n%s", err, progress)
+	}
+}
+
+// T4: lessons extract --dry-run with history never probes or starts Codex.
+func TestLessonsExtractDryRunDoesNotProbeCodex(t *testing.T) {
+	base, progress := fixture(t, true)
+	dir := fakeCodexOnPath(t)
+	put(t, base.Root, ".reifu/runs/2026/01_review.md", "Historical finding\n")
+	result, err := ExtractLessons(context.Background(), LessonsExtractOptions{Root: base.Root, Config: base.Config,
+		Agent: "codex", DryRun: true, Progress: progress})
+	if err != nil || result.CodeReports != 1 || result.Agent != "codex" || len(result.Warnings) != 0 {
+		t.Fatalf("result = %+v (%v)", result, err)
+	}
+	if probes, argv := fakeCodexCalls(t, dir); len(probes) != 0 || len(argv) != 0 {
+		t.Fatalf("probes = %q, agent calls = %q", probes, argv)
+	}
+	if strings.Contains(progress.String(), "could not inspect codex") {
+		t.Fatalf("dry run warned:\n%s", progress)
+	}
+}
+
+// T4: a failed probe is reported in the lessons report's warnings (--json).
+func TestLessonsExtractCodexProbeWarning(t *testing.T) {
+	base, _ := fixture(t, true)
+	dir := fakeCodexOnPath(t)
+	t.Setenv("REIFU_FAKE_CODEX_PROBE_FAIL", "1")
+	put(t, base.Root, ".reifu/runs/2026/01_review.md", "Historical finding\n")
+	result, _ := ExtractLessons(context.Background(), LessonsExtractOptions{Root: base.Root, Config: base.Config,
+		Agent: "codex", NoCommit: true, Progress: io.Discard})
+	want := "warning: could not inspect codex features: exit status 1: boom"
+	if !slices.Contains(result.Warnings, want) {
+		t.Fatalf("warnings = %q, want %q", result.Warnings, want)
+	}
+	probes, argv := fakeCodexCalls(t, dir)
+	if !slices.Equal(probes, []string{"features", "mcp"}) || len(argv) == 0 {
+		t.Fatalf("probes = %q, agent calls = %q", probes, argv)
+	}
+	for _, line := range argv {
+		if strings.Contains(line, "--disable") || !strings.HasSuffix(strings.TrimSpace(line), "-c mcp_servers.global_srv.enabled=false -") {
+			t.Fatalf("agent args = %q", line)
+		}
 	}
 }

@@ -387,7 +387,7 @@ func (p *agyOutputParser) evaluate() agyOutputOutcome {
 	// record fallback entries using the available action/tool names.
 	hasAutoDeniedCommand := false
 	for _, rec := range outcome.Commands {
-		if rec.Status == model.CommandDenied && rec.DeniedBy == "headless_auto_deny" {
+		if rec.Status == model.CommandDenied && rec.DeniedBy == "headless_auto_deny" && isCommandTool(rec.Tool) {
 			hasAutoDeniedCommand = true
 			break
 		}
@@ -397,29 +397,21 @@ func (p *agyOutputParser) evaluate() agyOutputOutcome {
 			continue
 		}
 		toolName := firstSet(da.DisplayName, da.Action, "unknown")
-		outcome.Commands = append(outcome.Commands, model.CommandRecord{
+		rec := model.CommandRecord{
 			Step:     p.step,
 			Agent:    p.agent,
 			Tool:     toolName,
 			Status:   model.CommandDenied,
 			DeniedBy: "headless_auto_deny",
 			Error:    fmt.Sprintf("headless mode auto-denied %q permission", da.Action),
-		})
+		}
+		if isCommandTool(da.Action) && !isCommandTool(toolName) {
+			rec.Tool, rec.Command = da.Action, toolName
+		}
+		outcome.Commands = append(outcome.Commands, rec)
 	}
 
-	for _, rec := range outcome.Commands {
-		if rec.Status != model.CommandDenied {
-			continue
-		}
-		label := firstSet(rec.Command, rec.Tool)
-		if label != "" && !slices.Contains(outcome.DeniedCommands, label) {
-			outcome.DeniedCommands = append(outcome.DeniedCommands, label)
-		}
-		if rec.DeniedBy == "headless_auto_deny" && label != "" && !slices.Contains(outcome.AllowCommandSuggests, label) {
-			outcome.AllowCommandSuggests = append(outcome.AllowCommandSuggests, label)
-		}
-	}
-
+	refused := outcome.collectDenials("agy")
 	outcome.Response = p.result.Response
 	outcome.HasStructuredResponse = strings.TrimSpace(p.result.Response) != ""
 
@@ -427,18 +419,8 @@ func (p *agyOutputParser) evaluate() agyOutputOutcome {
 	case p.result.Status != "SUCCESS":
 		detail := firstSet(firstLine(p.result.Error), p.result.Status, "unknown status")
 		outcome.Err = fmt.Errorf("agy reported status %q: %s", p.result.Status, detail)
-	case len(p.result.DeniedActions) > 0 || len(outcome.AllowCommandSuggests) > 0:
-		candidates := outcome.AllowCommandSuggests
-		if len(candidates) == 0 {
-			for _, da := range p.result.DeniedActions {
-				candidates = append(candidates, firstSet(da.DisplayName, da.Action))
-			}
-		}
-		quoted := make([]string, len(candidates))
-		for i, c := range candidates {
-			quoted[i] = fmt.Sprintf("%q", c)
-		}
-		outcome.Err = fmt.Errorf("agy auto-denied required permission(s): %s; consider adding needed patterns to permissions.allow_commands in .reifu.jsonc and run reifu run --resume", strings.Join(quoted, ", "))
+	case refused != nil:
+		outcome.Err = refused
 	case !outcome.HasStructuredResponse:
 		outcome.Err = fmt.Errorf("agy exited with status SUCCESS but produced an empty response")
 	}

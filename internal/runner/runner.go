@@ -88,6 +88,9 @@ type execution struct {
 	implementPath, reviewPath string
 	agySettingsRel            string
 	agySettingsData           []byte
+	// codexScope is the --disable/-c mcp_servers arguments probed once per
+	// execution for the built-in codex (spec 041 §2.2). Never persisted.
+	codexScope []string
 	// promptAdditions holds docs/agents/<agent>.md for agents that have no
 	// project file of their own for it (ADR-015).
 	promptAdditions map[string][]byte
@@ -539,7 +542,7 @@ func (e *execution) prepare() error {
 	if e.run.Agent == "" {
 		return fmt.Errorf("missing implementation agent; specify --agent or set runner.agent in .reifu.jsonc")
 	}
-	e.implementer, err = ResolveAgent(e.Config, e.run.Agent)
+	e.implementer, err = ResolveAgent(e.Root, e.Config, e.run.Agent)
 	if err != nil {
 		return err
 	}
@@ -552,8 +555,16 @@ func (e *execution) prepare() error {
 		return phase.Status != model.PhaseCompleted && (phase.ReviewMode == "full" || phase.ReviewMode == "")
 	})
 	if phaseReviews || e.run.FinalReview {
-		e.reviewer, err = ResolveReviewer(e.Config, e.run.Reviewer, !e.run.ReviewFix)
+		e.reviewer, err = ResolveReviewer(e.Root, e.Config, e.run.Reviewer, !e.run.ReviewFix)
 		if err != nil {
+			return err
+		}
+	}
+	if e.run.FinalReview && e.run.ReviewFix {
+		// The final review always rebuilds a read-only reviewer
+		// (final_review.go); resolve it now so an empty tool scope stops the
+		// run before any phase is implemented (spec 041 §2.1).
+		if _, err := ResolveReviewer(e.Root, e.Config, e.run.Reviewer, true); err != nil {
 			return err
 		}
 	}
@@ -695,6 +706,7 @@ func (e *execution) preflight(ctx context.Context) error {
 			return err
 		}
 	}
+	e.probeCodexFor(ctx, needsImplementer, needsReviewer)
 	e.gitRepo, err = IsGitRepo(ctx, e.Root)
 	if e.run.NoCommit {
 		return ctx.Err()
@@ -861,7 +873,6 @@ func (e *execution) notify(message string, success bool) {
 func (e *execution) summary() {
 	var body strings.Builder
 	fmt.Fprintf(&body, "# Run %s\n\n| Phase | Status | Implementation | Review | Duration (ms) | Reports |\n| --- | --- | --- | --- | ---: | --- |\n", e.run.RunID)
-	var deniedLines []string
 	for _, p := range e.run.Phases {
 		reports := ""
 		if p.ImplementLog != "" {
@@ -884,27 +895,79 @@ func (e *execution) summary() {
 		}
 		fmt.Fprintf(&body, "| %s | %s | %s | %s | %d | %s |\n",
 			strings.ReplaceAll(p.Name, "|", "\\|"), status, p.ImplementCommit, p.ReviewCommit, p.DurationMS, reports)
-		if len(p.DeniedCommands) > 0 {
-			quoted := make([]string, len(p.DeniedCommands))
-			for i, cmd := range p.DeniedCommands {
-				quoted[i] = fmt.Sprintf("`%s`", strings.ReplaceAll(cmd, "`", "'"))
-			}
-			deniedLines = append(deniedLines, fmt.Sprintf("- %s: %s", p.Name, strings.Join(quoted, ", ")))
-		}
 	}
-	if len(deniedLines) > 0 {
-		body.WriteString("\n## Denied commands\n\n")
-		body.WriteString("Candidates to review for `permissions.allow_commands` in `.reifu.jsonc`:\n\n")
-		for _, line := range deniedLines {
-			body.WriteString(line + "\n")
-		}
+	denials, err := DenialSummary(e.Root, e.run)
+	if err != nil {
+		fmt.Fprintf(e.Diagnostics, "warning: build run summary: %v\n", err)
 	}
+	body.WriteString(denials)
 	if e.run.FinalReviewVerdict != "" {
 		fmt.Fprintf(&body, "\nFinal review: [%s](final/final_review.md)\n", e.run.FinalReviewVerdict)
 	}
 	if err := fsx.WriteFileAtomic(e.Root, e.run.RunDir+"/summary.md", []byte(body.String())); err != nil {
 		fmt.Fprintf(e.Progress, "warning: write run summary: %v\n", err)
 	}
+}
+
+// DenialSummary renders step-specific advice from the detailed command log.
+func DenialSummary(root string, run model.RunState) (string, error) {
+	var commands, tools, unknown []string
+	var readErr error
+	for _, phase := range run.Phases {
+		// The denied list is built from the command log, so a phase without
+		// denials has nothing to show and its log is not read.
+		if len(phase.DeniedCommands) == 0 {
+			continue
+		}
+		log, err := ReadPhaseCommands(root, run, phase.Name)
+		if err != nil {
+			if phase.CommandsLog == "" && errors.Is(err, os.ErrNotExist) {
+				for _, label := range phase.DeniedCommands {
+					unknown = append(unknown, fmt.Sprintf("- %s: %q", phase.Name, label))
+				}
+			} else {
+				readErr = errors.Join(readErr, fmt.Errorf("read command history for phase %q: %w", phase.Name, err))
+			}
+			continue
+		}
+		seen := make(map[string]bool)
+		for _, rec := range log.Commands {
+			label := firstSet(rec.Command, rec.Tool)
+			if rec.Status != model.CommandDenied || rec.DeniedBy != "headless_auto_deny" || !slices.Contains(phase.DeniedCommands, label) {
+				continue
+			}
+			seen[label] = true
+			var dest *[]string
+			var line string
+			if deniedShellCommand(rec.Agent, rec.Tool) {
+				dest = &commands
+				line = fmt.Sprintf("- %s: %q", phase.Name, label)
+			} else {
+				dest = &tools
+				line = fmt.Sprintf("- %s: %s", phase.Name, toolDenialAdvice(rec))
+			}
+			if !slices.Contains(*dest, line) {
+				*dest = append(*dest, line)
+			}
+		}
+		for _, label := range phase.DeniedCommands {
+			if !seen[label] {
+				readErr = errors.Join(readErr, fmt.Errorf("command history for phase %q is missing denied action %q", phase.Name, label))
+			}
+		}
+	}
+	var body strings.Builder
+	if len(commands) > 0 {
+		body.WriteString("\n## Denied commands\n\nCandidates to review for `permissions.allow_commands` in `.reifu.jsonc` before `reifu run --resume`:\n\n")
+		body.WriteString(strings.Join(commands, "\n") + "\n")
+	}
+	if len(tools) > 0 {
+		body.WriteString("\n## Denied tools\n\n" + strings.Join(tools, "\n") + "\n")
+	}
+	if len(unknown) > 0 {
+		body.WriteString("\n## Denied actions\n\n" + strings.Join(unknown, "\n") + "\n")
+	}
+	return body.String(), readErr
 }
 
 func summaryLink(runDir, rel string) string {

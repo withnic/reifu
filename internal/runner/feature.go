@@ -303,12 +303,12 @@ func (f *featureExecution) prepare(ctx context.Context) error {
 	if s.Agent == "" {
 		return fmt.Errorf("missing design agent; specify --agent or set runner.agent")
 	}
-	f.implementer, err = ResolveAgent(f.Config, s.Agent)
+	f.implementer, err = ResolveAgent(f.Root, f.Config, s.Agent)
 	if err != nil {
 		return err
 	}
 	if !s.NoReview {
-		f.reviewer, err = ResolveReviewer(f.Config, s.Reviewer, !s.ReviewFix)
+		f.reviewer, err = ResolveReviewer(f.Root, f.Config, s.Reviewer, !s.ReviewFix)
 		if err != nil {
 			return err
 		}
@@ -363,19 +363,22 @@ func (f *featureExecution) prepare(ctx context.Context) error {
 	stage := f.resumeStage()
 	waiting := stage == model.FeatureWaitingInput && strings.TrimSpace(f.opts.Reply) == "" &&
 		(o.SingleTurn || o.PromptUser == nil)
-	if !waiting && (stage == model.FeaturePlanning || stage == model.FeatureWaitingInput ||
-		(stage == model.FeatureReviewing && !s.ReviewFix && s.ReviewRetries > 0)) {
+	needsImplementer := !waiting && (stage == model.FeaturePlanning || stage == model.FeatureWaitingInput ||
+		(stage == model.FeatureReviewing && !s.ReviewFix && s.ReviewRetries > 0))
+	if needsImplementer {
 		f.implementPath, err = lookPath(f.Root, f.implementer)
 		if err != nil {
 			return err
 		}
 	}
-	if !s.NoReview && stage != model.FeatureCommitting && !waiting {
+	needsReviewer := !s.NoReview && stage != model.FeatureCommitting && !waiting
+	if needsReviewer {
 		f.reviewPath, err = lookPath(f.Root, f.reviewer)
 		if err != nil {
 			return err
 		}
 	}
+	f.probeCodexFor(ctx, needsImplementer, needsReviewer)
 	if o.EventSink != nil {
 		f.execution.EventSink = func(ev model.RunEvent) {
 			f.emit(model.FeatureEvent{Type: model.FeatureEventType(ev.Type), Step: ev.Step, Agent: ev.Agent,

@@ -103,7 +103,7 @@ func ExtractLessons(ctx context.Context, opts LessonsExtractOptions) (model.Less
 		if result.Agent == "" {
 			return errors.New("missing lessons agent; specify --agent or set runner.agent in .reifu.jsonc")
 		}
-		agent, err := ResolveAgent(opts.Config, result.Agent)
+		agent, err := ResolveAgent(root, opts.Config, result.Agent)
 		if err != nil {
 			return err
 		}
@@ -185,6 +185,11 @@ func runLessonsJobs(ctx context.Context, opts LessonsExtractOptions, result *mod
 	executable, err := lookPath(root, agent)
 	if err != nil {
 		return err
+	}
+	e.implementPath = executable
+	e.probeCodexFor(ctx, true, false)
+	if text := strings.TrimSpace(warnings.String()); text != "" {
+		result.Warnings = strings.Split(text, "\n")
 	}
 	if err := e.loadPromptAdditions(); err != nil {
 		return err

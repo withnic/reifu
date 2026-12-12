@@ -56,7 +56,7 @@ func TestResolveAgentUsesCodexOverrides(t *testing.T) {
 			model.AgentCodex: {Sandbox: &model.OverrideSandbox{Mode: &mode, NetworkAccess: &network}},
 		}},
 	}
-	codex, err := ResolveAgent(cfg, "codex")
+	codex, err := ResolveAgent(t.TempDir(), cfg, "codex")
 	if err != nil {
 		t.Fatal(err)
 	}

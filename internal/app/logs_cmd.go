@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"text/tabwriter"
 	"time"
@@ -89,7 +88,7 @@ func (c CLI) logs(args []string) error {
 		_, err = c.Stdout.Write(data)
 		return err
 	default:
-		return c.printRunState(run)
+		return c.printRunState(root, run)
 	}
 }
 
@@ -113,7 +112,7 @@ func (c CLI) listRuns(root string, asJSON bool) error {
 	return table.Flush()
 }
 
-func (c CLI) printRunState(run model.RunState) error {
+func (c CLI) printRunState(root string, run model.RunState) error {
 	summary := run.Summary()
 	header := fmt.Sprintf("Run %s: %s (%d/%d completed)", run.RunID, summary.Status, summary.Completed, summary.Total)
 	for i, phase := range run.Phases {
@@ -134,26 +133,10 @@ func (c CLI) printRunState(run model.RunState) error {
 	if err := table.Flush(); err != nil {
 		return err
 	}
-	var deniedLines []string
-	for _, phase := range run.Phases {
-		if len(phase.DeniedCommands) == 0 {
-			continue
-		}
-		quoted := make([]string, len(phase.DeniedCommands))
-		for i, cmd := range phase.DeniedCommands {
-			quoted[i] = fmt.Sprintf("%q", cmd)
-		}
-		deniedLines = append(deniedLines, fmt.Sprintf("  - %s: %s", phase.Name, strings.Join(quoted, ", ")))
+	denials, err := runner.DenialSummary(root, run)
+	if err != nil {
+		return err
 	}
-	if len(deniedLines) > 0 {
-		if _, err := fmt.Fprintln(c.Stdout, "\nDenied commands (add needed patterns to permissions.allow_commands in .reifu.jsonc, then run `reifu run --resume`):"); err != nil {
-			return err
-		}
-		for _, line := range deniedLines {
-			if _, err := fmt.Fprintln(c.Stdout, line); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
+	_, err = fmt.Fprint(c.Stdout, denials)
+	return err
 }

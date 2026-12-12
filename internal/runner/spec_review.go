@@ -264,7 +264,7 @@ func (s *specReviewExecution) prepare(ctx context.Context) (model.SpecReviewPlan
 	if reviewer == "" {
 		return plan, fmt.Errorf("missing reviewer; specify --reviewer or set runner.reviewer or runner.agent")
 	}
-	s.reviewer, err = ResolveReviewer(s.Config, reviewer, !plan.ReviewFix)
+	s.reviewer, err = ResolveReviewer(s.Root, s.Config, reviewer, !plan.ReviewFix)
 	if err != nil {
 		return plan, err
 	}
@@ -273,7 +273,7 @@ func (s *specReviewExecution) prepare(ctx context.Context) (model.SpecReviewPlan
 		if agent == "" {
 			return plan, fmt.Errorf("missing revision agent; specify --agent or set runner.agent")
 		}
-		s.implementer, err = ResolveAgent(s.Config, agent)
+		s.implementer, err = ResolveAgent(s.Root, s.Config, agent)
 		if err != nil {
 			return plan, err
 		}
@@ -327,6 +327,7 @@ func (s *specReviewExecution) prepare(ctx context.Context) (model.SpecReviewPlan
 	if err != nil {
 		return plan, err
 	}
+	s.probeCodexFor(ctx, s.implementer.Name != "", true)
 	return plan, s.loadPromptAdditions()
 }
 
@@ -579,11 +580,11 @@ func (s *specReviewExecution) runAgent(ctx context.Context, step string, attempt
 	return output, err
 }
 
-func soleClaudePermissionError(err error) (*claudePermissionError, bool) {
+func soleClaudePermissionError(err error) (*agentPermissionError, bool) {
 	for err != nil {
 		switch value := err.(type) {
-		case *claudePermissionError:
-			return value, true
+		case *agentPermissionError:
+			return value, value.agent == "claude" && len(value.tools) == 0
 		case interface{ Unwrap() []error }:
 			causes := value.Unwrap()
 			if len(causes) != 1 {

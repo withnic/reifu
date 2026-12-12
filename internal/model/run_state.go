@@ -35,6 +35,8 @@ type RunnerConfig struct {
 	Reviewer      string              `json:"reviewer,omitempty"`
 	Agents        map[string][]string `json:"agents,omitempty"`
 	Notify        NotifyMode          `json:"notify,omitempty"`
+	// Tools scopes the built-in agents' tools and MCP servers (spec 041).
+	Tools *RunnerTools `json:"tools,omitempty"`
 }
 
 func (c RunnerConfig) EffectiveAgent() string {
@@ -90,6 +92,9 @@ func (c RunnerConfig) Validate() error {
 				return invalid(fmt.Sprintf("%s[%d]", field, i), fmt.Errorf("contains a control character"))
 			}
 		}
+	}
+	if err := c.Tools.validate(); err != nil {
+		return err
 	}
 	return c.Notify.Validate()
 }
@@ -186,6 +191,7 @@ const (
 type CommandRecord struct {
 	Step     string        `json:"step"`
 	Agent    string        `json:"agent"`
+	IsCustom bool          `json:"is_custom,omitempty"`
 	Tool     string        `json:"tool"`
 	Command  string        `json:"command,omitempty"`
 	Status   CommandStatus `json:"status"`

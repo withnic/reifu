@@ -18,13 +18,15 @@ func (e *execution) reviewRun(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	reviewer, err := ResolveReviewer(e.Config, e.run.Reviewer, true)
+	reviewer, err := ResolveReviewer(e.Root, e.Config, e.run.Reviewer, true)
 	if err != nil {
 		return err
 	}
 	if e.agySettingsRel != "" && !reviewer.IsCustom && reviewer.Name == "agy" {
 		reviewer = withAgySettings(reviewer, e.agySettingsRel)
 	}
+	// Reuse the arguments probed in preflight; the final review does not probe again.
+	reviewer = withCodexScope(reviewer, e.codexScope)
 	guide, err := readText(e.Root, reviewPrompt)
 	if err != nil {
 		return err

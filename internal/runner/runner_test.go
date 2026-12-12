@@ -77,6 +77,19 @@ func TestHelperAgentProcess(t *testing.T) {
 			fmt.Fprintln(os.Stdout, `{"event":"step_update","step_update":{"step_index":1,"state":"ERROR","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"cargo test --all"},"error":{"type":"TOOL_ERROR","message":"permission check failed for unsandboxed \"cargo test --all\": user denied permission to run command:\ncargo test --all"}}}}`)
 			fmt.Fprintln(os.Stderr, `jetski: no output produced — a tool required the "command" permission that headless mode cannot prompt for, so it was auto-denied.`)
 			fmt.Fprintln(os.Stdout, `{"event":"result","result":{"conversation_id":"c2","status":"SUCCESS","response":"","num_turns":1,"denied_actions":[{"action":"command","display_name":"Bash"}]}}`)
+		case "denied-report":
+			if role != "spec" {
+				put(t, ".", "gate-ok", "ready\n")
+			}
+			report := os.Getenv("REIFU_TEST_REPORT")
+			input, err := io.ReadAll(os.Stdin)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if role != "spec" && strings.Contains(string(input), "REIFU_REVIEW: pass") {
+				report = "REIFU_REVIEW: pass"
+			}
+			fmt.Fprintf(os.Stdout, `{"event":"result","result":{"status":%q,"response":%q,"denied_actions":[{"action":"command","display_name":"git status"}]}}`+"\n", os.Getenv("REIFU_TEST_STATUS"), report)
 		case "empty-response":
 			fmt.Fprintln(os.Stdout, `{"event":"init","conversation_id":"c3","init":{"cwd":"."}}`)
 			fmt.Fprintln(os.Stdout, `{"event":"result","result":{"conversation_id":"c3","status":"SUCCESS","response":"   \n","num_turns":1}}`)
@@ -115,6 +128,12 @@ func TestHelperAgentProcess(t *testing.T) {
 		}
 		fmt.Fprintln(os.Stdout, claudeInit)
 		switch os.Getenv("REIFU_CLAUDE_SCENARIO") {
+		case "mixed-denials":
+			fmt.Fprintln(os.Stdout, `{"type":"result","subtype":"success","result":"done","permission_denials":[{"tool_name":"Monitor"},{"tool_name":"Bash","tool_input":{"command":"npm test"}},{"tool_name":"Read"},{"tool_name":"mcp__x__y"}]}`)
+			os.Exit(0)
+		case "spec-denied":
+			fmt.Fprintln(os.Stdout, `{"type":"result","subtype":"success","result":"REIFU_REVIEW: pass","permission_denials":[{"tool_name":"Bash","tool_input":{"command":"git status"}}]}`)
+			os.Exit(0)
 		case "success":
 			put(t, ".", "claude-"+role+".txt", "ok "+role+"\n")
 			fmt.Fprintln(os.Stdout, claudeBashUse)
@@ -418,38 +437,118 @@ func TestInspectStatusProject(t *testing.T) {
 	}
 }
 
+// fakeClaudeOnPath puts a claude script that records each call into calls.txt
+// next to it and makes it the only claude on PATH.
+func fakeClaudeOnPath(t *testing.T) (dir string) {
+	t.Helper()
+	dir = t.TempDir()
+	name, body := "claude", "#!/bin/sh\necho called >> \"$(dirname \"$0\")/calls.txt\"\n"
+	if runtime.GOOS == "windows" {
+		name, body = "claude.cmd", "@echo called>>\"%~dp0calls.txt\"\r\n"
+	}
+	put(t, dir, name, body)
+	if err := os.Chmod(filepath.Join(dir, name), 0755); err != nil {
+		t.Fatal(err)
+	}
+	// Keep git and the rest of PATH; the fake claude comes first.
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return dir
+}
+
+// T1: status shows claude even when a run would stop on an empty tool scope.
+func TestInspectStatusClaudeEmptyToolScope(t *testing.T) {
+	dir := fakeClaudeOnPath(t)
+	cfg := model.ReifuConfig{Runner: model.RunnerConfig{Tools: &model.RunnerTools{
+		Claude: &model.ClaudeTools{Implement: &[]string{"Edit"}},
+	}}}
+	cfg.Sandbox.Mode = model.SandboxReadOnly
+	root := t.TempDir()
+	if _, err := ResolveAgent(root, cfg, "claude"); !errors.Is(err, errEmptyToolScope) {
+		t.Fatalf("precondition: err = %v, want errEmptyToolScope", err)
+	}
+	status := InspectStatus(context.Background(), root, cfg)
+	i := slices.IndexFunc(status.Agents, func(a model.AgentStatus) bool { return a.Name == "claude" })
+	if i < 0 {
+		t.Fatalf("agents = %+v", status.Agents)
+	}
+	claude := status.Agents[i]
+	if !claude.Available || claude.IsCustom || !strings.HasPrefix(strings.ToLower(claude.Executable), strings.ToLower(dir)) {
+		t.Fatalf("claude status = %+v, want the fake claude in %s", claude, dir)
+	}
+}
+
+// T1: --fix with the final review resolves the read-only final reviewer in
+// prepare, so an empty scope stops the run before any agent is started.
+func TestRunFixFinalReviewEmptyToolScopeStopsBeforeStart(t *testing.T) {
+	newOpts := func(t *testing.T, finalReview bool) (Options, string) {
+		opts, _ := fixture(t, true)
+		dir := fakeClaudeOnPath(t)
+		opts.Implementer, opts.Reviewer = "claude", "claude"
+		opts.ReviewFix, opts.ReviewFixSet = true, true
+		opts.FinalReview = finalReview
+		opts.Config.Runner.Tools = &model.RunnerTools{Claude: &model.ClaudeTools{Review: &[]string{"Edit"}}}
+		return opts, filepath.Join(dir, "calls.txt")
+	}
+	opts, calls := newOpts(t, true)
+	_, err := Run(context.Background(), opts)
+	if !errors.Is(err, errEmptyToolScope) {
+		t.Fatalf("err = %v, want errEmptyToolScope", err)
+	}
+	requireContains(t, err.Error(), "runner.tools.claude.review", "read-only review")
+	if _, statErr := os.Stat(calls); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("fake claude was called (%v)", statErr)
+	}
+	if _, statErr := os.Lstat(filepath.Join(opts.Root, ".reifu", "runs")); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("the run started: %v", statErr)
+	}
+
+	// Control: without the final review the writable phase reviewer keeps Edit.
+	opts, _ = newOpts(t, false)
+	opts.DryRun = true
+	res, err := Run(context.Background(), opts)
+	if err != nil {
+		t.Fatalf("--fix without the final review must pass prepare: %v", err)
+	}
+	if res.Plan == nil || res.Plan.Reviewer == nil || !slices.Contains(res.Plan.Reviewer.Argv, "Edit") {
+		t.Fatalf("plan = %+v", res.Plan)
+	}
+}
+
 func TestResolveAgent(t *testing.T) {
 	cfg := model.ReifuConfig{}
+	projectRoot := t.TempDir()
 	for name, want := range map[string][]string{
 		"claude": {"claude", "-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits",
-			"--allowedTools", "Read(~/.cargo/registry/src/**)", "Read(~/go/pkg/mod/**)"}, "codex": {"codex", "exec", "-s", "workspace-write", "-c",
+			"--tools", "Bash,Read,Glob,Grep,Skill,ToolSearch,TaskStop,Edit,Write,NotebookEdit", "--strict-mcp-config",
+			"--allowedTools", "Glob", "Grep", "Skill", "ToolSearch", "TaskStop",
+			"Read(~/.cargo/registry/src/**)", "Read(~/go/pkg/mod/**)"}, "codex": {"codex", "exec", "-s", "workspace-write", "-c",
 			"sandbox_workspace_write.network_access=false", "-c", `approval_policy="never"`, "-"},
 		"gemini": {"gemini", "-p", ""}, "agy": {"agy", "--mode", "accept-edits", "--output-format", "stream-json", "--print={prompt}"},
 		"antigravity": {"agy", "--mode", "accept-edits", "--output-format", "stream-json", "--print={prompt}"},
 	} {
-		a, err := ResolveAgent(cfg, name)
+		a, err := ResolveAgent(projectRoot, cfg, name)
 		if err != nil || a.IsCustom || !reflect.DeepEqual(a.Argv, want) || a.Name != want[0] {
 			t.Errorf("%s = %+v (%v)", name, a, err)
 		}
 	}
 	readOnly := model.ReifuConfig{Sandbox: model.SandboxModel{Mode: model.SandboxReadOnly}}
-	if a, err := ResolveAgent(readOnly, "claude"); err != nil || slices.Contains(a.Argv, "--permission-mode") {
+	if a, err := ResolveAgent(projectRoot, readOnly, "claude"); err != nil || slices.Contains(a.Argv, "--permission-mode") {
 		t.Errorf("read-only claude must not accept edits: %+v (%v)", a, err)
 	}
 	full := model.ReifuConfig{Sandbox: model.SandboxModel{Mode: model.SandboxDangerFullAccess, ApprovalPolicy: model.ApprovalOnRequest}}
-	if a, err := ResolveAgent(full, "claude"); err != nil || !slices.Contains(a.Argv, "acceptEdits") || slices.Contains(a.Argv, "bypassPermissions") {
+	if a, err := ResolveAgent(projectRoot, full, "claude"); err != nil || !slices.Contains(a.Argv, "acceptEdits") || slices.Contains(a.Argv, "bypassPermissions") {
 		t.Errorf("danger-full-access claude accepts edits only: %+v (%v)", a, err)
 	}
 	cfg.Runner.Agents = map[string][]string{"antigravity": {"alias"}, "agy": {"override"}, "claude": {"custom", "-p"}}
 	cfg.Runner.Agents["codex"] = []string{"custom-codex", "--custom-flag"}
 	cfg.Sandbox.NetworkAccess = true
 	cfg.Sandbox.ApprovalPolicy = model.ApprovalOnRequest
-	custom, err := ResolveAgent(cfg, "codex")
+	custom, err := ResolveAgent(projectRoot, cfg, "codex")
 	if err != nil || !custom.IsCustom || !reflect.DeepEqual(custom.Argv, cfg.Runner.Agents["codex"]) {
 		t.Fatalf("custom codex = %+v (%v)", custom, err)
 	}
 	for _, tc := range []struct{ name, exe string }{{"antigravity", "alias"}, {"agy", "override"}, {"claude", "custom"}} {
-		a, err := ResolveAgent(cfg, tc.name)
+		a, err := ResolveAgent(projectRoot, cfg, tc.name)
 		if err != nil || !a.IsCustom || a.Argv[0] != tc.exe {
 			t.Errorf("%s = %+v (%v)", tc.name, a, err)
 		}
@@ -463,7 +562,7 @@ func TestResolveAgent(t *testing.T) {
 		t.Errorf("relative agent path resolved to %q (%v), want it under the project root", got, err)
 	}
 	delete(cfg.Runner.Agents, "antigravity")
-	a, err := ResolveAgent(cfg, "antigravity")
+	a, err := ResolveAgent(projectRoot, cfg, "antigravity")
 	if err != nil || !a.IsCustom || a.Argv[0] != "override" || a.Name != "agy" {
 		t.Fatalf("alias fallback: %+v (%v)", a, err)
 	}
@@ -475,11 +574,14 @@ func TestResolveReviewer(t *testing.T) {
 	}}}
 	cfg.Sandbox.NetworkAccess = true
 	cfg.Sandbox.ApprovalPolicy = model.ApprovalOnRequest
+	projectRoot := t.TempDir()
 	for _, tc := range []struct {
 		name     string
 		readOnly []string
 	}{
-		{"claude", []string{"claude", "-p", "--output-format", "stream-json", "--verbose", "--allowedTools",
+		{"claude", []string{"claude", "-p", "--output-format", "stream-json", "--verbose",
+			"--tools", "Bash,Read,Glob,Grep,Skill,ToolSearch,TaskStop,WebSearch", "--strict-mcp-config",
+			"--allowedTools", "Glob", "Grep", "Skill", "ToolSearch", "TaskStop", "WebSearch",
 			"Read(~/.cargo/registry/src/**)", "Read(~/go/pkg/mod/**)",
 			"Bash(git diff)", "Bash(git diff --stat)", "Bash(git status)", "Bash(git status --short)",
 			"Bash(git ls-files)", "Bash(git ls-files --eol)", "Bash(git log)", "Bash(reifu link --check)", "Bash(reifu status)"}},
@@ -490,18 +592,18 @@ func TestResolveReviewer(t *testing.T) {
 		{"custom", cfg.Runner.Agents["custom"]},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := ResolveReviewer(cfg, tc.name, true)
+			got, err := ResolveReviewer(projectRoot, cfg, tc.name, true)
 			if err != nil || !slices.Equal(got.Argv, tc.readOnly) || got.IsCustom != (tc.name == "custom") {
 				t.Fatalf("read-only reviewer = %+v (%v), want %q", got, err, tc.readOnly)
 			}
-			want, err := ResolveAgent(cfg, tc.name)
+			want, err := ResolveAgent(projectRoot, cfg, tc.name)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if tc.name == "claude" {
-				want.Argv = append(want.Argv, tc.readOnly[8:]...)
+				want.Argv = append(want.Argv, tc.readOnly[slices.Index(tc.readOnly, "Bash(git diff)"):]...)
 			}
-			got, err = ResolveReviewer(cfg, tc.name, false)
+			got, err = ResolveReviewer(projectRoot, cfg, tc.name, false)
 			if err != nil || !reflect.DeepEqual(got, want) {
 				t.Fatalf("editable reviewer = %+v (%v), want %+v", got, err, want)
 			}
@@ -1354,6 +1456,94 @@ func TestCommandLineUTF16Len(t *testing.T) {
 	}
 }
 
+func TestAgyPermissionDenialWithGate(t *testing.T) {
+	for _, tc := range []struct {
+		name, status, report string
+		gate, fixReview      bool
+		wantGates            int
+	}{
+		{"complete", "SUCCESS", "REIFU_IMPLEMENT: complete", true, false, 1},
+		{"fix review pass", "SUCCESS", "REIFU_IMPLEMENT: complete", true, true, 2},
+		{"empty gate", "SUCCESS", "REIFU_IMPLEMENT: complete", false, false, 0},
+		{"incomplete", "SUCCESS", "REIFU_IMPLEMENT: incomplete", true, false, 0},
+		{"missing report", "SUCCESS", "done", true, false, 0},
+		{"failed status", "ERROR", "REIFU_IMPLEMENT: complete", true, false, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opts, _ := gateFixture(t, 0)
+			opts.NoReview, opts.ReviewFix = !tc.fixReview, tc.fixReview
+			opts.Implementer, opts.Reviewer = "agy", "agy"
+			if !tc.gate {
+				opts.Config.Workflow.GateSteps = nil
+			}
+			opts.Config.Runner.Agents["agy"] = append(opts.Config.Runner.Agents["builder"], "--output-format", "stream-json")
+			t.Setenv("REIFU_HELPER_MODE", "agy-stream")
+			t.Setenv("REIFU_AGY_SCENARIO", "denied-report")
+			t.Setenv("REIFU_TEST_STATUS", tc.status)
+			t.Setenv("REIFU_TEST_REPORT", tc.report)
+			var diag bytes.Buffer
+			opts.Diagnostics = &diag
+			trace := filepath.Join(t.TempDir(), "gate.log")
+			t.Setenv("REIFU_HELPER_ENV_LOG", trace)
+			_, err := Run(context.Background(), opts)
+			if (err == nil) != (tc.wantGates > 0) {
+				t.Fatalf("err=%v diagnostics=%q", err, diag.String())
+			}
+			data, readErr := os.ReadFile(trace)
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			if strings.Count(string(data), "gate\t") != tc.wantGates || strings.Count(diag.String(), "continuing to the approved verification gate") != tc.wantGates {
+				t.Fatalf("gate trace %q; diagnostics=%q", data, diag.String())
+			}
+			if tc.wantGates == 0 {
+				want := "permissions.allow_commands"
+				if tc.status != "SUCCESS" {
+					want = "reported status"
+				}
+				requireContains(t, err.Error(), want)
+			}
+		})
+	}
+	for _, agent := range []string{"agy", "claude"} {
+		t.Run("spec review "+agent, func(t *testing.T) {
+			opts := specReviewFixture(t)
+			opts.Specs, opts.Reviewer = []string{specReviewAlpha}, agent
+			opts.Config.Runner.Agents[agent] = []string{opts.Config.Runner.Agents["critic"][0], "-test.run=^TestHelperAgentProcess$", "--", "spec", "--output-format", "stream-json"}
+			t.Setenv("REIFU_HELPER_MODE", agent+"-stream")
+			t.Setenv("REIFU_CLAUDE_SCENARIO", "spec-denied")
+			t.Setenv("REIFU_AGY_SCENARIO", "denied-report")
+			t.Setenv("REIFU_TEST_STATUS", "SUCCESS")
+			t.Setenv("REIFU_TEST_REPORT", "REIFU_REVIEW: pass")
+			var diag bytes.Buffer
+			opts.Diagnostics = &diag
+			_, err := RunSpecReview(context.Background(), opts)
+			if agent == "agy" {
+				if err == nil {
+					t.Fatal("agy permission denial was rescued")
+				}
+				requireContains(t, err.Error(), "git status", "permissions.allow_commands")
+			} else if err != nil || !strings.Contains(diag.String(), "reifu ran the denied checks") {
+				t.Fatalf("err=%v diagnostics=%s", err, &diag)
+			}
+		})
+	}
+}
+
+func TestAgyToolDenialAdvice(t *testing.T) {
+	p := newAgyOutputParser(agyOutputStreamJSON, implementStep, "agy", &bytes.Buffer{})
+	fmt.Fprintln(p, `{"event":"result","result":{"status":"SUCCESS","denied_actions":[{"action":"read_file","display_name":"Read file"}]}}`)
+	out := p.finish()
+	if out.Err == nil || !slices.Equal(out.DeniedCommands, []string{"Read file"}) {
+		t.Fatalf("outcome=%+v", out)
+	}
+	msg := out.Err.Error()
+	requireContains(t, msg, "Read file", "ランでは使えません")
+	if strings.Contains(msg, "allow_commands") || strings.Contains(msg, "runner.tools") {
+		t.Fatalf("unexpected advice: %s", msg)
+	}
+}
+
 func TestAgyStreamAndJSONOutcomes(t *testing.T) {
 	exe, err := filepath.Abs(os.Args[0])
 	if err != nil {
@@ -1420,6 +1610,27 @@ func TestAgyStreamAndJSONOutcomes(t *testing.T) {
 			t.Fatal(err)
 		}
 		requireContains(t, string(summary), "01_alpha_commands.json")
+
+		// A run can still write its summary when a referenced command log is
+		// corrupt, but the operator must see the read failure.
+		if err := os.WriteFile(filepath.Join(opts.Root, p.CommandsLog), []byte("{"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		var diagnostics strings.Builder
+		opts.Diagnostics = &diagnostics
+		e := execution{Options: opts, run: *res.State}
+		// A phase without denials never reads its command log, so a corrupt
+		// log must not produce a warning.
+		e.summary()
+		if strings.Contains(diagnostics.String(), "warning: build run summary") {
+			t.Fatalf("summary read the command log of a phase without denials:\n%s", diagnostics.String())
+		}
+		// Once the phase has a denial, the corrupt log must be reported.
+		diagnostics.Reset()
+		e.run.Phases = append([]model.PhaseRunRecord(nil), e.run.Phases...)
+		e.run.Phases[0].DeniedCommands = []string{"go test ./..."}
+		e.summary()
+		requireContains(t, diagnostics.String(), "warning: build run summary", "decode", p.CommandsLog)
 	})
 
 	t.Run("stream-json headless auto-deny fails phase, records command, and resumes cleanly", func(t *testing.T) {
@@ -2062,4 +2273,162 @@ func TestRunReviewModeResumeAndIgnored(t *testing.T) {
 			t.Fatalf("decided without a request: %s", diagnostics)
 		}
 	})
+}
+
+// T4: a run probes Codex once and applies the same scope to the implementer,
+// the phase reviewer and the final reviewer.
+func TestRunCodexScopeProbedOnce(t *testing.T) {
+	opts, progress := fixture(t, true)
+	dir := fakeCodexOnPath(t)
+	t.Setenv("REIFU_FAKE_CODEX_DELEGATE", "1")
+	t.Setenv("REIFU_HELPER_VERDICT", "REIFU_REVIEW: pass")
+	opts.Implementer, opts.Reviewer = "codex", "codex"
+	opts.Phase, opts.FinalReview = "01_alpha", true
+	res, err := Run(context.Background(), opts)
+	if err != nil || res.State == nil || res.State.FinalReviewVerdict != VerdictPass {
+		t.Fatalf("run = %+v (%v)\n%s", res.State, err, progress)
+	}
+	probes, argv := fakeCodexCalls(t, dir)
+	if !slices.Equal(probes, []string{"features", "mcp"}) {
+		t.Fatalf("probes = %q, want one features and one mcp probe", probes)
+	}
+	if len(argv) != 3 {
+		t.Fatalf("agent calls = %q, want implement, review and final review", argv)
+	}
+	for _, line := range argv {
+		if !strings.HasSuffix(strings.TrimSpace(line), fakeCodexScope) {
+			t.Errorf("agent args %q do not end with %q", line, fakeCodexScope)
+		}
+	}
+	if !strings.Contains(argv[0], "workspace-write") || !strings.Contains(argv[1], "read-only") || !strings.Contains(argv[2], "read-only") {
+		t.Fatalf("agent calls = %q", argv)
+	}
+	if strings.Contains(progress.String(), "could not inspect codex") {
+		t.Fatalf("unexpected probe warning:\n%s", progress)
+	}
+}
+
+// T4: resuming from the commit step needs no agent, so Codex is not probed.
+func TestRunCodexScopeNotProbedWithoutCodexStep(t *testing.T) {
+	opts, progress := fixture(t, true)
+	dir := fakeCodexOnPath(t)
+	opts.Implementer, opts.NoReview, opts.Phase = "codex", true, "01_alpha"
+	e := execution{Options: opts}
+	if err := e.prepare(); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	base := gitOK(t, opts.Root, "rev-parse", "HEAD")
+	phase := &e.run.Phases[0]
+	phase.Status, phase.ResumeStep, phase.CommitBase = model.PhaseImplementing, implementCommitStep, &base
+	put(t, opts.Root, phase.ImplementLog, "completed agent\n")
+	put(t, opts.Root, "generated.txt", "generated\n")
+	if err := e.save(); err != nil {
+		t.Fatal(err)
+	}
+	if sha, err := CommitAll(ctx, opts.Root, "feat(phase): complete "+phase.Name); err != nil || sha == "" {
+		t.Fatalf("commit: %q (%v)", sha, err)
+	}
+	opts.Resume, opts.Phase, opts.NoReview = true, "", false
+	res, err := Run(ctx, opts)
+	if err != nil || res.State.Phases[0].Status != model.PhaseCompleted {
+		t.Fatalf("resume = %+v (%v)\n%s", res.State, err, progress)
+	}
+	if probes, argv := fakeCodexCalls(t, dir); len(probes) != 0 || len(argv) != 0 {
+		t.Fatalf("probes = %q, agent calls = %q", probes, argv)
+	}
+}
+
+// T4: --dry-run never probes Codex and plans the unprobed Codex arguments.
+func TestDryRunDoesNotProbeCodex(t *testing.T) {
+	requireUnprobed := func(t *testing.T, dir string, argv ...[]string) {
+		t.Helper()
+		if probes, calls := fakeCodexCalls(t, dir); len(probes) != 0 || len(calls) != 0 {
+			t.Fatalf("probes = %q, agent calls = %q", probes, calls)
+		}
+		for _, a := range argv {
+			if len(a) == 0 || a[0] != "codex" || a[len(a)-1] != "-" {
+				t.Fatalf("plan argv = %q", a)
+			}
+			for _, arg := range a {
+				if arg == "--disable" || strings.HasPrefix(arg, "mcp_servers.") {
+					t.Fatalf("plan argv has probed arguments: %q", a)
+				}
+			}
+		}
+	}
+	t.Run("run", func(t *testing.T) {
+		opts, progress := fixture(t, true)
+		dir := fakeCodexOnPath(t)
+		opts.Implementer, opts.Reviewer, opts.DryRun = "codex", "codex", true
+		res, err := Run(context.Background(), opts)
+		if err != nil || res.Plan == nil || res.Plan.Reviewer == nil {
+			t.Fatalf("plan = %+v (%v)", res.Plan, err)
+		}
+		requireUnprobed(t, dir, res.Plan.Agent.Argv, res.Plan.Reviewer.Argv)
+		if strings.Contains(progress.String(), "could not inspect codex") {
+			t.Fatalf("dry run warned:\n%s", progress)
+		}
+	})
+	t.Run("feature", func(t *testing.T) {
+		opts := featureFixture(t, "")
+		dir := fakeCodexOnPath(t)
+		opts.Agent, opts.Reviewer, opts.DryRun = "codex", "codex", true
+		res, err := RunFeature(context.Background(), opts)
+		if err != nil || res.Plan == nil || res.Plan.Reviewer == nil {
+			t.Fatalf("plan = %+v (%v)", res.Plan, err)
+		}
+		requireUnprobed(t, dir, res.Plan.Agent.Argv, res.Plan.Reviewer.Argv)
+	})
+	t.Run("spec review", func(t *testing.T) {
+		opts := specReviewFixture(t)
+		dir := fakeCodexOnPath(t)
+		opts.Agent, opts.Reviewer, opts.DryRun = "codex", "codex", true
+		res, err := RunSpecReview(context.Background(), opts)
+		if err != nil || res.Plan == nil || res.Plan.Reviewer != "codex" {
+			t.Fatalf("plan = %+v (%v)", res.Plan, err)
+		}
+		requireUnprobed(t, dir)
+	})
+}
+
+// T4: feature, spec review and lessons extract probe once after resolving the
+// Codex path and pass the scope to the agent.
+func TestCodexScopeAppliedAtEntries(t *testing.T) {
+	for _, entry := range []string{"feature", "spec review", "lessons extract"} {
+		t.Run(entry, func(t *testing.T) {
+			var dir string
+			ctx := context.Background()
+			switch entry {
+			case "feature":
+				opts := featureFixture(t, "")
+				dir = fakeCodexOnPath(t)
+				opts.Agent, opts.Reviewer, opts.NoCommit = "codex", "codex", true
+				_, _ = RunFeature(ctx, opts) // The fake codex answers no marker; only its arguments matter.
+			case "spec review":
+				opts := specReviewFixture(t)
+				dir = fakeCodexOnPath(t)
+				opts.Agent, opts.Reviewer, opts.NoCommit = "codex", "codex", true
+				_, _ = RunSpecReview(ctx, opts)
+			case "lessons extract":
+				base, _ := fixture(t, true)
+				dir = fakeCodexOnPath(t)
+				put(t, base.Root, ".reifu/runs/2026/01_review.md", "Historical finding\n")
+				_, _ = ExtractLessons(ctx, LessonsExtractOptions{Root: base.Root, Config: base.Config, Agent: "codex",
+					Kind: "code", NoCommit: true, Progress: io.Discard})
+			}
+			probes, argv := fakeCodexCalls(t, dir)
+			if !slices.Equal(probes, []string{"features", "mcp"}) {
+				t.Fatalf("probes = %q", probes)
+			}
+			if len(argv) == 0 {
+				t.Fatal("the fake codex agent was not started")
+			}
+			for _, line := range argv {
+				if !strings.HasSuffix(strings.TrimSpace(line), fakeCodexScope) {
+					t.Errorf("agent args %q do not end with %q", line, fakeCodexScope)
+				}
+			}
+		})
+	}
 }
