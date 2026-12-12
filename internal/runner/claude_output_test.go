@@ -31,7 +31,7 @@ const (
 
 func parseClaude(lines ...string) (string, agyOutputOutcome) {
 	var out bytes.Buffer
-	p := newClaudeOutputParser(implementStep, "claude", &out)
+	p := newClaudeOutputParser(implementStep, AgentCommand{Name: "claude"}, &out)
 	data := strings.Join(lines, "\r\n")
 	// Feed in small pieces to cover lines split across writes.
 	for len(data) > 0 {
@@ -112,7 +112,7 @@ func TestDenialAdviceSplitsToolsAndCommands(t *testing.T) {
 		{implementStep, "mcp__x__y", ".claude/settings.json の permissions.allow"},
 		{implementStep, "Bash", "permissions.allow_commands"},
 	} {
-		p := newClaudeOutputParser(tc.step, "claude", &bytes.Buffer{})
+		p := newClaudeOutputParser(tc.step, AgentCommand{Name: "claude"}, &bytes.Buffer{})
 		fmt.Fprintf(p, `{"type":"assistant","message":{"content":[{"type":"tool_use","name":%q,"id":"t1","input":{}}]}}`+"\n", tc.tool)
 		fmt.Fprintln(p, `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":"permission required"}]}}`)
 		fmt.Fprintf(p, `{"type":"result","subtype":"success","result":"done","permission_denials":[{"tool_name":%q,"tool_use_id":"t1","tool_input":{"command":"npm test"}}]}`, tc.tool)
@@ -142,6 +142,10 @@ func TestDenialAdviceSplitsToolsAndCommands(t *testing.T) {
 	if err == nil || res.State == nil || !slices.Equal(res.State.Phases[0].DeniedCommands, want) || !slices.Equal(last.DeniedCommands, want) {
 		t.Fatalf("state=%+v event=%+v err=%v", res.State, last, err)
 	}
+	requireContains(t, err.Error(), "Monitor", "runner.agents.claude", "起動引数")
+	if strings.Contains(err.Error(), "runner.tools") {
+		t.Fatalf("custom agent error: %s", err)
+	}
 	summary, err := readText(opts.Root, res.State.RunDir+"/summary.md")
 	if err != nil {
 		t.Fatal(err)
@@ -151,7 +155,39 @@ func TestDenialAdviceSplitsToolsAndCommands(t *testing.T) {
 		t.Fatalf("summary: %s", summary)
 	}
 	requireContains(t, commands, "## Denied commands", "permissions.allow_commands", "npm test")
-	requireContains(t, tools, "Monitor", "runner.tools.claude.implement", "Read", "この操作", "MCP のツール", "mcp__x__y")
+	requireContains(t, tools, "Monitor", "runner.agents.claude", "起動引数", "Read", "この操作", "MCP のツール", "mcp__x__y")
+	if strings.Contains(tools, "runner.tools") {
+		t.Fatalf("custom agent summary: %s", tools)
+	}
+	saved, err := LoadRun(opts.Root, res.State.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replayed, err := DenialSummary(opts.Root, saved)
+	if err != nil || !strings.Contains(string(summary), replayed) || !strings.Contains(replayed, "runner.agents.claude") {
+		t.Fatalf("saved denial summary = %q, err = %v", replayed, err)
+	}
+
+	// Replay built-in Claude history for each role using the same denied labels.
+	phase := &saved.Phases[0]
+	e := execution{Options: opts, run: saved}
+	for _, tc := range []struct{ step, key string }{
+		{implementStep, "runner.tools.claude.implement"},
+		{reviewStep, "runner.tools.claude.review"},
+	} {
+		if err := os.Remove(filepath.Join(opts.Root, phase.CommandsLog)); err != nil {
+			t.Fatal(err)
+		}
+		rec := model.CommandRecord{Agent: "claude", Step: tc.step, Status: model.CommandDenied, Tool: "Monitor", DeniedBy: "headless_auto_deny"}
+		if err := e.recordPhaseCommands(phase, tc.step, []model.CommandRecord{rec}); err != nil {
+			t.Fatal(err)
+		}
+		advice, err := DenialSummary(opts.Root, saved)
+		if err != nil || strings.Contains(advice, "allow_commands") || strings.Contains(advice, "runner.agents") {
+			t.Fatalf("built-in %s summary = %q, err = %v", tc.step, advice, err)
+		}
+		requireContains(t, advice, "## Denied tools", "Monitor", tc.key)
+	}
 }
 
 func TestClaudeStreamRun(t *testing.T) {

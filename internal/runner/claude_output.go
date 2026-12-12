@@ -19,12 +19,13 @@ type outputParser interface {
 }
 
 type agentPermissionError struct {
-	agent, step     string
-	commands, tools []string
+	agent    string
+	commands []string
+	tools    []model.CommandRecord
 }
 
-func (outcome *agyOutputOutcome) collectDenials(agent, step string) *agentPermissionError {
-	refused := &agentPermissionError{agent: agent, step: step}
+func (outcome *agyOutputOutcome) collectDenials(agent string) *agentPermissionError {
+	refused := &agentPermissionError{agent: agent}
 	for _, rec := range outcome.Commands {
 		if rec.Status != model.CommandDenied {
 			continue
@@ -52,28 +53,32 @@ func deniedShellCommand(agent, tool string) bool {
 }
 
 func (e *agentPermissionError) add(rec model.CommandRecord) {
-	items := &e.tools
-	label := rec.Tool
 	if deniedShellCommand(e.agent, rec.Tool) {
-		items = &e.commands
-		label = firstSet(rec.Command, rec.Tool)
+		label := firstSet(rec.Command, rec.Tool)
+		if !slices.Contains(e.commands, label) {
+			e.commands = append(e.commands, label)
+		}
+		return
 	}
-	if !slices.Contains(*items, label) {
-		*items = append(*items, label)
+	if !slices.ContainsFunc(e.tools, func(prev model.CommandRecord) bool { return prev.Tool == rec.Tool }) {
+		e.tools = append(e.tools, rec)
 	}
 }
 
-func toolDenialAdvice(agent, step, tool string) string {
+func toolDenialAdvice(rec model.CommandRecord) string {
+	tool := rec.Tool
 	switch {
-	case agent != "claude":
+	case rec.Agent != "claude":
 		return fmt.Sprintf("%q は reifu のランでは使えません。", tool)
 	case strings.HasPrefix(tool, "mcp__"):
 		return fmt.Sprintf("MCP のツール %q は reifu のランでは承認されません。使わせるなら Claude Code の設定（.claude/settings.json の permissions.allow）で承認してください（仕様 041）", tool)
 	case slices.Contains(ScopedClaudeTools, tool):
 		return fmt.Sprintf("%q のこの操作（プロジェクトの外や保護されたパスなど）は reifu のランでは許可されません", tool)
+	case rec.IsCustom:
+		return fmt.Sprintf("%q を使うには .reifu.jsonc の runner.agents.claude に指定した起動引数と Claude Code の権限設定を確認してください。", tool)
 	default:
 		role := model.ClaudeToolsImplement
-		if step == reviewStep || step == "final_review" || step == reviewStep+"_gate_fix" {
+		if rec.Step == reviewStep || rec.Step == "final_review" || rec.Step == reviewStep+"_gate_fix" {
 			role = model.ClaudeToolsReview
 		}
 		return fmt.Sprintf("%q は reifu のランでは使えません。使わせるなら .reifu.jsonc の %s に足してください（仕様 041）", tool, role.ConfigKey())
@@ -89,8 +94,8 @@ func (e *agentPermissionError) Error() string {
 		}
 		advice = append(advice, strings.Join(quoted, ", ")+"; add the needed patterns to permissions.allow_commands in .reifu.jsonc and run reifu run --resume")
 	}
-	for _, tool := range e.tools {
-		advice = append(advice, toolDenialAdvice(e.agent, e.step, tool))
+	for _, rec := range e.tools {
+		advice = append(advice, toolDenialAdvice(rec))
 	}
 	return e.agent + " was denied permission(s) it needed: " + strings.Join(advice, " ")
 }
@@ -147,7 +152,8 @@ type claudeTool struct {
 }
 
 type claudeOutputParser struct {
-	step, agent      string
+	step             string
+	agent            AgentCommand
 	out              io.Writer
 	buf              bytes.Buffer
 	tools            map[string]claudeTool
@@ -159,7 +165,7 @@ type claudeOutputParser struct {
 	writeErr         error
 }
 
-func newClaudeOutputParser(step, agent string, out io.Writer) *claudeOutputParser {
+func newClaudeOutputParser(step string, agent AgentCommand, out io.Writer) *claudeOutputParser {
 	return &claudeOutputParser{
 		step: step, agent: agent, out: out,
 		tools:            make(map[string]claudeTool),
@@ -293,7 +299,7 @@ func (p *claudeOutputParser) toolFinished(id string, isError bool, text string) 
 	if !isCommandTool(tool.name) {
 		return
 	}
-	rec := model.CommandRecord{Step: p.step, Agent: p.agent, Tool: tool.name, Command: tool.target, Status: model.CommandAllowed}
+	rec := model.CommandRecord{Step: p.step, Agent: p.agent.Name, IsCustom: p.agent.IsCustom, Tool: tool.name, Command: tool.target, Status: model.CommandAllowed}
 	status := "ok"
 	if isError {
 		rec.Status, rec.Error, status = model.CommandError, firstLine(text), "error"
@@ -318,7 +324,7 @@ func (p *claudeOutputParser) denied(id, name string, input map[string]any, msg s
 		deniedBy = "deny_rule"
 	}
 	rec := model.CommandRecord{
-		Step: p.step, Agent: p.agent, Tool: name, Status: model.CommandDenied, DeniedBy: deniedBy,
+		Step: p.step, Agent: p.agent.Name, IsCustom: p.agent.IsCustom, Tool: name, Status: model.CommandDenied, DeniedBy: deniedBy,
 		Error: firstSet(firstLine(msg), "permission denied"),
 	}
 	if isCommandTool(name) {
@@ -358,7 +364,7 @@ func (p *claudeOutputParser) finish() agyOutputOutcome {
 	if p.result != nil {
 		outcome.Response = p.result.Result
 	}
-	refused := outcome.collectDenials("claude", p.step)
+	refused := outcome.collectDenials("claude")
 	switch {
 	case p.result == nil:
 		outcome.Err = fmt.Errorf("claude output ended without a result event")

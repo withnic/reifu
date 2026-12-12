@@ -153,7 +153,7 @@ Claude の各一覧は独立した空でない配列で、各要素は `^[A-Z][A
 | false | true | strict に加え、通常ファイルの `.mcp.json` を明示してプロジェクト MCP の承認を経ずに起動 | `.codex/config.toml` の `[mcp_servers.<name>]` にあるものだけ残す |
 | true | 任意 | Claude Code 標準の設定と承認に従う | MCP を調査せず、登録済みサーバーを止めない |
 
-MCP ツールは Claude の一覧に指定できず、承認は Claude Code の設定に従う。Codex は実行開始時に一度調べ、実在する機能と有効なサーバーにだけ §4.4 の追加引数を渡す。調査に失敗した部分は警告して省く。
+MCP ツールは Claude の一覧に指定できず、承認は Claude Code の設定に従う。Codex は実行開始時に一度調べ、実在する機能と有効なサーバーにだけ §4.4 の追加引数を渡す。調査に失敗した部分は警告して省く。MCP の調査失敗時はサーバーを無効化せずにランを続ける。名前が `[A-Za-z0-9_-]+` に合わない場合も警告し、そのサーバーには無効化引数を渡さない。
 
 ## **2.3 Go データ型定義（`internal/model`）**
 
@@ -362,6 +362,8 @@ type ReifuConfig struct {
 
 Claude・agy の確認待ちによる権限エラーだけなら、承認済みの `workflow.gate_steps` が空でなく、実装・修正が `REIFU_IMPLEMENT: complete` または `--fix` のレビューが `REIFU_REVIEW: pass` を報告した場合に警告してゲートへ進む。ゲートが空、未完了、判定行なしの場合は失敗する。agy の `status != "SUCCESS"` は拒否に優先して失敗する。spec review で決まった読み取りコマンドを代行する救済は Claude だけに適用する。
 
+拒否の案内は、コマンド（Claude の `Bash`・agy のシェルのコマンド）には `permissions.allow_commands` を、ツールには `allow_commands` を案内しない。Claude のツールは、内蔵の起動では `runner.tools.claude.implement`（レビューのステップでは `review`）に足す案内、`runner.agents.claude` のカスタム定義で起動したときは `runner.tools` ではなく指定した起動引数と Claude Code の権限設定を確認する案内にする。範囲つきのツール（`Read`・`Edit`・`Write`・`NotebookEdit`）の拒否は範囲の外の操作なので一覧への追加を案内せず、MCP のツール（`mcp__`）は Claude Code の設定での承認を案内する。agy のツールには案内を付けない。
+
 ### `{prompt}` プレースホルダと長文プロンプト退避
 
 * `argv[1:]` のいずれかの要素に `{prompt}` が含まれる場合、UTF-8 BOM を除去し改行を LF へ正規化したプロンプト本文をシェル非経由（`exec.CommandContext`）で該当要素へ展開し、`cmd.Stdin` には渡さない（`nil`）。
@@ -420,6 +422,9 @@ Claude（`stream-json`）と agy（`stream-json` または `json`）の実行時
 | `commands[].status` | string | `"allowed"` / `"denied"` / `"error"` |
 | `commands[].denied_by` | string (任意) | `"headless_auto_deny"`（許可不足による自動拒否）または `"deny_rule"`（`deny_commands` 等の明示拒否ルール一致） |
 | `commands[].error` | string (任意) | 拒否・エラー時の先頭行メッセージ |
+| `commands[].is_custom` | bool (任意) | Claude を `runner.agents.claude` のカスタム定義で起動したとき `true`。拒否されたツールの案内（`runner.tools.claude.*` か起動引数の確認か）の選択に使い、`reifu logs` で過去の拒否を表示するときも同じ案内にする |
+
+`reifu logs` と `summary.md` の拒否一覧は、`denied_commands` が空でないフェーズだけ詳細ログを読む（`denied_commands` は詳細ログから作るため、空なら表示するものがない）。拒否があるフェーズで詳細ログの参照先が欠落・破損・読み取り失敗、または拒否項目が詳細ログにない場合は診断してエラーにする。参照がなくファイルもない旧履歴だけ `denied_commands` のラベルで表示する。
 
 ### フェーズ完了台帳（`prompts/phases/completed.json`）スキーマ
 

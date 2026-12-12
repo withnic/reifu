@@ -896,7 +896,11 @@ func (e *execution) summary() {
 		fmt.Fprintf(&body, "| %s | %s | %s | %s | %d | %s |\n",
 			strings.ReplaceAll(p.Name, "|", "\\|"), status, p.ImplementCommit, p.ReviewCommit, p.DurationMS, reports)
 	}
-	body.WriteString(DenialSummary(e.Root, e.run))
+	denials, err := DenialSummary(e.Root, e.run)
+	if err != nil {
+		fmt.Fprintf(e.Diagnostics, "warning: build run summary: %v\n", err)
+	}
+	body.WriteString(denials)
 	if e.run.FinalReviewVerdict != "" {
 		fmt.Fprintf(&body, "\nFinal review: [%s](final/final_review.md)\n", e.run.FinalReviewVerdict)
 	}
@@ -906,13 +910,26 @@ func (e *execution) summary() {
 }
 
 // DenialSummary renders step-specific advice from the detailed command log.
-func DenialSummary(root string, run model.RunState) string {
+func DenialSummary(root string, run model.RunState) (string, error) {
 	var commands, tools, unknown []string
+	var readErr error
 	for _, phase := range run.Phases {
+		// The denied list is built from the command log, so a phase without
+		// denials has nothing to show and its log is not read.
 		if len(phase.DeniedCommands) == 0 {
 			continue
 		}
-		log, _ := ReadPhaseCommands(root, run, phase.Name)
+		log, err := ReadPhaseCommands(root, run, phase.Name)
+		if err != nil {
+			if phase.CommandsLog == "" && errors.Is(err, os.ErrNotExist) {
+				for _, label := range phase.DeniedCommands {
+					unknown = append(unknown, fmt.Sprintf("- %s: %q", phase.Name, label))
+				}
+			} else {
+				readErr = errors.Join(readErr, fmt.Errorf("read command history for phase %q: %w", phase.Name, err))
+			}
+			continue
+		}
 		seen := make(map[string]bool)
 		for _, rec := range log.Commands {
 			label := firstSet(rec.Command, rec.Tool)
@@ -927,16 +944,15 @@ func DenialSummary(root string, run model.RunState) string {
 				line = fmt.Sprintf("- %s: %q", phase.Name, label)
 			} else {
 				dest = &tools
-				line = fmt.Sprintf("- %s: %s", phase.Name, toolDenialAdvice(rec.Agent, rec.Step, rec.Tool))
+				line = fmt.Sprintf("- %s: %s", phase.Name, toolDenialAdvice(rec))
 			}
 			if !slices.Contains(*dest, line) {
 				*dest = append(*dest, line)
 			}
 		}
-		// A legacy record may have labels without a readable command log.
 		for _, label := range phase.DeniedCommands {
 			if !seen[label] {
-				unknown = append(unknown, fmt.Sprintf("- %s: %q", phase.Name, label))
+				readErr = errors.Join(readErr, fmt.Errorf("command history for phase %q is missing denied action %q", phase.Name, label))
 			}
 		}
 	}
@@ -951,7 +967,7 @@ func DenialSummary(root string, run model.RunState) string {
 	if len(unknown) > 0 {
 		body.WriteString("\n## Denied actions\n\n" + strings.Join(unknown, "\n") + "\n")
 	}
-	return body.String()
+	return body.String(), readErr
 }
 
 func summaryLink(runDir, rel string) string {

@@ -660,12 +660,12 @@ reifu run --agent agy --reviewer gemini
 
 Codex は `runner.tools.codex_disable` に並べた機能のうち、インストール済みの版にあるものを止めます。空配列ならどの機能も止めません。agy・Gemini とカスタムの起動引数にはこの一覧は適用されません。上の設定例のように `runner.agents.claude` を指定している場合、Claude に `runner.tools` を適用するには、その起動コマンドの指定を外してください。
 
-組み込みの Claude・Codex は既定でプロジェクトとホームの MCP をともに止めます。プロジェクトのサーバーだけを使うには `runner.tools.project_mcp` を `true` にします。Claude は通常ファイルの `.mcp.json` を明示して読み、そのコマンドが Claude Code のプロジェクト MCP 承認を経ず、Bash の許可範囲外で起動します。中身を信頼できる場合だけ有効にしてください。Codex はプロジェクトの `.codex/config.toml` にある `[mcp_servers.<name>]` を残し、プロジェクトの信頼設定に従います。`runner.tools.global_mcp: true` を選ぶと `project_mcp` は無視され、ホームのサーバーを含む通常の読み方に戻ります。Claude のプロジェクト MCP も通常の承認に従います。
+組み込みの Claude は既定でプロジェクトとホームの MCP を読みません。組み込みの Codex は `codex mcp list --json` で見つけた有効なサーバーを個別に止めます。調査に失敗すると警告を出し、MCP の無効化引数を省いてランを続けるため、登録済みのサーバーが動くことがあります。名前が `[A-Za-z0-9_-]+` に合わないサーバーも警告の対象となり、そのサーバーは止まりません。プロジェクトのサーバーだけを使うには `runner.tools.project_mcp` を `true` にします。Claude は通常ファイルの `.mcp.json` を明示して読み、そのコマンドが Claude Code のプロジェクト MCP 承認を経ず、Bash の許可範囲外で起動します。中身を信頼できる場合だけ有効にしてください。Codex はプロジェクトの `.codex/config.toml` にある `[mcp_servers.<name>]` を残し、プロジェクトの信頼設定に従います。`runner.tools.global_mcp: true` を選ぶと `project_mcp` は無視され、ホームのサーバーを含む通常の読み方に戻ります。Claude のプロジェクト MCP も通常の承認に従います。
 
 拒否された項目は `reifu logs` と `summary.md` で確認できます。
 
 * シェルコマンドなら必要なパターンを `permissions.allow_commands` に足し、Claude では `reifu sync` してから `reifu run --resume` します。
-* Claude の組み込みツールなら、使わせたい役割の一覧に足します。範囲つきのツールは一覧に足しても範囲外の操作は許可されません。agy にはツール一覧の設定はありません。
+* 組み込み起動の Claude なら、使わせたいツールをその役割の一覧に足します。カスタム起動なら `runner.agents.claude` の起動引数を確認してください。範囲つきのツールは一覧に足しても範囲外の操作は許可されません。agy にはツール一覧の設定はありません。
 * MCP サーバーの起動と、そのツールの承認は別です。reifu は `mcp__...` を承認せず、`runner.tools` にも書けません。使わせるツールは Claude Code の設定（`.claude/settings.json` の `permissions.allow` など）で承認してください。
 
 Claude・agy の確認待ちによる拒否は、承認済みゲートが空でなく、実装・修正が `complete`、または `--fix` のレビューが `pass` を報告したときだけ、警告してゲートへ進みます。agy は `SUCCESS` が必要です。明示的な deny ルールによる拒否は履歴に記録します。

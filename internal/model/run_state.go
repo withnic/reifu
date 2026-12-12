@@ -191,6 +191,7 @@ const (
 type CommandRecord struct {
 	Step     string        `json:"step"`
 	Agent    string        `json:"agent"`
+	IsCustom bool          `json:"is_custom,omitempty"`
 	Tool     string        `json:"tool"`
 	Command  string        `json:"command,omitempty"`
 	Status   CommandStatus `json:"status"`

@@ -1610,6 +1610,27 @@ func TestAgyStreamAndJSONOutcomes(t *testing.T) {
 			t.Fatal(err)
 		}
 		requireContains(t, string(summary), "01_alpha_commands.json")
+
+		// A run can still write its summary when a referenced command log is
+		// corrupt, but the operator must see the read failure.
+		if err := os.WriteFile(filepath.Join(opts.Root, p.CommandsLog), []byte("{"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		var diagnostics strings.Builder
+		opts.Diagnostics = &diagnostics
+		e := execution{Options: opts, run: *res.State}
+		// A phase without denials never reads its command log, so a corrupt
+		// log must not produce a warning.
+		e.summary()
+		if strings.Contains(diagnostics.String(), "warning: build run summary") {
+			t.Fatalf("summary read the command log of a phase without denials:\n%s", diagnostics.String())
+		}
+		// Once the phase has a denial, the corrupt log must be reported.
+		diagnostics.Reset()
+		e.run.Phases = append([]model.PhaseRunRecord(nil), e.run.Phases...)
+		e.run.Phases[0].DeniedCommands = []string{"go test ./..."}
+		e.summary()
+		requireContains(t, diagnostics.String(), "warning: build run summary", "decode", p.CommandsLog)
 	})
 
 	t.Run("stream-json headless auto-deny fails phase, records command, and resumes cleanly", func(t *testing.T) {

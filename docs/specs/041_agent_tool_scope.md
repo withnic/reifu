@@ -160,7 +160,7 @@ codex exec -s <mode> -c sandbox_workspace_write.network_access=<bool> -c approva
 * **`spec review` の救済は Claude のまま**: `spec review` の既存の救済（`soleClaudePermissionError`。拒否されたのが決まった読み取りのコマンドなら reifu が代わりに確かめる）は、型をまとめたあともエージェント名が `claude` の権限エラーにだけ当てる。agy の権限エラーでは `spec review` は救済しない（今と同じ）。
 * **案内を分ける**: 拒否されたものを、コマンド（Claude の `Bash`、agy の `run_command` などシェルのコマンド）とツール（それ以外）に分ける。
   * コマンド: 今と同じく「`permissions.allow_commands` に足して `reifu run --resume`」と案内する。
-  * ツール: `allow_commands` を案内しない。「`<tool>` は reifu のランでは使えません。使わせるなら `.reifu.jsonc` の `runner.tools.claude.implement`（レビューのステップでは `runner.tools.claude.review`）に足してください（仕様 041）」と書く（agy では `runner.tools` が効かないため、後半を付けない）。§2.1 のとおり一覧に足したツールは `--allowedTools` でも承認されるので、この案内に従えば次のランで使える。
+  * ツール: `allow_commands` を案内しない。「`<tool>` は reifu のランでは使えません。使わせるなら `.reifu.jsonc` の `runner.tools.claude.implement`（レビューのステップでは `runner.tools.claude.review`）に足してください（仕様 041）」と書く（agy では `runner.tools` が効かないため、後半を付けない）。カスタム起動の Claude には一覧が適用されないので、一覧の代わりに `runner.agents.claude` の起動引数の確認を案内する。組み込み起動では §2.1 のとおり一覧に足したツールは `--allowedTools` でも承認されるので、この案内に従えば次のランで使える。
   * Claude で拒否されたのが MCP のツール（名前が `mcp__` で始まる）なら、`runner.tools` も `allow_commands` も案内せず、「MCP のツール `<tool>` は reifu のランでは承認されません。使わせるなら Claude Code の設定（`.claude/settings.json` の `permissions.allow`）で承認してください（仕様 041）」と書く（§2.0。`runner.tools` には書けないため）。
   * ただし Claude で拒否されたツールが範囲つきで許可するもの（§2.1 の定数の `Read`・`Edit`・`Write`・`NotebookEdit`）なら、一覧に足しても範囲の外の操作は承認されないので、`runner.tools` を案内せず「`<tool>` のこの操作（プロジェクトの外や保護されたパスなど）は reifu のランでは許可されません」と書く。
   * ラン終了時の `Denied commands` の一覧（`runner.go`）も、コマンドとツールで分けて出す。ツールの一覧には `allow_commands` の案内を付けない。

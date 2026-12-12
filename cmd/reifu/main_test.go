@@ -2124,6 +2124,45 @@ func TestAgyDeniedCommandsCLI(t *testing.T) {
 	if len(state.Phases) != 1 || state.Phases[0].CommandsLog == "" || !slices.Equal(state.Phases[0].DeniedCommands, []string{"go test ./...", "Read file"}) {
 		t.Fatalf("logs --json state = %+v", state)
 	}
+
+	rel := state.Phases[0].CommandsLog
+	s.write(rel, "{")
+	out, diagnostic := s.run(1, "logs")
+	contains(t, diagnostic, rel)
+	if strings.Contains(out, "Denied actions") {
+		t.Fatalf("corrupt command history was rendered as legacy history: %s", out)
+	}
+	s.remove(rel)
+	_, diagnostic = s.run(1, "logs")
+	contains(t, diagnostic, "read command history")
+
+	state.Phases[0].CommandsLog = ""
+	checkpoint, err := json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.write(".reifu.run.json", string(checkpoint))
+	out, _ = s.run(model.ExitOK, "logs")
+	contains(t, out, "## Denied actions")
+	contains(t, out, `"go test ./..."`)
+	contains(t, out, `"Read file"`)
+
+	// A phase without denials has nothing to show, so a broken command log
+	// for it must not make logs fail.
+	state.Phases[0].CommandsLog = rel
+	state.Phases[0].DeniedCommands = nil
+	checkpoint, err = json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.write(".reifu.run.json", string(checkpoint))
+	s.write(rel, "{")
+	out, diagnostic = s.run(model.ExitOK, "logs")
+	if strings.Contains(out, "## Denied") || strings.Contains(diagnostic, "read command history") {
+		t.Fatalf("phase without denials read its command log: stdout=%s stderr=%s", out, diagnostic)
+	}
+	s.remove(rel)
+	s.run(model.ExitOK, "logs")
 }
 
 func readLedgerCLI(t *testing.T, s cliTest) model.PhaseLedger {

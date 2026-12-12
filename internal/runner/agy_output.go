@@ -411,7 +411,7 @@ func (p *agyOutputParser) evaluate() agyOutputOutcome {
 		outcome.Commands = append(outcome.Commands, rec)
 	}
 
-	refused := outcome.collectDenials("agy", p.step)
+	refused := outcome.collectDenials("agy")
 	outcome.Response = p.result.Response
 	outcome.HasStructuredResponse = strings.TrimSpace(p.result.Response) != ""
 

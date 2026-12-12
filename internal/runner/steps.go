@@ -656,7 +656,7 @@ func (e *execution) agentWithInstruction(ctx context.Context, i int, p *model.Ph
 	if agyMode := detectAgyOutputMode(a); agyMode != agyOutputText {
 		parser = newAgyOutputParser(agyMode, step, a.Name, readable)
 	} else if usesClaudeStream(a) {
-		parser = newClaudeOutputParser(step, a.Name, readable)
+		parser = newClaudeOutputParser(step, a, readable)
 	}
 	if parser != nil {
 		cmd.Stdout = io.MultiWriter(parser, tail)

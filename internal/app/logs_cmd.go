@@ -133,6 +133,10 @@ func (c CLI) printRunState(root string, run model.RunState) error {
 	if err := table.Flush(); err != nil {
 		return err
 	}
-	_, err := fmt.Fprint(c.Stdout, runner.DenialSummary(root, run))
+	denials, err := runner.DenialSummary(root, run)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprint(c.Stdout, denials)
 	return err
 }
