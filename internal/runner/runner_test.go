@@ -2432,3 +2432,200 @@ func TestCodexScopeAppliedAtEntries(t *testing.T) {
 		})
 	}
 }
+
+// T5 (spec 042): each entry probes the caches once at its start and passes
+// writable_roots to workspace-write Codex and the permission profile to
+// read-only Codex (the OS check is replaced with the Windows treatment).
+func TestRunCodexCacheDirsApplied(t *testing.T) {
+	cacheDirs := []string{"GOCACHE", "GOMODCACHE"}
+	for _, entry := range []string{"run", "run --fix", "feature", "spec review", "lessons extract"} {
+		t.Run(entry, func(t *testing.T) {
+			var codexDir, goDir, cacheBase string
+			ctx := context.Background()
+			switch entry {
+			case "run", "run --fix":
+				opts, progress := fixture(t, true)
+				codexDir = fakeCodexOnPath(t)
+				goDir, cacheBase = fakeGoOnPath(t)
+				t.Setenv("REIFU_FAKE_CODEX_DELEGATE", "1")
+				t.Setenv("REIFU_HELPER_VERDICT", "REIFU_REVIEW: pass")
+				opts.Config.Workflow.CacheDirs = cacheDirs
+				opts.Implementer, opts.Reviewer = "codex", "codex"
+				opts.Phase, opts.FinalReview = "01_alpha", true
+				if entry == "run --fix" {
+					// The --fix reviewer runs workspace-write, so the fake codex
+					// starts it as the implement helper; give it a verdict.
+					t.Setenv("REIFU_HELPER_IMPLEMENT_REPORT", "REIFU_REVIEW: pass")
+					opts.ReviewFix, opts.ReviewFixSet = true, true
+				}
+				res, err := Run(ctx, opts)
+				if err != nil || res.State == nil || res.State.FinalReviewVerdict != VerdictPass {
+					t.Fatalf("run = %+v (%v)\n%s", res.State, err, progress)
+				}
+				if strings.Contains(progress.String(), "cannot use cache") {
+					t.Fatalf("unexpected cache warning:\n%s", progress)
+				}
+			case "feature":
+				opts := featureFixture(t, "")
+				codexDir = fakeCodexOnPath(t)
+				goDir, cacheBase = fakeGoOnPath(t)
+				opts.Config.Workflow.CacheDirs = cacheDirs
+				opts.Agent, opts.Reviewer, opts.NoCommit = "codex", "codex", true
+				_, _ = RunFeature(ctx, opts) // The fake codex answers no marker; only its arguments matter.
+			case "spec review":
+				opts := specReviewFixture(t)
+				codexDir = fakeCodexOnPath(t)
+				goDir, cacheBase = fakeGoOnPath(t)
+				opts.Config.Workflow.CacheDirs = cacheDirs
+				opts.Agent, opts.Reviewer, opts.NoCommit = "codex", "codex", true
+				_, _ = RunSpecReview(ctx, opts)
+			case "lessons extract":
+				base, _ := fixture(t, true)
+				codexDir = fakeCodexOnPath(t)
+				goDir, cacheBase = fakeGoOnPath(t)
+				base.Config.Workflow.CacheDirs = cacheDirs
+				put(t, base.Root, ".reifu/runs/2026/01_review.md", "Historical finding\n")
+				_, _ = ExtractLessons(ctx, LessonsExtractOptions{Root: base.Root, Config: base.Config, Agent: "codex",
+					Kind: "code", NoCommit: true, Progress: io.Discard})
+			}
+			if calls := fakeGoCalls(t, goDir); !slices.Equal(calls, []string{"env GOCACHE", "env GOMODCACHE"}) {
+				t.Fatalf("go calls = %q, want one per name", calls)
+			}
+			_, argv := fakeCodexCalls(t, codexDir)
+			if len(argv) == 0 {
+				t.Fatal("the fake codex agent was not started")
+			}
+			var writable, profiled int
+			for _, line := range argv {
+				if !strings.Contains(line, filepath.Base(cacheBase)) {
+					t.Errorf("agent args %q do not carry the cache directories", line)
+				}
+				switch {
+				case strings.Contains(line, "-s workspace-write"):
+					if !strings.Contains(line, "sandbox_workspace_write.writable_roots=") || strings.Contains(line, "default_permissions") {
+						t.Errorf("workspace-write args = %q", line)
+					}
+					writable++
+				default:
+					if strings.Contains(line, "-s read-only") || !strings.Contains(line, "sandbox_mode=") ||
+						!strings.Contains(line, "default_permissions=") || !strings.Contains(line, "permissions.reifu_read_only.filesystem=") {
+						t.Errorf("read-only args = %q", line)
+					}
+					profiled++
+				}
+			}
+			switch entry {
+			case "run":
+				if writable != 1 || profiled != 2 {
+					t.Fatalf("implement/review/final = %d writable, %d profiled: %q", writable, profiled, argv)
+				}
+			case "run --fix":
+				if writable != 2 || profiled != 1 {
+					t.Fatalf("implement/fix review/final = %d writable, %d profiled: %q", writable, profiled, argv)
+				}
+			case "lessons extract":
+				if writable == 0 {
+					t.Fatalf("argv = %q", argv)
+				}
+			}
+		})
+	}
+
+	t.Run("resume without a Codex step does not probe", func(t *testing.T) {
+		opts, progress := fixture(t, true)
+		codexDir := fakeCodexOnPath(t)
+		goDir, _ := fakeGoOnPath(t)
+		opts.Config.Workflow.CacheDirs = cacheDirs
+		opts.Implementer, opts.NoReview, opts.Phase = "codex", true, "01_alpha"
+		e := execution{Options: opts}
+		if err := e.prepare(); err != nil {
+			t.Fatal(err)
+		}
+		base := gitOK(t, opts.Root, "rev-parse", "HEAD")
+		phase := &e.run.Phases[0]
+		phase.Status, phase.ResumeStep, phase.CommitBase = model.PhaseImplementing, implementCommitStep, &base
+		put(t, opts.Root, phase.ImplementLog, "completed agent\n")
+		put(t, opts.Root, "generated.txt", "generated\n")
+		if err := e.save(); err != nil {
+			t.Fatal(err)
+		}
+		if sha, err := CommitAll(context.Background(), opts.Root, "feat(phase): complete "+phase.Name); err != nil || sha == "" {
+			t.Fatalf("commit: %q (%v)", sha, err)
+		}
+		opts.Resume, opts.Phase, opts.NoReview = true, "", false
+		if res, err := Run(context.Background(), opts); err != nil || res.State.Phases[0].Status != model.PhaseCompleted {
+			t.Fatalf("resume = %+v (%v)\n%s", res.State, err, progress)
+		}
+		if calls := fakeGoCalls(t, goDir); len(calls) != 0 {
+			t.Fatalf("go calls = %q", calls)
+		}
+		if probes, argv := fakeCodexCalls(t, codexDir); len(probes) != 0 || len(argv) != 0 {
+			t.Fatalf("probes = %q, agent calls = %q", probes, argv)
+		}
+	})
+}
+
+// T5 (spec 042): --dry-run never runs the cache commands and plans the
+// unprobed Codex arguments (-s kept, no cache arguments).
+func TestDryRunDoesNotProbeCacheDirs(t *testing.T) {
+	cacheDirs := []string{"GOCACHE", "GOMODCACHE"}
+	for _, entry := range []string{"run", "feature", "spec review", "lessons extract"} {
+		t.Run(entry, func(t *testing.T) {
+			var goDir string
+			var plans [][]string
+			ctx := context.Background()
+			switch entry {
+			case "run":
+				opts, _ := fixture(t, true)
+				fakeCodexOnPath(t)
+				goDir, _ = fakeGoOnPath(t)
+				opts.Config.Workflow.CacheDirs = cacheDirs
+				opts.Implementer, opts.Reviewer, opts.DryRun, opts.FinalReview = "codex", "codex", true, true
+				res, err := Run(ctx, opts)
+				if err != nil || res.Plan == nil || res.Plan.Reviewer == nil {
+					t.Fatalf("plan = %+v (%v)", res.Plan, err)
+				}
+				plans = [][]string{res.Plan.Agent.Argv, res.Plan.Reviewer.Argv}
+			case "feature":
+				opts := featureFixture(t, "")
+				fakeCodexOnPath(t)
+				goDir, _ = fakeGoOnPath(t)
+				opts.Config.Workflow.CacheDirs = cacheDirs
+				opts.Agent, opts.Reviewer, opts.DryRun = "codex", "codex", true
+				res, err := RunFeature(ctx, opts)
+				if err != nil || res.Plan == nil || res.Plan.Reviewer == nil {
+					t.Fatalf("plan = %+v (%v)", res.Plan, err)
+				}
+				plans = [][]string{res.Plan.Agent.Argv, res.Plan.Reviewer.Argv}
+			case "spec review":
+				opts := specReviewFixture(t)
+				fakeCodexOnPath(t)
+				goDir, _ = fakeGoOnPath(t)
+				opts.Config.Workflow.CacheDirs = cacheDirs
+				opts.Agent, opts.Reviewer, opts.DryRun = "codex", "codex", true
+				if res, err := RunSpecReview(ctx, opts); err != nil || res.Plan == nil {
+					t.Fatalf("plan = %+v (%v)", res.Plan, err)
+				}
+			case "lessons extract":
+				base, _ := fixture(t, true)
+				fakeCodexOnPath(t)
+				goDir, _ = fakeGoOnPath(t)
+				base.Config.Workflow.CacheDirs = cacheDirs
+				put(t, base.Root, ".reifu/runs/2026/01_review.md", "Historical finding\n")
+				if _, err := ExtractLessons(ctx, LessonsExtractOptions{Root: base.Root, Config: base.Config,
+					Agent: "codex", DryRun: true, Progress: io.Discard}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if calls := fakeGoCalls(t, goDir); len(calls) != 0 {
+				t.Fatalf("go calls = %q", calls)
+			}
+			for _, argv := range plans {
+				line := strings.Join(argv, " ")
+				if !slices.Contains(argv, "-s") || strings.Contains(line, "writable_roots") || strings.Contains(line, "default_permissions") {
+					t.Fatalf("plan argv = %q", argv)
+				}
+			}
+		})
+	}
+}

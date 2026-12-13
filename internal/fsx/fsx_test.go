@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/withnic/reifu/internal/model"
+	"github.com/withnic/reifu/internal/sysenv"
 )
 
 func TestPathBoundary(t *testing.T) {
@@ -409,4 +410,151 @@ func TestOpenRegular(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+// T2 (spec 042): the checks on an external directory a sandbox may write.
+func TestValidateExternalWritableDir(t *testing.T) {
+	base := t.TempDir()
+	mk := func(parts ...string) string {
+		t.Helper()
+		dir := filepath.Join(parts...)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	home := mk(base, "home")
+	root := mk(home, "proj", "root")
+	codexHome := mk(home, ".codex")
+	deep := mk(home, "a", "deep")
+	mk(home, "later")
+	notYet := filepath.Join(home, "later", "not-yet")
+	pathBase := t.TempDir()
+	bin := mk(pathBase, "bin")
+	file := filepath.Join(home, "file.txt")
+	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sensitive := []sysenv.SensitiveDir{
+		{Path: codexHome, Label: "Codex home"},
+		{Path: deep, Label: "agent home"},
+		{Path: notYet, Label: "SSH config"},
+		{Path: bin, Label: "PATH entry"},
+	}
+	volumeRoot := filepath.VolumeName(base) + string(filepath.Separator)
+
+	for _, tc := range []struct {
+		name, path, want string
+	}{
+		{"relative", filepath.Join("home", "cache"), "not an absolute path"},
+		{"control character", home + "\nx", "contains a control character"},
+		{"missing", filepath.Join(home, "missing"), "directory does not exist"},
+		{"file", file, "not a directory"},
+		{"volume root", volumeRoot, "is a volume root"},
+		{"home", home, "is the home directory"},
+		{"home ancestor", base, "contains the home directory"},
+		{"sensitive same", codexHome, "overlaps a sensitive directory (Codex home)"},
+		{"sensitive inside", mk(codexHome, "cache"), "overlaps a sensitive directory (Codex home)"},
+		{"sensitive ancestor", filepath.Join(home, "a"), "overlaps a sensitive directory (agent home)"},
+		{"missing sensitive compared cleaned", filepath.Join(home, "later"), "overlaps a sensitive directory (SSH config)"},
+		{"PATH entry ancestor", pathBase, "overlaps a sensitive directory (PATH entry)"},
+		{"PATH entry same", bin, "overlaps a sensitive directory (PATH entry)"},
+		{"PATH entry inside", mk(bin, "sub"), "overlaps a sensitive directory (PATH entry)"},
+		{"root", root, "overlaps the project root"},
+		{"root ancestor", filepath.Join(home, "proj"), "overlaps the project root"},
+		{"root inside", mk(root, "sub"), "overlaps the project root"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := ValidateExternalWritableDir(tc.path, root, home, sensitive)
+			if err == nil || err.Error() != tc.want {
+				t.Fatalf("ValidateExternalWritableDir() = %q, %v; want error %q", got, err, tc.want)
+			}
+			if strings.Contains(err.Error(), base) || strings.Contains(err.Error(), pathBase) {
+				t.Fatalf("error carries a path: %v", err)
+			}
+		})
+	}
+
+	requireNoWriteCheck := func(t *testing.T, dirs ...string) {
+		t.Helper()
+		for _, dir := range dirs {
+			if left, _ := filepath.Glob(filepath.Join(dir, ".reifu-write-check-*")); len(left) > 0 {
+				t.Fatalf("write check files left: %q", left)
+			}
+		}
+	}
+	// The refused places are rejected before the write check (1-8 first).
+	requireNoWriteCheck(t, home, base, codexHome, deep, root, pathBase, bin)
+
+	for _, name := range []string{"cache", "sibling of PATH entry"} {
+		dir := mk(home, "cache")
+		if name != "cache" {
+			dir = mk(pathBase, "cache")
+		}
+		got, err := ValidateExternalWritableDir(dir, root, home, sensitive)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		want, err := sysenv.ResolvePath(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Fatalf("%s: resolved = %q, want %q", name, got, want)
+		}
+		requireNoWriteCheck(t, dir)
+	}
+
+	for _, link := range []struct{ name, target, want string }{
+		{"link to home", home, "is the home directory"},
+		{"link to Codex home", codexHome, "overlaps a sensitive directory (Codex home)"},
+	} {
+		t.Run(link.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "link")
+			if err := os.Symlink(link.target, path); err != nil {
+				// Windows without Developer Mode or admin rights cannot create
+				// symlinks; try a directory junction, and skip when a sandbox
+				// denies that too (the resolution is covered on other platforms).
+				if runtime.GOOS != "windows" {
+					t.Skipf("cannot create a symlink: %v", err)
+				}
+				if out, jerr := exec.Command("cmd", "/c", "mklink", "/J", path, link.target).CombinedOutput(); jerr != nil {
+					t.Skipf("cannot create a symlink or junction: %v: %s", jerr, out)
+				}
+			}
+			if _, err := ValidateExternalWritableDir(path, root, home, sensitive); err == nil || err.Error() != link.want {
+				t.Fatalf("error = %v, want %q", err, link.want)
+			}
+		})
+	}
+
+	t.Run("home spelled with another case", func(t *testing.T) {
+		if runtime.GOOS != "windows" {
+			t.Skip("only Windows is checked: a case-sensitive file system has no such directory")
+		}
+		if _, err := ValidateExternalWritableDir(strings.ToUpper(home), root, home, sensitive); err == nil || err.Error() != "is the home directory" {
+			t.Fatalf("error = %v", err)
+		}
+	})
+
+	t.Run("not writable by the current user", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			// The read-only attribute of a Windows directory does not stop
+			// creating files in it, and changing the ACL needs means outside
+			// the standard library.
+			t.Skip("cannot make a directory unwritable with the standard library on Windows")
+		}
+		if os.Geteuid() == 0 {
+			// root writes regardless of the mode bits.
+			t.Skip("running as root")
+		}
+		dir := mk(home, "readonly")
+		if err := os.Chmod(dir, 0o555); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+		if _, err := ValidateExternalWritableDir(dir, root, home, sensitive); err == nil || err.Error() != "not writable by the current user" {
+			t.Fatalf("error = %v", err)
+		}
+	})
 }

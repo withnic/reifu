@@ -88,9 +88,9 @@ type execution struct {
 	implementPath, reviewPath string
 	agySettingsRel            string
 	agySettingsData           []byte
-	// codexScope is the --disable/-c mcp_servers arguments probed once per
-	// execution for the built-in codex (spec 041 §2.2). Never persisted.
-	codexScope []string
+	// codexScope is what was probed once per execution for the built-in codex
+	// (spec 041 §2.2, spec 042 §2.2). Never persisted.
+	codexScope codexScopeResult
 	// promptAdditions holds docs/agents/<agent>.md for agents that have no
 	// project file of their own for it (ADR-015).
 	promptAdditions map[string][]byte

@@ -191,6 +191,9 @@ type WorkflowModel struct {
 	// request to lower a phase's review mode (spec 037).
 	ReviewDowngradeMaxLines *int     `json:"review_downgrade_max_lines,omitempty"`
 	ReviewProtectedPaths    []string `json:"review_protected_paths,omitempty"`
+	// CacheDirs names language caches the Codex sandbox may write, chosen
+	// from the fixed CacheDirProbes table (spec 042).
+	CacheDirs []string `json:"cache_dirs,omitempty"`
 }
 type CommandStep struct {
 	Step string `json:"step"`
@@ -350,6 +353,9 @@ func (c ReifuConfig) Validate() error {
 				return invalid(fmt.Sprintf("workflow.verify_steps[%d][%d]", i, j), fmt.Errorf("contains a control character"))
 			}
 		}
+	}
+	if err := c.Workflow.validateCacheDirs(); err != nil {
+		return err
 	}
 	return nil
 }

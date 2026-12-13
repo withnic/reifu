@@ -299,6 +299,12 @@
       "at": "2026-12-12T08:43:17Z",
       "source": "run",
       "run_id": "20261211T133644Z-3f3815eb25f8a6d1"
+    },
+    "54_codex_cache_dirs_core": {
+      "status": "completed",
+      "at": "2026-12-13T08:01:20Z",
+      "source": "run",
+      "run_id": "20261213T073949Z-35cbc98302285470"
     }
   }
 }
