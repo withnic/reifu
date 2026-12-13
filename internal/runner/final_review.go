@@ -41,7 +41,7 @@ func (e *execution) reviewRun(ctx context.Context) error {
 	var output agentAnswer
 	var log outputCapture
 	_, agentErr := e.agentWithInstruction(ctx, len(e.run.Phases)-1, &phase, "final_review",
-		reviewer, e.reviewPath, report, []byte(prompt), &log, reviewReadOnlyInstruction, 1, &output)
+		reviewer, e.reviewPath, report, []byte(prompt), &log, reviewReadOnlyInstruction+e.codexScope.codexCacheNotice(reviewer), 1, &output)
 	response := firstSet(output.response, output.text.String())
 	verdict, reason := parseReviewVerdict(response)
 	writeErr := fsx.WriteFileAtomic(e.Root, report, []byte(fmt.Sprintf("# Final review\n\nRange: %s..%s\n\n%s\n", e.run.FinalReviewBase, head, response)))

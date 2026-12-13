@@ -429,6 +429,34 @@ Codex のサンドボックスの中では動かない検査（Electron の E2E 
 2. `reifu codex trust [dir]` で登録します。既存ファイルは `config.toml.reifu-backup` に保存されます。
 3. 明示的に `untrusted` に設定されている場合は、利用者自身で Codex の設定を確認してください。信頼済みならコマンドは書き込まずに終了します。
 
+### Codex の sandbox で言語のキャッシュを使う
+
+Codex の sandbox は、既定ではワークスペースの外に書けません。Go のビルドキャッシュ（`%LocalAppData%\go-build` など）に書けないと、Codex の中の `go vet`・`go test` が `Access is denied` で失敗し、Codex は自分の作業を実行して確かめられません。`.reifu.jsonc` の `workflow.cache_dirs` に書いたキャッシュに限り、reifu は組み込みの Codex にそこへの書き込みを許します（仕様 042・ADR-034）。
+
+```jsonc
+"workflow": {
+  "cache_dirs": ["GOCACHE", "GOMODCACHE", "GOTMPDIR"]
+}
+```
+
+* **名前を選ぶだけ**: 書けるのは reifu の固定の表にある名前だけです（今は `GOCACHE`・`GOMODCACHE`・`GOTMPDIR`。場所は `go env <名前>` で調べます）。任意のコマンドは書けません。調べるコマンドは reifu が sandbox の外で動かし、`workspace-write` の Codex は `.reifu.jsonc` を書き換えられるので、任意のコマンドを書けると承認のない sandbox の出口になるためです。表にない名前・重複は検証のエラー、文字列でない要素（オブジェクトなど）は設定の読み込みのエラーで止まります。
+* **プリセット**: go-cli の既定に上の 3 つが入っています。既存の go-cli のプロジェクトでは `reifu preset apply go-cli` で入れるか、手で `cache_dirs` を足してコミットします。ほかの言語（Rust の `CARGO_HOME`、npm・pip・uv のキャッシュなど）は表にまだありません。実機で確かめてから別の仕様で足します。
+* **調べ方**: 組み込みの `codex` を使う実行（`run`・`feature`・`spec review`・`lessons extract`。dry-run を除く）の開始時に 1 回だけ、`go` を PATH から探し（PATH の相対の項目・プロジェクトルートの中の `go` は使いません）、`GOTOOLCHAIN=local` を足してホームを作業ディレクトリに動かします。`--resume` では再開した実行の開始時に調べ直します。
+* **役割ごとの引数**:
+  * 実装担当（`-s workspace-write`）: `-c sandbox_workspace_write.writable_roots=["<dir>",...]`。この引数は、利用者の `~/.codex/config.toml` の `writable_roots` をランの中では置き換えます（ランの中だけ、そこに書いたほかの場所には書けなくなります）。
+  * 読み取り専用の担当（フェーズのレビュー・最終レビュー・`sandbox.mode=read-only`）: **Windows でだけ** `-s read-only` を `-c sandbox_mode="read-only"` に置き換え、`-c default_permissions="reifu_read_only"` と `-c permissions.reifu_read_only.filesystem={":root"="read",":tmpdir"="write","<dir>"="write",...}` を足します。書けるのはキャッシュと一時ディレクトリ（`:tmpdir`。`go test` の作業ディレクトリと `t.TempDir()` のため）だけで、ワークスペース・ホームは読み取り専用のまま、ネットワークも使えないままです。
+  * ほかの OS（macOS・Linux・WSL2）の読み取り専用の担当は、権限プロファイルの効き方を確かめていないので `-s read-only` のままです。その Codex を起動する実行で 1 回だけ `warning: codex read-only sandbox does not use cache dirs on this OS (unverified): <names>` が出て、`run` のレビュー担当のプロンプトに下の注意が入ります。
+  * `danger-full-access`・カスタムの Codex（`runner.agents.codex`）・Claude・Gemini・agy には何も足しません。dry-run の計画と `reifu status` も今の引数のままです。
+* **使えない場所**: ホームの全体とその祖先、機密の場所（Codex のホーム（`CODEX_HOME` または `~/.codex`）・`~/.claude`・`~/.gemini`・`~/.ssh`・`~/.config`・利用者の設定のディレクトリ（Windows は `%AppData%`）・macOS のログイン項目（`~/Library/LaunchAgents`）・Windows の PowerShell のプロファイル（`~\Documents\PowerShell`・`~\Documents\WindowsPowerShell`）・PATH の絶対パスの各項目（reifu が次のランで sandbox の外から `go` などを探すため））と重なる場所、ボリュームのルート、プロジェクトに重なる場所、ないディレクトリ、今の利用者が書けないディレクトリは使いません。その名前は `warning: codex sandbox cannot use cache <name>: <理由>` を出して飛ばし、ランは続けます（警告にパスは出ません）。
+  * OneDrive などでドキュメントの場所を移していると、移した先の PowerShell のプロファイルは拒めません。キャッシュ（`go env GOCACHE` などの場所）をドキュメントの下に置かないでください。
+  * reifu を管理者（昇格した PowerShell）や root で動かすと、「今の利用者が書けるか」の確認がシステムのディレクトリにも通ってしまい効きません。reifu は管理者・root で動かさないでください。
+* **キャッシュのディレクトリがまだないとき**: 新しい端末や依存のないプロジェクトでは、`warning: codex sandbox cannot use cache GOMODCACHE: directory does not exist` が出ます（reifu はディレクトリを作りません）。sandbox の外で一度 `go mod download` を実行するか、`go env GOMODCACHE` の場所にディレクトリを作ると消えます。
+* **レビュー担当への注意**: 使えないキャッシュ（Windows 以外の読み取り専用の担当では書けるキャッシュも含む）があり、`run` のレビュー担当が組み込みの `codex` なら、フェーズのレビューと最終レビューのプロンプトの末尾に「reifu からの注意（Codex の sandbox）」の節が入り、実行できなかった確認を「未確認」として、コマンドと理由を書くよう伝えます。生成するレビューのプロンプト（`prompts/review.md`）にも同じ決まりがあります（既存のプロジェクトは `preset apply` まで変わりません）。
+* **共有されるキャッシュを汚す危険**: `GOCACHE`（コンパイル済みの出力・テストの結果。Go は中身を確かめずに使います）と `GOMODCACHE`（展開済みのモジュールとツールチェーン）は、ほかのプロジェクト、sandbox の外の gate や `reifu hook verify`、利用者のビルドも使います。sandbox の中のエージェントがここに書けるので、悪意のある項目を置かれると sandbox の外のビルドやテストが汚れるおそれがあります。疑わしいランのあとは、gate を動かす前に `go clean -cache`（次のビルドは時間がかかります）・`go mod verify`・`go clean -modcache`（ツールチェーンも消えます）で確かめ、戻してください。
+* **`preset apply` で一覧が消えたとき**: `preset apply` は `workflow` を丸ごと置き換えるので、go-cli 以外のプリセットで手で足した `cache_dirs` は消えます（警告は出ず、Codex の中の `go vet` が再び失敗します）。切り替える前に `reifu preset apply <name> --dry-run` で確かめ、適用したら `cache_dirs` を足し直してコミットします（`reifu run --dry-run` が名前を検証します）。ランの途中なら、足し直してから `--resume` します。
+* **Codex が起動しなくなったら**: 権限プロファイルを知らない古い Codex などで起動しなくなったとき、または読み取り専用の担当がワークスペースに書いたと疑われるときは、`workflow.cache_dirs` を消すと今の引数（`-s read-only` を含む）に戻ります。
+* **ACL が残る**: Windows の elevated sandbox は、渡したディレクトリに `CodexSandboxUsers` などの変更の ACL を足し、終わっても残します（ワークスペースと `%TEMP%` と同じ、Codex 自身の仕組みです）。reifu は消しません。渡さずに動かした sandbox からは、残った ACL だけでは書けません。
+
 ### エージェントでプロジェクトを信頼する
 
 Codex 以外のエージェントも、信頼していないフォルダーではプロジェクトの設定の一部を読みません。
@@ -675,7 +703,7 @@ Claude・agy の確認待ちによる拒否は、承認済みゲートが空で�
 | エージェント | 既定の起動引数 | プロンプト渡し方 |
 | --- | --- | --- |
 | `claude` | `claude -p --output-format stream-json --verbose [--permission-mode acceptEdits] --tools <列挙> [--strict-mcp-config] [--mcp-config .mcp.json] --allowedTools <承認する列挙> Read(~/.cargo/registry/src/**) Read(~/go/pkg/mod/**) [Bash(...) ...]`（`acceptEdits` は書き込み可能なときだけ） | `stdin` |
-| `codex` | `codex exec -s <sandbox.mode> -c sandbox_workspace_write.network_access=<true/false> -c approval_policy="<sandbox.approval_policy>" [--disable <feature>]... [-c mcp_servers.<name>.enabled=false]... -`（dry-run では調査せず、追加引数を省く） | `stdin` |
+| `codex` | `codex exec -s <sandbox.mode> -c sandbox_workspace_write.network_access=<true/false> -c approval_policy="<sandbox.approval_policy>" [--disable <feature>]... [-c mcp_servers.<name>.enabled=false]... [<キャッシュの引数>] -`（dry-run では調査せず、追加引数を省く。キャッシュの引数は「[Codex の sandbox で言語のキャッシュを使う](#codex-の-sandbox-で言語のキャッシュを使う)」を参照） | `stdin` |
 | `gemini` | `["gemini", "-p", ""]` | `stdin` |
 | `agy`（`antigravity`） | `["agy", "--mode", "accept-edits", "--output-format", "stream-json", "--print={prompt}"]` | 引数（`{prompt}` 展開、`stdin` なし） |
 

@@ -75,7 +75,8 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 				"prompts/add_feature.md":         append([]string{"docs/adr/"}, addFeatureTestDesign...),
 				"prompts/spec_review.md":         specReviewTestDesign,
 				"prompts/review.md": {"docs/adr/", "`CORE.md` §5 のコメントの決まり", "偽の時計",
-					"割り当てられた ID のテストが、書かれた置き場所・種別・差し替え方で実装されているか", "テスト設計のない古い仕様書では従来どおり"},
+					"割り当てられた ID のテストが、書かれた置き場所・種別・差し替え方で実装されているか", "テスト設計のない古い仕様書では従来どおり",
+					"sandbox などで実行できなかった確認は確認済みとせず、未確認として実行できなかったコマンドと理由を書く"},
 			} {
 				for _, phrase := range phrases {
 					if !bytes.Contains(files[path], []byte(phrase)) {
@@ -1049,6 +1050,27 @@ func TestBuiltinPresetsUseCoreLayout(t *testing.T) {
 		}
 		if _, err := embedded.ReadFile("embedded/agents/" + name + "/agy.md.tmpl"); err == nil {
 			t.Errorf("preset %s must not have agy.md.tmpl (it collides with docs/agents/agy.md)", name)
+		}
+	}
+}
+
+// TestPresetCacheDirs checks T7 of spec 042: only go-cli names the Go caches.
+func TestPresetCacheDirs(t *testing.T) {
+	presets := Presets{Dir: filepath.Join(t.TempDir(), "presets")}
+	for _, name := range []string{"go-cli", "minimal", "rust-cli", "python-uv", "ts-web", "ts-electron", "kotlin-android"} {
+		_, cfg, err := presets.Load(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var want []string
+		if name == "go-cli" {
+			want = []string{"GOCACHE", "GOMODCACHE", "GOTMPDIR"}
+		}
+		if !slices.Equal(cfg.Workflow.CacheDirs, want) {
+			t.Errorf("%s cache_dirs = %q, want %q", name, cfg.Workflow.CacheDirs, want)
+		}
+		if err := cfg.Validate(); err != nil {
+			t.Errorf("%s does not validate: %v", name, err)
 		}
 	}
 }

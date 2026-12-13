@@ -91,6 +91,9 @@ type execution struct {
 	// codexScope is what was probed once per execution for the built-in codex
 	// (spec 041 §2.2, spec 042 §2.2). Never persisted.
 	codexScope codexScopeResult
+	// codexReadOnlyWarned marks that the spec 042 §2.4 read-only cache warning
+	// was written in this execution.
+	codexReadOnlyWarned bool
 	// promptAdditions holds docs/agents/<agent>.md for agents that have no
 	// project file of their own for it (ADR-015).
 	promptAdditions map[string][]byte

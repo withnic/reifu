@@ -547,6 +547,7 @@ func (e *execution) agentWithAnswer(ctx context.Context, i int, p *model.PhaseRu
 		if e.run.ReviewFix {
 			instruction = reviewVerdictInstruction
 		}
+		instruction += e.codexScope.codexCacheNotice(a)
 	}
 	prompt, err := withLessons(e.Root, codeLessons, prompt, step == reviewFixStep || (step == reviewStep && e.run.ReviewFix))
 	if err != nil {
@@ -571,6 +572,7 @@ func (e *execution) agentWithInstruction(ctx context.Context, i int, p *model.Ph
 		prompt = withPromptAddition(prompt, a.Name, e.promptAdditions[a.Name])
 	}
 	prompt = append(prompt, instruction...)
+	e.warnReadOnlyCaches(a)
 	var cmdArgs []string
 	var stdin io.Reader
 	if usesPromptArg(a.Argv) {

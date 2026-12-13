@@ -182,6 +182,9 @@ func TestHelperAgentProcess(t *testing.T) {
 	}
 	role := os.Args[len(os.Args)-1]
 	text := string(input)
+	if path := os.Getenv("REIFU_HELPER_PROMPT_LOG"); path != "" {
+		appendPromptLog(t, path, text)
+	}
 	if os.Getenv("REIFU_HELPER_MODE") == "review-loop" {
 		switch {
 		case role == "review":
@@ -2627,5 +2630,176 @@ func TestDryRunDoesNotProbeCacheDirs(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+const (
+	cacheNoticeHeading = "## reifu からの注意（Codex の sandbox）"
+	osCacheWarning     = "does not use cache dirs on this OS"
+	promptLogEnd       = "\n===REIFU-PROMPT-END===\n"
+)
+
+// appendPromptLog appends one agent's standard input to path, outside the project.
+func appendPromptLog(t *testing.T, path, text string) {
+	t.Helper()
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(text + promptLogEnd); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// readPromptLog splits the recorded prompts into implementer, phase review and
+// final review prompts.
+func readPromptLog(t *testing.T, path string) (implement, review, final []string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, prompt := range strings.Split(string(data), promptLogEnd) {
+		switch {
+		case strings.TrimSpace(prompt) == "":
+		case strings.Contains(prompt, "Review the combined changes between Git commits "):
+			final = append(final, prompt)
+		case strings.Contains(prompt, "Implementation commit:"):
+			review = append(review, prompt)
+		default:
+			implement = append(implement, prompt)
+		}
+	}
+	return implement, review, final
+}
+
+// T6 (spec 042 §2.4): the run review prompts of the built-in codex reviewer
+// carry the cache notice when it cannot write some caches, and the read-only
+// warning on a non-Windows OS is written once per run that starts read-only Codex.
+func TestCodexReviewerCacheNotice(t *testing.T) {
+	both := []string{"GOCACHE", "GOMODCACHE"}
+	for _, tc := range []struct {
+		name      string
+		cacheDirs []string
+		empty     string // the cache the fake go reports unset
+		windows   bool
+		reviewer  string // "codex", "custom codex" or "claude"
+		// Subtest names avoid "read-only": the fake codex picks its role from
+		// its arguments, which carry the temporary directory names.
+		fix   bool
+		phase string // "" runs both phases
+		// wantReview and wantFinal are the names in the notice; "" means no notice.
+		wantReview, wantFinal string
+		wantOSWarnings        int
+		wantCacheWarning      string
+	}{
+		{name: "unusable cache", cacheDirs: []string{"GOCACHE", "GOTMPDIR"}, windows: true, reviewer: "codex", phase: "01_alpha",
+			wantReview: "GOTMPDIR", wantFinal: "GOTMPDIR", wantCacheWarning: "warning: codex sandbox cannot use cache GOTMPDIR: directory does not exist"},
+		{name: "non-Windows reviews", cacheDirs: both, reviewer: "codex",
+			wantReview: "GOCACHE, GOMODCACHE", wantFinal: "GOCACHE, GOMODCACHE", wantOSWarnings: 1},
+		{name: "non-Windows --fix", cacheDirs: both, reviewer: "codex", fix: true, phase: "01_alpha",
+			wantFinal: "GOCACHE, GOMODCACHE", wantOSWarnings: 1},
+		{name: "all usable on Windows", cacheDirs: both, windows: true, reviewer: "codex", phase: "01_alpha"},
+		{name: "unset only", cacheDirs: []string{"GOTMPDIR"}, empty: "GOTMPDIR", reviewer: "codex", phase: "01_alpha"},
+		{name: "no cache_dirs", reviewer: "codex", phase: "01_alpha"},
+		{name: "custom codex", cacheDirs: both, reviewer: "custom codex", phase: "01_alpha"},
+		{name: "claude reviewer", cacheDirs: both, reviewer: "claude", phase: "01_alpha"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opts, progress := fixture(t, true)
+			fakeCodexOnPath(t)
+			fakeGoOnPath(t)
+			replace(t, &codexReadOnlyProfileOS, func() bool { return tc.windows })
+			promptLog := filepath.Join(t.TempDir(), "prompts.log")
+			t.Setenv("REIFU_HELPER_PROMPT_LOG", promptLog)
+			t.Setenv("REIFU_FAKE_GO_EMPTY", tc.empty)
+			t.Setenv("REIFU_FAKE_CODEX_DELEGATE", "1")
+			t.Setenv("REIFU_HELPER_VERDICT", "REIFU_REVIEW: pass")
+			opts.Config.Workflow.CacheDirs = tc.cacheDirs
+			opts.Implementer, opts.Reviewer = "codex", "codex"
+			opts.Phase, opts.FinalReview = tc.phase, true
+			switch tc.reviewer {
+			case "custom codex":
+				// One custom argv serves both roles; the helper implementer also
+				// writes the verdict line the review needs.
+				opts.Config.Runner.Agents["codex"] = opts.Config.Runner.Agents["builder"]
+				t.Setenv("REIFU_HELPER_IMPLEMENT_REPORT", "REIFU_REVIEW: pass")
+				// The helper implementer writes files, which the final review rejects.
+				opts.FinalReview = false
+			case "claude":
+				fakeClaudeOnPath(t)
+				opts.Reviewer = "claude"
+			}
+			if tc.fix {
+				// The --fix reviewer runs workspace-write, so the fake codex
+				// starts it as the implement helper; give it a verdict.
+				t.Setenv("REIFU_HELPER_IMPLEMENT_REPORT", "REIFU_REVIEW: pass")
+				opts.ReviewFix, opts.ReviewFixSet = true, true
+			}
+			res, err := Run(context.Background(), opts)
+			// The fake claude writes no verdict, so only that run stops at its review.
+			if tc.reviewer != "claude" && (err != nil || res.State == nil ||
+				(opts.FinalReview && res.State.FinalReviewVerdict != VerdictPass)) {
+				t.Fatalf("run = %+v (%v)\n%s", res.State, err, progress)
+			}
+			implement, review, final := readPromptLog(t, promptLog)
+			if len(implement) == 0 {
+				t.Fatalf("no implementer prompt recorded\n%s", progress)
+			}
+			for _, prompt := range implement {
+				if strings.Contains(prompt, cacheNoticeHeading) {
+					t.Errorf("implementer prompt carries the notice:\n%s", prompt)
+				}
+			}
+			check := func(kind string, prompts []string, want string) {
+				t.Helper()
+				if tc.reviewer == "claude" {
+					return // The fake claude records no prompt.
+				}
+				if len(prompts) == 0 {
+					t.Fatalf("no %s prompt recorded", kind)
+				}
+				for _, prompt := range prompts {
+					has := strings.Contains(prompt, cacheNoticeHeading)
+					if want == "" && has {
+						t.Errorf("%s prompt carries the notice:\n%s", kind, prompt)
+					}
+					if want != "" && (!has || !strings.Contains(prompt, "キャッシュ（"+want+"）") ||
+						!strings.HasSuffix(strings.TrimRight(prompt, "\n"), "実行できなかったコマンドと理由を報告に書いてください。")) {
+						t.Errorf("%s prompt lacks the notice for %s at its end:\n%s", kind, want, prompt)
+					}
+				}
+			}
+			check("phase review", review, tc.wantReview)
+			if opts.FinalReview {
+				check("final review", final, tc.wantFinal)
+			}
+			if tc.phase == "" && len(review) != 2 {
+				t.Errorf("phase reviews = %d, want 2", len(review))
+			}
+			if got := strings.Count(progress.String(), osCacheWarning); got != tc.wantOSWarnings {
+				t.Errorf("%q warnings = %d, want %d\n%s", osCacheWarning, got, tc.wantOSWarnings, progress)
+			}
+			if tc.wantOSWarnings > 0 && !strings.Contains(progress.String(),
+				"warning: codex read-only sandbox does not use cache dirs on this OS (unverified): GOCACHE, GOMODCACHE\n") {
+				t.Errorf("unexpected warning text:\n%s", progress)
+			}
+			if tc.wantCacheWarning != "" && !strings.Contains(progress.String(), tc.wantCacheWarning) {
+				t.Errorf("missing %q\n%s", tc.wantCacheWarning, progress)
+			}
+		})
+	}
+	// The fake claude records no prompt; its notice is decided by the agent alone.
+	scope := codexScopeResult{WritableCaches: both, UnusableCaches: []string{"GOTMPDIR"}}
+	for _, a := range []AgentCommand{{Name: "claude", Argv: []string{"claude", "-p"}}, {Name: "codex", IsCustom: true, Argv: []string{"codex", "-s", "read-only"}}} {
+		if notice := scope.codexCacheNotice(a); notice != "" {
+			t.Errorf("%+v notice = %q", a, notice)
+		}
 	}
 }

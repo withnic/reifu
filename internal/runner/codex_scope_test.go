@@ -433,7 +433,7 @@ func TestCodexCacheDirsProbe(t *testing.T) {
 	}
 	probe := func(names []string, fake *fakeCacheProbe, look func(string) (string, error)) ([]string, []string, string) {
 		var diag bytes.Buffer
-		dirs, unusable := probeCacheDirs(context.Background(), cacheDirProbe{Root: root, Names: names,
+		dirs, unusable, _ := probeCacheDirs(context.Background(), cacheDirProbe{Root: root, Names: names,
 			Home: func() (string, error) { return home, nil }, Getenv: getenv, LookPath: look, Run: fake.run, Diagnostics: &diag})
 		for _, p := range []string{home, root, binDir} {
 			if strings.Contains(diag.String(), p) {
@@ -667,14 +667,21 @@ func fakeGoOnPath(t *testing.T) (dir, cacheBase string) {
 		}
 	}
 	t.Setenv("REIFU_FAKE_GO_CACHE", cacheBase)
+	// REIFU_FAKE_GO_EMPTY names one cache whose value is unset (empty output).
+	t.Setenv("REIFU_FAKE_GO_EMPTY", "")
 	name, body := "go", `#!/bin/sh
 echo "$*" >> "$(dirname "$0")/go-calls.txt"
+if [ -n "$REIFU_FAKE_GO_EMPTY" ] && [ "$2" = "$REIFU_FAKE_GO_EMPTY" ]; then echo; exit 0; fi
 echo "$REIFU_FAKE_GO_CACHE/$2"
 `
 	if runtime.GOOS == "windows" {
 		name, body = "go.cmd", strings.ReplaceAll(`@echo off
 echo %*>>"%~dp0go-calls.txt"
+if "%~2"=="%REIFU_FAKE_GO_EMPTY%" goto empty
 echo %REIFU_FAKE_GO_CACHE%\%~2
+exit /b 0
+:empty
+echo.
 exit /b 0
 `, "\n", "\r\n")
 	}

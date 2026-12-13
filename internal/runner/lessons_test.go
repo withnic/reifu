@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -478,5 +479,30 @@ func TestLessonsExtractCodexProbeWarning(t *testing.T) {
 		if strings.Contains(line, "--disable") || !strings.HasSuffix(strings.TrimSpace(line), "-c mcp_servers.global_srv.enabled=false -") {
 			t.Fatalf("agent args = %q", line)
 		}
+	}
+}
+
+// T6 (spec 042 §2.4): lessons extract starts only the workspace-write
+// implementer, so even on a non-Windows OS it warns nothing about read-only Codex.
+func TestCodexReadOnlyCacheWarningOnlyWhenLaunched(t *testing.T) {
+	base, _ := fixture(t, true)
+	codexDir := fakeCodexOnPath(t)
+	fakeGoOnPath(t)
+	replace(t, &codexReadOnlyProfileOS, func() bool { return false })
+	base.Config.Workflow.CacheDirs = []string{"GOCACHE", "GOMODCACHE"}
+	put(t, base.Root, ".reifu/runs/2026/01_review.md", "Historical finding\n")
+	var progress bytes.Buffer
+	result, _ := ExtractLessons(context.Background(), LessonsExtractOptions{Root: base.Root, Config: base.Config,
+		Agent: "codex", NoCommit: true, Progress: &progress})
+	if _, argv := fakeCodexCalls(t, codexDir); len(argv) == 0 {
+		t.Fatal("the fake codex agent was not started")
+	}
+	for _, w := range result.Warnings {
+		if strings.Contains(w, "does not use cache dirs on this OS") {
+			t.Fatalf("warnings = %q", result.Warnings)
+		}
+	}
+	if strings.Contains(progress.String(), "does not use cache dirs on this OS") {
+		t.Fatalf("progress warned:\n%s", progress.String())
 	}
 }

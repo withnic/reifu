@@ -57,11 +57,12 @@ type cacheDirProbe struct {
 // probeCacheDirs runs the fixed command of each workflow.cache_dirs name
 // outside the sandbox and returns the resolved directories that passed
 // fsx.ValidateExternalWritableDir, deduplicated in configuration order, and the
-// names that could not be used. An empty value is skipped silently. Each
-// failure writes one warning line naming the cache and a reason without paths.
-func probeCacheDirs(ctx context.Context, p cacheDirProbe) (dirs, unusable []string) {
+// names that could not be used, and the names whose directory is writable. An
+// empty value is skipped silently. Each failure writes one warning line naming
+// the cache and a reason without paths.
+func probeCacheDirs(ctx context.Context, p cacheDirProbe) (dirs, unusable, usable []string) {
 	if len(p.Names) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if p.Home == nil {
 		p.Home = resolvedUserHome
@@ -94,11 +95,14 @@ func probeCacheDirs(ctx context.Context, p cacheDirProbe) (dirs, unusable []stri
 			fmt.Fprintf(p.Diagnostics, "warning: codex sandbox cannot use cache %s: %s\n", name, truncateReason(reason))
 			unusable = append(unusable, name)
 		case dir == "":
-		case !slices.ContainsFunc(dirs, func(d string) bool { return fsx.SamePath(d, dir) }):
-			dirs = append(dirs, dir)
+		default:
+			usable = append(usable, name)
+			if !slices.ContainsFunc(dirs, func(d string) bool { return fsx.SamePath(d, dir) }) {
+				dirs = append(dirs, dir)
+			}
 		}
 	}
-	return dirs, unusable
+	return dirs, unusable, usable
 }
 
 // one probes a single name; an empty directory without error means unset.

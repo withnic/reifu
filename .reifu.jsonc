@@ -82,7 +82,9 @@
       "internal/model/run_state.go",
       "internal/model/state.go",
       "internal/runner/ledger.go"
-    ]
+    ],
+    // Codex の sandbox の中で go vet・go test がビルドキャッシュに書けるようにする（仕様 042）。名前は reifu の固定の表から選ぶ
+    "cache_dirs": ["GOCACHE", "GOMODCACHE", "GOTMPDIR"]
   },
   "worktree": {
     // 新しいワークツリーで shiori の索引（.gitignore 済みの .shiori/）を作る

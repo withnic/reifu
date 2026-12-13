@@ -296,8 +296,55 @@ func isBuiltinCodex(a AgentCommand) bool {
 type codexScopeResult struct {
 	Args            []string
 	WritableDirs    []string
+	WritableCaches  []string
 	UnusableCaches  []string
 	ReadOnlyProfile bool
+}
+
+// launchesReadOnlyWithoutCaches reports whether a is the built-in codex still
+// started with "-s read-only" while writable caches exist, which happens only
+// when the permission profile is not applied on this OS (spec 042 §2.3).
+func (s codexScopeResult) launchesReadOnlyWithoutCaches(a AgentCommand) bool {
+	if !isBuiltinCodex(a) || s.ReadOnlyProfile || len(s.WritableCaches) == 0 {
+		return false
+	}
+	i := slices.Index(a.Argv, "-s")
+	return i >= 0 && i+1 < len(a.Argv) && a.Argv[i+1] == string(model.SandboxReadOnly)
+}
+
+// reviewerUnusableCaches returns the caches the reviewer a cannot write: the
+// names whose probe failed, plus the writable ones when a still starts with
+// "-s read-only" (spec 042 §2.4). Non-codex and custom agents get none.
+func (s codexScopeResult) reviewerUnusableCaches(a AgentCommand) []string {
+	if !isBuiltinCodex(a) {
+		return nil
+	}
+	names := slices.Clone(s.UnusableCaches)
+	if s.launchesReadOnlyWithoutCaches(a) {
+		names = append(names, s.WritableCaches...)
+	}
+	return names
+}
+
+// codexCacheNotice is the section appended to a run review prompt of the
+// built-in codex reviewer when it cannot write some caches (spec 042 §2.4).
+func (s codexScopeResult) codexCacheNotice(a AgentCommand) string {
+	names := s.reviewerUnusableCaches(a)
+	if len(names) == 0 {
+		return ""
+	}
+	return "\n\n## reifu からの注意（Codex の sandbox）\n\nこの実行では、Codex の sandbox からキャッシュ（" + strings.Join(names, ", ") +
+		"）に書き込めない可能性があります（理由は reifu の警告に出ています）。テストやビルドを実行できなかったときは、その確認を確認済みとせず「未確認」として扱い、実行できなかったコマンドと理由を報告に書いてください。\n"
+}
+
+// warnReadOnlyCaches writes, once per execution and right before starting a,
+// that the read-only Codex sandbox on this OS does not use the caches.
+func (e *execution) warnReadOnlyCaches(a AgentCommand) {
+	if e.codexReadOnlyWarned || !e.codexScope.launchesReadOnlyWithoutCaches(a) {
+		return
+	}
+	e.codexReadOnlyWarned = true
+	fmt.Fprintf(e.Diagnostics, "warning: codex read-only sandbox does not use cache dirs on this OS (unverified): %s\n", strings.Join(e.codexScope.WritableCaches, ", "))
 }
 
 // codexReadOnlyProfileName is reifu's fixed Codex permission profile name.
@@ -366,10 +413,10 @@ func tomlBasicString(s string) string {
 func (e *execution) probeCodexScope(ctx context.Context, executable string) {
 	args := codexScopeArgs(ctx, codexScope{Root: e.Root, Executable: executable, Config: e.Config.Runner,
 		Run: codexProbeRunner, Timeout: codexProbeTimeout, Diagnostics: e.Diagnostics})
-	dirs, unusable := probeCacheDirs(ctx, cacheDirProbe{Root: e.Root, Names: e.Config.Workflow.CacheDirs,
+	dirs, unusable, usable := probeCacheDirs(ctx, cacheDirProbe{Root: e.Root, Names: e.Config.Workflow.CacheDirs,
 		Home: cacheDirHome, Getenv: cacheDirGetenv, LookPath: cacheDirLookPath, Run: cacheDirRunner,
 		Timeout: codexProbeTimeout, Diagnostics: e.Diagnostics})
-	e.codexScope = codexScopeResult{Args: args, WritableDirs: dirs, UnusableCaches: unusable, ReadOnlyProfile: codexReadOnlyProfileOS()}
+	e.codexScope = codexScopeResult{Args: args, WritableDirs: dirs, WritableCaches: usable, UnusableCaches: unusable, ReadOnlyProfile: codexReadOnlyProfileOS()}
 	e.implementer = withCodexScope(e.implementer, e.codexScope)
 	e.reviewer = withCodexScope(e.reviewer, e.codexScope)
 }

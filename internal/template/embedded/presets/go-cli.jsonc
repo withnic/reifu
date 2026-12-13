@@ -90,6 +90,8 @@
       "*.test",
       "*.out",
       "coverage.out"
-    ]
+    ],
+    // Codex の sandbox で書き込みを許す、言語のキャッシュ（仕様 042）。名前は reifu の固定の表から選ぶ
+    "cache_dirs": ["GOCACHE", "GOMODCACHE", "GOTMPDIR"]
   }
 }
