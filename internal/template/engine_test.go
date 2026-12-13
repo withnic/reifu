@@ -110,6 +110,7 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 					t.Errorf("FeatureGuide(review) missing %q before the project-specific heading", phrase)
 				}
 			}
+			checkTestSizeDocs(t, name, files, guide)
 			if _, exists := files[SubagentPath]; exists {
 				t.Errorf("%s should be opt-in and omitted from default Render", SubagentPath)
 			}
@@ -157,9 +158,12 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 				if prompt == "prompts/phase0.md" && !strings.Contains(text, "§5 の依存の向きの検査を含める") {
 					t.Errorf("phase0 does not ask Phase 1 to add the dependency check:\n%s", text)
 				}
-				hasGate := strings.Contains(text, "ゲート（`npm run test:e2e`）を")
+				hasGate := strings.Contains(text, "ゲート（`npm run test:e2e`（`medium` 以上のフェーズと最後のフェーズ））を")
 				if hasGate != (name == "ts-electron") {
 					t.Errorf("%s gate text = %v", prompt, hasGate)
+				}
+				if strings.Contains(text, "ゲート（`npm run test:e2e`）を") {
+					t.Errorf("%s keeps the gate_steps-only E2E gate text", prompt)
 				}
 			}
 			if gate := cfg.Gate(); gate.Empty() != (name != "ts-electron") || !slices.Contains(cfg.Permissions.DenyCommands, "reifu gate approve*") {
@@ -174,11 +178,13 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 				if !slices.Equal(cfg.Workflow.RequireFiles, []string{"settings.gradle.kts", "gradlew"}) {
 					t.Errorf("kotlin-android require_files = %v", cfg.Workflow.RequireFiles)
 				}
-				wantVerify := [][]string{{"./gradlew", "testDebugUnitTest"}, {"./gradlew", "lintDebug"}}
-				if len(cfg.Workflow.VerifySteps) != len(wantVerify) ||
-					!slices.Equal(cfg.Workflow.VerifySteps[0], wantVerify[0]) ||
-					!slices.Equal(cfg.Workflow.VerifySteps[1], wantVerify[1]) {
+				// The unit tests moved from verify_steps to test_sizes.small (043 §2.10).
+				wantVerify := [][]string{{"./gradlew", "lintDebug"}}
+				if !slices.EqualFunc(cfg.Workflow.VerifySteps, wantVerify, slices.Equal) {
 					t.Errorf("kotlin-android verify_steps = %v, want %v", cfg.Workflow.VerifySteps, wantVerify)
+				}
+				if wantSmall := [][]string{{"./gradlew", "testDebugUnitTest"}}; !slices.EqualFunc(cfg.Workflow.TestSizes["small"], wantSmall, slices.Equal) {
+					t.Errorf("kotlin-android test_sizes.small = %v, want %v", cfg.Workflow.TestSizes["small"], wantSmall)
 				}
 				for _, p := range []string{
 					"local.properties", "**/local.properties",
@@ -353,10 +359,14 @@ func TestPythonUVPreset(t *testing.T) {
 	steps := [][]string{
 		append(slices.Clone(prefix), "ruff", "format", "--check", "."),
 		append(slices.Clone(prefix), "ruff", "check", "."),
-		append(slices.Clone(prefix), "pytest", "-m", "not slow"),
 	}
 	if !slices.EqualFunc(cfg.Workflow.VerifySteps, steps, slices.Equal) {
 		t.Errorf("verify_steps = %q", cfg.Workflow.VerifySteps)
+	}
+	// The light tests moved from verify_steps to test_sizes.small (043 §2.10).
+	small := [][]string{append(slices.Clone(prefix), "pytest", "-m", "not slow")}
+	if !slices.EqualFunc(cfg.Workflow.TestSizes["small"], small, slices.Equal) {
+		t.Errorf("test_sizes.small = %q", cfg.Workflow.TestSizes["small"])
 	}
 	if cfg.Hooks.VerifyCommand != "reifu hook verify" || !slices.Equal(cfg.Workflow.RequireFiles, []string{"pyproject.toml"}) ||
 		len(cfg.Workflow.GateSteps) != 0 || cfg.Sandbox.Mode != "workspace-write" || !cfg.Sandbox.NetworkAccess {
@@ -409,7 +419,7 @@ func TestPythonUVPreset(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !slices.Equal(parsed.Permissions.AllowCommands, []string{"*"}) || !slices.Equal(parsed.Permissions.DenyPaths, denyPaths) ||
-		!slices.EqualFunc(parsed.Workflow.VerifySteps, steps, slices.Equal) {
+		!slices.EqualFunc(parsed.Workflow.VerifySteps, steps, slices.Equal) || !slices.EqualFunc(parsed.Workflow.TestSizes["small"], small, slices.Equal) {
 		t.Errorf("rendered permissions/workflow = %+v / %+v", parsed.Permissions, parsed.Workflow.VerifySteps)
 	}
 
@@ -442,6 +452,7 @@ func TestPythonUVPreset(t *testing.T) {
 		// uv への統一・ruff・slow の分離（§3.3）
 		"`uv add --project . --no-sync`", "`pip install`", "`python -m pip`", "ruff format", "`--fix`",
 		"@pytest.mark.slow", "`-m \"not slow\"`", "`hooks.verify_command`", "`workflow.verify_steps`", "`reifu hook verify`",
+		"`workflow.test_sizes` の `small` のコマンド", "`slow` は Large", "`workflow.test_sizes.large` から `--extra slow` を省く",
 		// Phase 1 の初期セットアップと既存 pyproject.toml の分岐
 		"`uv init --package --no-workspace --author-from none .`", "`uv add --project . --no-sync --group reifu-verify ruff pytest`",
 		"既存ファイルがあれば再初期化せず", "`UV_CACHE_DIR`", "Phase 1 のタスクに追記",
@@ -455,6 +466,9 @@ func TestPythonUVPreset(t *testing.T) {
 		if !strings.Contains(section, want) {
 			t.Errorf("CORE.md Development commands lacks %q:\n%s", want, section)
 		}
+	}
+	if strings.Contains(section, "`workflow.verify_steps` の uv 引数で同期を限定し") {
+		t.Errorf("python-uv slow rule still points at workflow.verify_steps:\n%s", section)
 	}
 	if strings.Contains(section, "\n## Python") || !strings.Contains(section, "\n### Python（uv / ruff / pytest）の決まり\n") {
 		t.Errorf("python-uv rules must be a ### subsection of Development commands:\n%s", section)
@@ -476,11 +490,21 @@ func TestPythonUVPreset(t *testing.T) {
 			}
 		}
 		// 他のプリセットの描画（空行を含む）は Phase 42 以前と同じく、コマンド一覧の最終行と末尾の空行で終わる。
+		// test_sizes を持つプリセットは、コマンド一覧の直後に「テストの大きさ」の小節が続き、末尾の空行で終わる（043 §2.11）。
 		var last model.CommandStep
 		if n := len(otherCfg.Workflow.Commands); n > 0 {
 			last = otherCfg.Workflow.Commands[n-1]
 		}
-		if want := "- " + last.Step + " — `" + last.Run + "`\n\n"; last.Step == "" || !strings.HasSuffix(otherCore, want) {
+		want := "- " + last.Step + " — `" + last.Run + "`\n\n"
+		if len(otherCfg.Workflow.TestSizes) > 0 {
+			want += "### テストの大きさ\n"
+			if !strings.HasSuffix(otherCore, "\n\n") || strings.HasSuffix(otherCore, "\n\n\n") {
+				t.Errorf("%s CORE.md tail changed:\n%s", other, strconv.Quote(otherCore[max(0, len(otherCore)-120):]))
+			}
+			if last.Step == "" || !strings.Contains(otherCore, want) {
+				t.Errorf("%s CORE.md lacks the commands followed by the test size subsection %q", other, want)
+			}
+		} else if last.Step == "" || !strings.HasSuffix(otherCore, want) {
 			t.Errorf("%s CORE.md tail changed, want suffix %q:\n%s", other, want, strconv.Quote(otherCore[max(0, len(otherCore)-120):]))
 		}
 	}
@@ -794,8 +818,8 @@ func TestRenderNeonSpecialistSubagent(t *testing.T) {
 		},
 		{
 			preset: "ts-electron",
-			wants:  []string{"name: neon-specialist", "model: pro", "effort: medium", "subagent: true", "TypeScript / Electron", "IPC", "contextIsolation: true", "workflow.gate_steps"},
-			forbid: []string{"goroutine", "`go test", "Rust", "cargo test", "Coroutines", "gradlew"},
+			wants:  []string{"name: neon-specialist", "model: pro", "effort: medium", "subagent: true", "TypeScript / Electron", "IPC", "contextIsolation: true", "workflow.gate_test_sizes"},
+			forbid: []string{"goroutine", "`go test", "Rust", "cargo test", "Coroutines", "gradlew", "workflow.gate_steps"},
 		},
 		{
 			preset: "rust-cli",
@@ -1071,6 +1095,215 @@ func TestPresetCacheDirs(t *testing.T) {
 		}
 		if err := cfg.Validate(); err != nil {
 			t.Errorf("%s does not validate: %v", name, err)
+		}
+	}
+}
+
+// TestPresetTestSizes checks T11 of spec 043: the builtin presets moved their
+// tests from verify_steps to test_sizes, and full resolves to the old tests.
+func TestPresetTestSizes(t *testing.T) {
+	uv := []string{"uv", "run", "--project", ".", "--no-env-file", "--locked", "--isolated", "--no-default-groups", "--group", "reifu-verify"}
+	with := func(prefix []string, args ...string) []string { return append(slices.Clone(prefix), args...) }
+	cases := []struct {
+		name      string
+		verify    [][]string
+		sizes     model.TestSizes
+		gateSizes model.TestSizes
+		// oldTests are the test commands verify_steps ran before spec 043.
+		oldTests [][]string
+	}{
+		{
+			name:   "go-cli",
+			verify: [][]string{{"gofmt", "-s", "-w", "."}, {"go", "vet", "./..."}},
+			sizes: model.TestSizes{
+				"small":  {{"go", "test", "-short", "./..."}},
+				"medium": {{"go", "test", "./..."}},
+				"large":  {{"go", "test", "-tags", "large", "./..."}},
+			},
+			oldTests: [][]string{{"go", "test", "./..."}},
+		},
+		{
+			name:   "rust-cli",
+			verify: [][]string{{"cargo", "fmt", "--check"}, {"cargo", "clippy", "--all-targets"}},
+			sizes: model.TestSizes{
+				"small":  {{"cargo", "test", "--", "--skip", "medium_"}},
+				"medium": {{"cargo", "test"}},
+				"large":  {{"cargo", "test", "--", "--include-ignored"}},
+			},
+			oldTests: [][]string{{"cargo", "test"}},
+		},
+		{
+			name:   "ts-web",
+			verify: [][]string{{"npm", "run", "lint"}},
+			sizes: model.TestSizes{
+				"small":  {{"npm", "test"}},
+				"medium": {{"npm", "test"}, {"npm", "run", "test:medium"}},
+				"large":  {{"npm", "test"}, {"npm", "run", "test:medium"}, {"npm", "run", "test:large"}},
+			},
+			// hook verify skips the undefined test:medium script, so full runs npm test as before.
+			oldTests: [][]string{{"npm", "test"}, {"npm", "run", "test:medium"}},
+		},
+		{
+			name:   "ts-electron",
+			verify: [][]string{{"npm", "run", "lint"}, {"npm", "run", "typecheck"}},
+			sizes: model.TestSizes{
+				"small":  {{"npm", "test"}},
+				"medium": {{"npm", "test"}, {"npm", "run", "test:medium"}},
+				"large":  {{"npm", "test"}, {"npm", "run", "test:medium"}, {"npm", "run", "test:large"}},
+			},
+			gateSizes: model.TestSizes{"medium": {{"npm", "run", "test:e2e"}}},
+			oldTests:  [][]string{{"npm", "test"}, {"npm", "run", "test:medium"}},
+		},
+		{
+			name:   "python-uv",
+			verify: [][]string{with(uv, "ruff", "format", "--check", "."), with(uv, "ruff", "check", ".")},
+			sizes: model.TestSizes{
+				"small": {with(uv, "pytest", "-m", "not slow")},
+				"large": {with(uv, "--extra", "slow", "pytest")},
+			},
+			oldTests: [][]string{with(uv, "pytest", "-m", "not slow")},
+		},
+		{
+			name:   "kotlin-android",
+			verify: [][]string{{"./gradlew", "lintDebug"}},
+			sizes: model.TestSizes{
+				"small": {{"./gradlew", "testDebugUnitTest"}},
+				"large": {{"./gradlew", "testDebugUnitTest"}, {"./gradlew", "connectedDebugAndroidTest"}},
+			},
+			oldTests: [][]string{{"./gradlew", "testDebugUnitTest"}},
+		},
+		{name: "minimal"},
+	}
+	presets := Presets{Dir: filepath.Join(t.TempDir(), "presets")}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, cfg, err := presets.Load(tc.name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := cfg.Validate(); err != nil {
+				t.Fatal(err)
+			}
+			w := cfg.Workflow
+			if !slices.EqualFunc(w.VerifySteps, tc.verify, slices.Equal) {
+				t.Errorf("verify_steps = %q, want %q", w.VerifySteps, tc.verify)
+			}
+			if !w.TestSizes.Equal(tc.sizes) || (tc.sizes == nil) != (w.TestSizes == nil) {
+				t.Errorf("test_sizes = %q, want %q", w.TestSizes, tc.sizes)
+			}
+			if !w.GateTestSizes.Equal(tc.gateSizes) {
+				t.Errorf("gate_test_sizes = %q, want %q", w.GateTestSizes, tc.gateSizes)
+			}
+			if len(w.GateSteps) != 0 {
+				t.Errorf("gate_steps = %q, want none", w.GateSteps)
+			}
+			for _, step := range w.VerifySteps {
+				for _, steps := range w.TestSizes {
+					if slices.ContainsFunc(steps, func(s []string) bool { return slices.Equal(s, step) }) {
+						t.Errorf("verify_steps still runs the test %q", step)
+					}
+				}
+				if slices.Contains(step, "test") || slices.Contains(step, "pytest") || slices.Contains(step, "testDebugUnitTest") {
+					t.Errorf("verify_steps still runs a test: %q", step)
+				}
+			}
+			_, full, err := model.ResolveTestSize(w.TestSizes, model.TestSizeFull)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.EqualFunc(full, tc.oldTests, slices.Equal) {
+				t.Errorf("full resolves to %q, want the old tests %q", full, tc.oldTests)
+			}
+			if tc.name == "ts-electron" {
+				for _, want := range []string{"`workflow.gate_test_sizes` の `medium`", "`small` のフェーズでは回りません"} {
+					if !strings.Contains(w.SetupNote, want) {
+						t.Errorf("ts-electron setup_note lacks %q", want)
+					}
+				}
+				if strings.Contains(w.SetupNote, "`workflow.gate_steps`") {
+					t.Errorf("ts-electron setup_note still points at workflow.gate_steps: %s", w.SetupNote)
+				}
+			}
+		})
+	}
+}
+
+// checkTestSizeDocs checks T12 of spec 043 for one preset's rendered files.
+func checkTestSizeDocs(t *testing.T, name string, files map[string][]byte, guide []byte) {
+	t.Helper()
+	addFeature := []string{"種別（Small／Medium／Large／手動）", "以前の「単体」は多くが Small", "`reifu hook verify --size large`",
+		"`* **テスト**: small`、`medium`、`full`", "`workflow.test_sizes`", "書かなければ `full` と同じ", "`large` は書けない", "最後のフェーズで reifu が回す"}
+	for path, phrases := range map[string][]string{
+		"prompts/add_feature.md": addFeature,
+		"prompts/spec_review.md": {"種別（Small／Medium／Large／手動）", "子プロセス・Git・ローカルのサーバーを使うのに Small になっていないか",
+			"`* **テスト**:`", "Medium のテストを割り当てたフェーズが `small` になっていないか", "いつ・誰が回すか"},
+		"prompts/review.md": {"種別どおりの大きさ", "Small のテストが子プロセス・Git・ネットワークを使っていないか", "Small のコマンドで外れる形",
+			"`workflow.verify_steps`・`workflow.test_sizes`・`workflow.gate_test_sizes`", "`* **テスト**:`", "検証を弱めていないか"},
+		"prompts/phase0.md": {"Small（1 プロセスの中でメモリか一時ディレクトリだけ）", "Medium（", "Large（", "「テストの大きさ」の規約",
+			"`* **テスト**: small`・`medium`・`full`", "`workflow.test_sizes`"},
+		"prompts/README.md":              {"`workflow.gate_steps`", "`workflow.gate_test_sizes`", "`reifu gate approve` で承認"},
+		"docs/design/03_architecture.md": {"1. **Small**", "2. **Medium**", "3. **Large**", "`workflow.verify_steps` に続けてフェーズの大きさの `workflow.test_sizes` のコマンドを回す"},
+		"CORE.md":                        {"`workflow.test_sizes` があれば、自分で回すテストもフェーズの大きさまでに留める"},
+	} {
+		for _, phrase := range phrases {
+			if !bytes.Contains(files[path], []byte(phrase)) {
+				t.Errorf("%s missing %q", path, phrase)
+			}
+		}
+	}
+	for _, phrase := range addFeature {
+		if !bytes.Contains(guide, []byte(phrase)) {
+			t.Errorf("FeatureGuide missing %q", phrase)
+		}
+	}
+	for path, old := range map[string]string{
+		"prompts/add_feature.md":         "種別（単体／結合／手動）",
+		"docs/design/03_architecture.md": "**単体テスト**:",
+	} {
+		if bytes.Contains(files[path], []byte(old)) {
+			t.Errorf("%s keeps the old text %q", path, old)
+		}
+	}
+	for _, path := range []string{"prompts/add_feature.md", "prompts/spec_review.md", "prompts/review.md", "prompts/phase0.md"} {
+		for _, tool := range []string{"WebSearch", "`Skill`", "TodoWrite", "apply_patch"} {
+			if bytes.Contains(files[path], []byte(tool)) {
+				t.Errorf("%s names the agent tool %q", path, tool)
+			}
+		}
+	}
+
+	section := devCommandsSection(string(files[CorePath]))
+	if name == "minimal" {
+		if strings.Contains(section, "### テストの大きさ") {
+			t.Errorf("minimal CORE.md has the test size subsection:\n%s", section)
+		}
+		return
+	}
+	common := []string{"### テストの大きさ", "**Small**", "**Medium**", "**Large**", "`REIFU_TEST_SIZE`", "`workflow.test_sizes`",
+		"フェーズ計画の最後のフェーズで回る", "`reifu hook verify --size large`", "迷ったら大きい方にする"}
+	specific := map[string][]string{
+		"go-cli":   {"- small — `go test -short ./...`", "`if testing.Short() { t.Skip(", "`//go:build large`"},
+		"rust-cli": {"- small — `cargo test -- --skip medium_`", "`medium_` で始める", "`#[ignore = \"large\"]`", "`#![cfg(feature = \"medium\")]`", "`cargo test --features medium`"},
+		"ts-web":   {"- medium — `npm test`・`npm run test:medium`", "`test:medium`・`test:large` のスクリプト"},
+		"ts-electron": {"- medium — `npm test`・`npm run test:medium`", "`test:medium`・`test:large` のスクリプト",
+			"- medium — `npm run test:e2e`", "`workflow.gate_test_sizes` の `medium`", "`small` のフェーズでは回らない"},
+		"python-uv":      {"`slow` マーカー", "`-m \"not slow and not medium\"`", "`workflow.test_sizes.large` から `--extra slow` を省く"},
+		"kotlin-android": {"- large — `./gradlew testDebugUnitTest`・`./gradlew connectedDebugAndroidTest`", "instrumented テスト（`connectedDebugAndroidTest`）を Large"},
+	}[name]
+	for _, phrase := range append(common, specific...) {
+		if !strings.Contains(section, phrase) {
+			t.Errorf("%s CORE.md Development commands lacks %q:\n%s", name, phrase, section)
+		}
+	}
+	if name == "ts-electron" {
+		codex := files["docs/agents/codex.md"]
+		for _, want := range []string{"`workflow.gate_test_sizes` の `medium`", "`small` のフェーズでは回りません"} {
+			if !bytes.Contains(codex, []byte(want)) {
+				t.Errorf("ts-electron codex.md lacks %q:\n%s", want, codex)
+			}
+		}
+		if bytes.Contains(codex, []byte("workflow.gate_steps")) {
+			t.Errorf("ts-electron codex.md still points at workflow.gate_steps:\n%s", codex)
 		}
 	}
 }

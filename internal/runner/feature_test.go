@@ -590,3 +590,32 @@ func TestFeaturePromptMentionsTestDesign(t *testing.T) {
 		t.Errorf("featureProtocolInstruction does not mention the test design:\n%s", featureProtocolInstruction)
 	}
 }
+
+// TestFeaturePromptMentionsTestSizes checks the prompt part of T14 of spec 043.
+func TestFeaturePromptMentionsTestSizes(t *testing.T) {
+	root := filepath.Join("..", "..")
+	for rel, phrases := range map[string][]string{
+		addFeaturePrompt: {"種別（Small／Medium／Large／手動）", "以前の「単体」は多くが Small", "`reifu hook verify --size large`",
+			"`* **テスト**: small`、`medium`、`full`", "`workflow.test_sizes`", "書かなければ `full` と同じ", "`large` は書けない",
+			"最後のフェーズで reifu が回す", "テストの仕組みそのもの"},
+		specReviewPrompt: {"種別（Small／Medium／Large／手動）", "Small になっていないか", "`* **テスト**:`",
+			"Medium のテストを割り当てたフェーズが `small` になっていないか", "いつ・誰が回すか"},
+		reviewPrompt: {"種別どおりの大きさ", "Small のテストが子プロセス・Git・ネットワークを使っていないか", "`testing.Short()`",
+			"`workflow.verify_steps`・`workflow.test_sizes`・`workflow.gate_test_sizes`", "`* **テスト**:`", "検証を弱めていないか"},
+	} {
+		content, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, phrase := range phrases {
+			if !strings.Contains(string(content), phrase) {
+				t.Errorf("%s missing %q", rel, phrase)
+			}
+		}
+		for _, old := range []string{"種別（単体／結合／手動）", "WebSearch", "`Skill`", "TodoWrite"} {
+			if strings.Contains(string(content), old) {
+				t.Errorf("%s contains %q", rel, old)
+			}
+		}
+	}
+}

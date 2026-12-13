@@ -81,9 +81,14 @@
       { "step": "Build",  "run": "npm run build" }
     ],
     "verify_steps": [
-      ["npm", "run", "lint"],
-      ["npm", "test"]
+      ["npm", "run", "lint"]
     ],
+    // hook verify が verify_steps のあとに回すテスト（大きさごとに、その大きさ以下を全部回すコマンド。未定義の npm スクリプトは省く。仕様 043）
+    "test_sizes": {
+      "small": [["npm", "test"]],
+      "medium": [["npm", "test"], ["npm", "run", "test:medium"]],
+      "large": [["npm", "test"], ["npm", "run", "test:medium"], ["npm", "run", "test:large"]]
+    },
     "gitignore": [
       "node_modules/",
       "dist/",

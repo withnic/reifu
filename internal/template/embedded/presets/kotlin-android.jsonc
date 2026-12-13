@@ -89,9 +89,14 @@
       { "step": "Build", "run": "./gradlew assembleDebug" }
     ],
     "verify_steps": [
-      ["./gradlew", "testDebugUnitTest"],
       ["./gradlew", "lintDebug"]
     ],
+    // hook verify が verify_steps のあとに回すテスト（大きさごとに、その大きさ以下を全部回すコマンド。仕様 043）。
+    // エミュレータ・実機を使う instrumented テストは Large
+    "test_sizes": {
+      "small": [["./gradlew", "testDebugUnitTest"]],
+      "large": [["./gradlew", "testDebugUnitTest"], ["./gradlew", "connectedDebugAndroidTest"]]
+    },
     "gitignore": [
       "local.properties",
       "keystore.properties",

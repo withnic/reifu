@@ -24,7 +24,7 @@ subagent: true
    - **テストの決定性**: 実時間待機を避け、フェイクタイマーやモックで決定的に再現・検証する。
 [[ else if eq .Preset "ts-electron" ]]   - **非同期処理・IPC 境界**: Promise / `async`-`await` の未処理拒否や競合状態、Main / Preload / Renderer 間の IPC 契約不整合、IPC リスナー・タイマーの解放漏れ。
    - **セキュリティ前提と依存境界**: `contextIsolation: true`・`nodeIntegration: false`・`sandbox: true` の維持、複雑なジェネリクス・ユニオン型の推論破綻、モジュール間の循環参照、`docs/design/04_architecture_rules.md` の 3 層依存違反。
-   - **テストの決定性・分離**: 実時間待機を避け、フェイクタイマーやモックで決定的に検証する（Electron を起動する E2E テストは `workflow.gate_steps` 側で実行するため単体テストに混ぜない）。
+   - **テストの決定性・分離**: 実時間待機を避け、フェイクタイマーやモックで決定的に検証する（Electron を起動する E2E テストは reifu のゲート（`workflow.gate_test_sizes`）側で実行するため単体テストに混ぜない）。
 [[ else if eq .Preset "rust-cli" ]]   - **所有権・並行処理**: 所有権・ライフタイム・借用チェッカに起因する設計不整合（安易な `clone` / `unsafe` 回避を避ける）、`Send` / `Sync` 境界、`Mutex` / `RwLock` / チャネルのデッドロック、`async` タスクのキャンセル安全性。
    - **設計・依存境界**: クレート・モジュール境界の循環依存、`docs/design/04_architecture_rules.md` の 3 層依存違反（Core への I/O・OS 依存混入）、`Result` / `?` によるエラー伝播漏れや意図しない `unwrap` パニック。
    - **テストの決定性**: 実時間待機を避け、トレイトによる時計・外部依存の差し替えで決定的に再現・検証する。

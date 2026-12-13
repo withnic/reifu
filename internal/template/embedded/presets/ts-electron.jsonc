@@ -78,12 +78,13 @@
   },
   "workflow": {
     "step_timeout": "60m",
-    "gate_steps": [
-      ["npm", "run", "test:e2e"]
-    ],
+    // ゲートが回すテスト（gate_steps は空。reifu gate approve の承認の対象。medium 以上のフェーズと最後のフェーズで回る）
+    "gate_test_sizes": {
+      "medium": [["npm", "run", "test:e2e"]]
+    },
     "stack": "TypeScript / Electron",
     "linter": "Biome または ESLint + Prettier + tsc --noEmit（npm run lint / npm run typecheck）",
-    "setup_note": "Step 1 または Phase 1 で `package.json`（Electron・TypeScript・Main/Preload/Renderer 構成）を作成し、`scripts`（`dev` / `start` / `format` / `lint` / `typecheck` / `test` / `build` / `package`）を定義します。`npm run dev` は開発者モード、`npm start` は `npm run build` のあと開発用のサーバーを使わずに `electron .` で起動します（配るときと同じ読み込み方）。`npm run package` は electron-builder の NSIS で `release/` に Windows のインストーラー（`<productName> Setup <version>.exe`）を作ります（`package.json` の `build` に `appId`・`productName`・`directories.output: \"release\"`・`win.target: \"nsis\"`。コード署名は設定しない）。アイコンは `build/icon.png`（256×256 以上の正方形の PNG）に置き、electron-builder が `build/` から exe とインストーラーのアイコンを作るので `build.win.icon` は書きません。`npm run dev` と `npm start` のウィンドウには、`build/icon.png` があるときだけ `BrowserWindow` の `icon` に渡します（ないときは渡さない）。`build/icon.png` は shikiban から差し替えられるので、画像をコードに埋め込まず毎回このファイルを読みます。Electron のセキュリティ前提として `contextIsolation: true`・`nodeIntegration: false`・`sandbox: true` を維持してください。Electron を起動するテストは `npm run test:e2e` に分け、`npm test` には入れないでください（Codex のサンドボックスの中では Electron を起動できないため。`docs/agents/codex.md`）。`npm run test:e2e` は reifu がコミットの前にサンドボックスの外で実行します（`workflow.gate_steps`）。",
+    "setup_note": "Step 1 または Phase 1 で `package.json`（Electron・TypeScript・Main/Preload/Renderer 構成）を作成し、`scripts`（`dev` / `start` / `format` / `lint` / `typecheck` / `test` / `build` / `package`）を定義します。`npm run dev` は開発者モード、`npm start` は `npm run build` のあと開発用のサーバーを使わずに `electron .` で起動します（配るときと同じ読み込み方）。`npm run package` は electron-builder の NSIS で `release/` に Windows のインストーラー（`<productName> Setup <version>.exe`）を作ります（`package.json` の `build` に `appId`・`productName`・`directories.output: \"release\"`・`win.target: \"nsis\"`。コード署名は設定しない）。アイコンは `build/icon.png`（256×256 以上の正方形の PNG）に置き、electron-builder が `build/` から exe とインストーラーのアイコンを作るので `build.win.icon` は書きません。`npm run dev` と `npm start` のウィンドウには、`build/icon.png` があるときだけ `BrowserWindow` の `icon` に渡します（ないときは渡さない）。`build/icon.png` は shikiban から差し替えられるので、画像をコードに埋め込まず毎回このファイルを読みます。Electron のセキュリティ前提として `contextIsolation: true`・`nodeIntegration: false`・`sandbox: true` を維持してください。Electron を起動するテストは `npm run test:e2e` に分け、`npm test` には入れないでください（Codex のサンドボックスの中では Electron を起動できないため。`docs/agents/codex.md`）。`npm run test:e2e` は reifu がコミットの前にサンドボックスの外で実行します（`workflow.gate_test_sizes` の `medium`。`medium` 以上のフェーズと最後のフェーズのゲートで回り、`small` のフェーズでは回りません）。",
     "require_files": [
       "package.json"
     ],
@@ -100,9 +101,14 @@
     ],
     "verify_steps": [
       ["npm", "run", "lint"],
-      ["npm", "run", "typecheck"],
-      ["npm", "test"]
+      ["npm", "run", "typecheck"]
     ],
+    // hook verify が verify_steps のあとに回すテスト（大きさごとに、その大きさ以下を全部回すコマンド。未定義の npm スクリプトは省く。仕様 043）
+    "test_sizes": {
+      "small": [["npm", "test"]],
+      "medium": [["npm", "test"], ["npm", "run", "test:medium"]],
+      "large": [["npm", "test"], ["npm", "run", "test:medium"], ["npm", "run", "test:large"]]
+    },
     "gitignore": [
       "node_modules/",
       "dist/",

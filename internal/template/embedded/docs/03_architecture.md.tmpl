@@ -51,9 +51,12 @@
 
 ## 5. テスト戦略
 
-1. **単体テスト**:
-2. **結合 / E2E テスト**:
-3. **完了検証コマンド**: `.reifu.jsonc` の `workflow.verify_steps` と `reifu hook verify` で自動検証する。
+テストは触れるもので Small・Medium・Large に分ける（定義と内蔵プリセットの分け方は `CORE.md` の Development commands の「テストの大きさ」）。
+
+1. **Small**（1 プロセスの中で、メモリか一時ディレクトリだけを使う）: <!-- このプロジェクトでの対象と、Small のコマンドに入れる方法 -->
+2. **Medium**（ローカルの別プロセス・Git・ローカルのサーバーやエミュレータ・E2E を使う）: <!-- 対象と、Small のコマンドから外す方法（印・名前・スクリプト・置き場所） -->
+3. **Large**（実際の外部ツール・ネットワーク・実機・費用のかかるサービスを使う。reifu は自動で回さない）: <!-- 対象と、いつ・誰が回すか -->
+4. **完了検証コマンド**: `.reifu.jsonc` の `workflow.verify_steps` と `reifu hook verify` で自動検証する。`workflow.test_sizes` があれば、`reifu hook verify` は `workflow.verify_steps` に続けてフェーズの大きさの `workflow.test_sizes` のコマンドを回す（全体はフェーズ計画の最後のフェーズで回る）。
 
 ## 6. ハマりどころ・環境制約メモ
 

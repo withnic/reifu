@@ -143,7 +143,9 @@ func setVerifySteps(steps [][]string) func(doc map[string]any) {
 
 var (
 	pythonUVPrefix = []string{"run", "--project", ".", "--no-env-file", "--locked", "--isolated", "--no-default-groups", "--group", "reifu-verify"}
-	pythonUVSteps  = [][]string{
+	// pythonUVSteps are the commands hook verify runs for the preset: verify_steps
+	// (the first two) and then test_sizes.small (spec 043 §2.10).
+	pythonUVSteps = [][]string{
 		append(append([]string{"uv"}, pythonUVPrefix...), "ruff", "format", "--check", "."),
 		append(append([]string{"uv"}, pythonUVPrefix...), "ruff", "check", "."),
 		append(append([]string{"uv"}, pythonUVPrefix...), "pytest", "-m", "not slow"),
@@ -324,8 +326,9 @@ func TestHookVerifyPythonUV(t *testing.T) {
 	t.Run("generated steps succeed", func(t *testing.T) {
 		s.write(".reifu.jsonc", generated)
 		cfg := presetConfig(t, generated)
-		if !slices.EqualFunc(cfg.Workflow.VerifySteps, pythonUVSteps, slices.Equal) || cfg.Hooks.VerifyCommand != "reifu hook verify" {
-			t.Fatalf("generated verify config = %q / %q", cfg.Workflow.VerifySteps, cfg.Hooks.VerifyCommand)
+		if !slices.EqualFunc(cfg.Workflow.VerifySteps, pythonUVSteps[:2], slices.Equal) || cfg.Hooks.VerifyCommand != "reifu hook verify" ||
+			!slices.EqualFunc(cfg.Workflow.TestSizes["small"], pythonUVSteps[2:], slices.Equal) {
+			t.Fatalf("generated verify config = %q / %q / %q", cfg.Workflow.VerifySteps, cfg.Workflow.TestSizes, cfg.Hooks.VerifyCommand)
 		}
 		out, stderr := s.run(0, "hook", "verify", s.root)
 		if out != "" || !strings.Contains(stderr, fakeUVMarker) {
@@ -371,6 +374,8 @@ func TestHookVerifyPythonUV(t *testing.T) {
 		t.Setenv("UV_NO_SYNC", secretValue)
 		unlocked := [][]string{{"uv", "run", "--project", ".", "pytest", "-m", "not slow"}}
 		editMaster(s, setVerifySteps(unlocked))
+		// The preset's locked test moved to test_sizes; drop it so only the unlocked step remains.
+		editMaster(s, func(doc map[string]any) { delete(doc["workflow"].(map[string]any), "test_sizes") })
 		out, _ := s.run(0, "hook", "verify", s.root)
 		if out != "" {
 			t.Fatalf("stdout=%q", out)
