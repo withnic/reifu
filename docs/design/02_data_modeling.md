@@ -155,6 +155,16 @@ Claude の各一覧は独立した空でない配列で、各要素は `^[A-Z][A
 
 MCP ツールは Claude の一覧に指定できず、承認は Claude Code の設定に従う。Codex は実行開始時に一度調べ、実在する機能と有効なサーバーにだけ §4.4 の追加引数を渡す。調査に失敗した部分は警告して省く。MCP の調査失敗時はサーバーを無効化せずにランを続ける。名前が `[A-Za-z0-9_-]+` に合わない場合も警告し、そのサーバーには無効化引数を渡さない。
 
+### Codex の sandbox で書けるキャッシュ `workflow.cache_dirs`（仕様 042）
+
+```jsonc
+"workflow": {
+  "cache_dirs": ["GOCACHE", "GOMODCACHE", "GOTMPDIR"]
+}
+```
+
+言語のキャッシュの名前の一覧（内蔵プリセットでは go-cli だけが持つ。省略・空なら何もしない）。名前ごとの場所を調べるコマンドは reifu のコードの固定の表（`internal/model/cache_dirs.go`。本仕様では `GOCACHE`・`GOMODCACHE`・`GOTMPDIR` → `go env <名前>`、環境に `GOTOOLCHAIN=local`）に持ち、設定では名前を選ぶだけにする（コマンドは reifu が sandbox の外で起動し、`workspace-write` のエージェントは `.reifu.jsonc` を書き換えられるので、任意のコマンドを書けると承認のない sandbox の出口になるため。ADR-017・ADR-034）。`preset apply` は `workflow` ごと置き換えるので、プリセットの切り替えで一覧も切り替わる（手で足した一覧は消える。戻し方は仕様 042 §2.6）。組み込みの `codex` を使う実行（dry-run を除く）の開始時に、仕様 041 の Codex の調査と同じ時に 1 回だけ、各名前のコマンドをシェル非経由・ホームを作業ディレクトリ・`agentEnvironment` に表の環境変数を足した環境・空の標準入力・10 秒の打ち切り・標準出力 64 KiB までで起動し、最初の行をパスとする（空なら飛ばす）。実行ファイルが PATH の相対の項目（`exec.ErrDot`）やプロジェクトルートの中で見つかったら起動しない。パスは `fsx.ValidateExternalWritableDir` で、存在するディレクトリ・リンクを解決した絶対パス・ボリュームのルートでない・ホームと同じでなくホームを含まない・機密の場所（`sysenv.AgentSensitiveDirs` が `[]sysenv.SensitiveDir{Path, Label}` で返す: Codex のホーム（`CODEX_HOME` または `~/.codex`）・`~/.claude`・`~/.gemini`・`~/.ssh`・`~/.config`・`os.UserConfigDir()`・macOS の `~/Library/LaunchAgents`・Windows の `~/Documents/PowerShell`・`~/Documents/WindowsPowerShell`・PATH の絶対パスの各項目。重なったときの理由は `overlaps a sensitive directory (<Label>)`）と同じ・祖先・中のどれでも重ならない・プロジェクトルートと重ならない・今の利用者が sandbox の外ですでに書ける（`os.CreateTemp` で一時ファイルを作ってすぐ消す。Windows の elevated sandbox は渡したディレクトリに ACL を残すので、利用者自身が持たない権限を与えないため）、を確かめる（Windows・macOS は大文字小文字を区別せずに比べる）。失敗した名前は使わず `warning: codex sandbox cannot use cache <name>: <理由>` を出す（パスは出さない。ランは止めない）。使えるパスは §4.4 の Codex の引数にだけ使い、`reifu sync` の書き出し・ラン記録・ログには入れない。読み取り専用の担当への権限プロファイルは Windows でだけ当て（OS の判定は `internal/sysenv`）、ほかの OS では `-s read-only` のままにして、読み取り専用の Codex を実際に起動するときにその実行で 1 回だけ `warning: codex read-only sandbox does not use cache dirs on this OS (unverified): <names>` を出し、書けるキャッシュも読み取り専用の担当にとっては使えないものとして扱う。使えない名前（「指定なし」の空の出力を除く）があり、`run` のレビュー担当が組み込みの `codex` なら、フェーズのレビューと最終レビューのプロンプトの末尾に「reifu からの注意（Codex の sandbox）」の節（実行できなかった確認は未確認として、コマンドと理由を書く）を足す。
+
 ## **2.3 Go データ型定義（`internal/model`）**
 
 ```go
@@ -231,6 +241,7 @@ type ReifuConfig struct {
 9. **`workflow` のレビューモードの見直し**（仕様 037）:
    * `workflow.review_downgrade_max_lines`: 省略時は既定 `200`。指定時は `0` 以上 `100000` 以下の整数。
    * `workflow.review_protected_paths`: 各要素は空白だけでない・制御文字なし・`\` を含まない・絶対パスでない・`..` の区間を含まない・末尾の `/**` 以外に `**` を含まない・（末尾の `/**` を除いて）`path.Match` の構文が正しいこと。
+10. **`workflow.cache_dirs`**（仕様 042）: 各要素は固定の表にある名前（大文字小文字を区別して完全一致。今は `GOCACHE`・`GOMODCACHE`・`GOTMPDIR`）で、重複不可。表にない名前・重複はエラーで、`workflow.cache_dirs[i]` の形で位置を、表にない名前では使える名前も示す。文字列でない要素（オブジェクトなど）は `CacheDirs []string` への読み込み（`jsonc.Unmarshal`）の JSON の型エラーで止まり、`Validate` には届かない（文言は問わない。コマンドは起動されない）。
 
 # **3\. `.reifu.state.json`（状態スナップショット）スキーマ**
 
@@ -356,7 +367,7 @@ type ReifuConfig struct {
 | エージェント名 | 既定 `argv` | プロンプト引き渡し | 備考 |
 | :---- | :---- | :---- | :---- |
 | `claude` | `claude -p --output-format stream-json --verbose [--permission-mode acceptEdits] --tools <列挙> [--strict-mcp-config] [--mcp-config .mcp.json] --allowedTools <承認する列挙> Read(~/.cargo/registry/src/**) Read(~/go/pkg/mod/**) [Bash(...) ...]`（`acceptEdits` は書き込み可能なときだけ） | `stdin` | `.claude/settings.json` を参照。`stream-json` の文・ツールの結果・`permission_denied`・`result` を読み、確認が要った拒否は下記のゲート条件で扱う（deny のルールに当たったもの（`has been denied`）は記録だけ）。差し替えたコマンドでも `--output-format stream-json` があれば読む |
-| `codex` | `codex exec -s <sandbox.mode> -c sandbox_workspace_write.network_access=<true/false> -c approval_policy="<sandbox.approval_policy>" [--disable <feature>]... [-c mcp_servers.<name>.enabled=false]... -`（dry-run では調査せず、追加引数を省く） | `stdin` | 値は `.reifu.jsonc` の `sandbox` から取得。カスタム定義は指定引数をそのまま使用 |
+| `codex` | `codex exec -s <sandbox.mode> -c sandbox_workspace_write.network_access=<true/false> -c approval_policy="<sandbox.approval_policy>" [--disable <feature>]... [-c mcp_servers.<name>.enabled=false]... [<キャッシュの引数>] -`（dry-run では調査せず、追加引数を省く） | `stdin` | 値は `.reifu.jsonc` の `sandbox` から取得。カスタム定義は指定引数をそのまま使用。キャッシュの引数（仕様 042。`workflow.cache_dirs` で使えるパスがあるときだけ）: `-s workspace-write` なら `-c sandbox_workspace_write.writable_roots=["<dir>",...]`。`-s read-only`（読み取り専用のレビュー・最終レビュー・`sandbox.mode=read-only`）なら、Windows でだけ `-s read-only` を `-c sandbox_mode="read-only"` に置き換え、`-c default_permissions="reifu_read_only"` と `-c permissions.reifu_read_only.filesystem={":root"="read",":tmpdir"="write","<dir>"="write",...}` を足す（`-s` は権限プロファイルより優先されるため外す。ほかの OS では確かめていないので足さない）。`danger-full-access` では足さない。パスは TOML の基本文字列（`\`・`"` をエスケープ） |
 | `gemini` | `["gemini", "-p", ""]` | `stdin` | `.gemini/settings.json` を参照 |
 | `agy`（別名: `antigravity`） | `["agy", "--mode", "accept-edits", "--output-format", "stream-json", "--print={prompt}"]` | 引数（`{prompt}` 展開、`stdin` なし） | `.reifu.jsonc` の `permissions` が非空の場合、ラン開始時に `--settings .reifu/runs/<run-id>/agy-settings.json` を自動付与。`stream-json` のツール呼び出しと `result` を解析し、失敗判定とコマンド履歴記録を行う |
 
