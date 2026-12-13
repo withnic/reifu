@@ -3,6 +3,7 @@ package runner
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -1835,6 +1836,27 @@ func TestHelperReviewModeAgent(t *testing.T) {
 	}
 	role, text := os.Args[len(os.Args)-1], string(input)
 	first := strings.TrimSpace(strings.SplitN(strings.TrimSpace(text), "\n", 2)[0])
+	if os.Getenv(sizeLogEnv) != "" {
+		// Spec 043 tests: record the step, its REIFU_TEST_SIZE and the
+		// prompt's test size line. A gate fix makes the gate pass.
+		kind, phase := "implement", first
+		switch {
+		case strings.Contains(text, "Review the combined changes between Git commits "):
+			kind, phase = "final", "-"
+		case role == "review":
+			kind, phase = "review", strings.TrimPrefix(first, "# Phase ")
+		case strings.Contains(text, "reifu のゲートが失敗しました"):
+			kind, phase = "gate_fix", "-"
+		case strings.Contains(text, "## レビュー差し戻し"):
+			kind = "review_fix"
+		}
+		appendSizeLog(t, kind, phase, testSizeSection(text))
+		if kind == "gate_fix" {
+			put(t, ".", "gate-ok", "fixed\n")
+			fmt.Fprintln(os.Stdout, "REIFU_IMPLEMENT: complete")
+			os.Exit(0)
+		}
+	}
 	record := func(line string) {
 		f, err := os.OpenFile(os.Getenv("REIFU_RM_LOG"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
 		if err != nil {
@@ -1933,6 +1955,76 @@ func reviewModeFixture(t *testing.T, phases map[string]string) (Options, *bytes.
 	var diagnostics bytes.Buffer
 	opts.Diagnostics = &diagnostics
 	return opts, &diagnostics, log
+}
+
+// sizeLogEnv names the file (outside the project) where the spec 043 tests'
+// helper agents and gate commands record what they saw.
+const sizeLogEnv = "REIFU_HELPER_SIZE_LOG"
+
+// appendSizeLog appends "who<TAB>name<TAB>REIFU_TEST_SIZE<TAB>section" to
+// $REIFU_HELPER_SIZE_LOG; an unset REIFU_TEST_SIZE is "unset".
+func appendSizeLog(t *testing.T, who, name, section string) {
+	size, set := os.LookupEnv(model.TestSizeEnv)
+	if !set {
+		size = "unset"
+	}
+	f, err := os.OpenFile(os.Getenv(sizeLogEnv), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Fprintf(f, "%s\t%s\t%s\t%s\n", who, name, size, section)
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// testSizeSection returns the prompt's "このフェーズの大きさは" line, or "-".
+func testSizeSection(text string) string {
+	if !strings.Contains(text, "## このフェーズのテストの大きさ（reifu）") {
+		return "-"
+	}
+	for _, line := range strings.Split(text, "\n") {
+		if strings.HasPrefix(line, "このフェーズの大きさは") {
+			return strings.TrimSpace(line)
+		}
+	}
+	return "?"
+}
+
+// readSizeLog returns the recorded lines; a missing file is none.
+func readSizeLog(t *testing.T, path string) []string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Split(strings.TrimSpace(strings.ReplaceAll(string(data), "\r\n", "\n")), "\n")
+}
+
+// testSizeFixture is reviewModeFixture with the spec 043 size log, an empty
+// inherited REIFU_TEST_SIZE and the given phases. It returns the size log path.
+func testSizeFixture(t *testing.T, phases map[string]string) (Options, *bytes.Buffer, string) {
+	t.Helper()
+	t.Setenv(model.TestSizeEnv, "")
+	opts, diagnostics, _ := reviewModeFixture(t, phases)
+	sizeLog := filepath.Join(t.TempDir(), "sizes.log")
+	t.Setenv(sizeLogEnv, sizeLog)
+	t.Setenv("REIFU_HELPER_GATE", "1")
+	return opts, diagnostics, sizeLog
+}
+
+// helperGate is a gate command that records tag in the size log and passes
+// once gate-ok exists.
+func helperGate(t *testing.T, tag string) []string {
+	t.Helper()
+	exe, err := filepath.Abs(os.Args[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return []string{exe, "-test.run=^TestHelperGateProcess$", "--", tag}
 }
 
 func agentCalls(t *testing.T, log string) []string {
@@ -2802,4 +2894,283 @@ func TestCodexReviewerCacheNotice(t *testing.T) {
 			t.Errorf("%+v notice = %q", a, notice)
 		}
 	}
+}
+
+// T7 (spec 043 §2.3): the phase file's test size line.
+func TestPhaseTestSize(t *testing.T) {
+	root := t.TempDir()
+	for _, tc := range []struct {
+		name, body string
+		size       string
+		err        string
+	}{
+		{"absent", "# Phase\n\nno size\n", "", ""},
+		{"small", "* **テスト**: small\n", "small", ""},
+		{"medium in english", "  * **Tests**: medium  \n", "medium", ""},
+		{"full", "* **テスト**: full\n", "full", ""},
+		{"first line wins", "* **テスト**: small\n* **テスト**: full\n", "small", ""},
+		{"after the first heading", "# Phase\n## Tasks\n* **テスト**: small\n", "", ""},
+		{"with the review line", "* **レビュー**: light（固定）\n* **テスト**: medium\n", "medium", ""},
+		{"large", "* **テスト**: large\n", "", `phase.md: test size "large" is not run by reifu (use small, medium, or full; describe large tests as manual checks)`},
+		{"locked suffix", "* **テスト**: small（固定）\n", "", `phase.md: invalid test size "small（固定）" (use small, medium, or full)`},
+		{"capitalized", "* **Tests**: Small\n", "", `phase.md: invalid test size "Small" (use small, medium, or full)`},
+		{"empty", "* **テスト**:\n", "", `phase.md: invalid test size "" (use small, medium, or full)`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			put(t, root, "phase.md", tc.body)
+			size, err := phaseTestSize(root, "phase.md")
+			if tc.err != "" {
+				if err == nil || err.Error() != tc.err {
+					t.Fatalf("err = %v, want %q", err, tc.err)
+				}
+				return
+			}
+			if err != nil || size != tc.size {
+				t.Fatalf("got %q (%v), want %q", size, err, tc.size)
+			}
+			if tc.name == "with the review line" {
+				if mode, locked, err := phaseReviewMode(root, "phase.md"); err != nil || mode != "light" || !locked {
+					t.Fatalf("review mode = %q %v (%v)", mode, locked, err)
+				}
+			}
+		})
+	}
+	// An invalid declaration stops a new run before any agent starts.
+	opts, _, sizeLog := testSizeFixture(t, map[string]string{"01_alpha": "* **テスト**: large\n"})
+	if _, err := Run(context.Background(), opts); err == nil || model.ExitCodeOf(err) != model.ExitGeneral || !strings.Contains(err.Error(), `test size "large"`) {
+		t.Fatalf("run err = %v", err)
+	}
+	if lines := readSizeLog(t, sizeLog); len(lines) != 0 {
+		t.Fatalf("agents ran: %q", lines)
+	}
+}
+
+// T8 (spec 043 §2.4): only the last phase with nothing pending after it runs
+// the full tests; a resumed run keeps the records.
+func TestRunTestSizeFinalPhase(t *testing.T) {
+	phases := map[string]string{
+		"01_alpha": "* **テスト**: small\n",
+		"02_beta":  "* **Tests**: medium\n",
+		"03_gamma": "* **テスト**: small\n",
+	}
+	type sized struct {
+		name, size string
+		final      bool
+	}
+	all := []sized{{"01_alpha", "small", false}, {"02_beta", "medium", false}, {"03_gamma", "small", true}}
+	for _, tc := range []struct {
+		name      string
+		phase     string
+		from      string
+		force     bool
+		completed []string // marked completed in the ledger
+		want      []sized
+	}{
+		{"all pending", "", "", false, nil, all},
+		{"middle phase with pending phases after it", "02_beta", "", false, nil, []sized{{"02_beta", "medium", false}}},
+		{"middle phase with the later phase completed", "02_beta", "", false, []string{"03_gamma"}, []sized{{"02_beta", "medium", true}}},
+		{"from the first phase with the last completed", "", "01_alpha", false, []string{"03_gamma"}, []sized{{"01_alpha", "small", false}, {"02_beta", "medium", true}}},
+		{"force with everything completed", "", "", true, []string{"01_alpha", "02_beta", "03_gamma"}, all},
+		{"force middle phase with a pending phase after it", "02_beta", "", true, []string{"02_beta"}, []sized{{"02_beta", "medium", false}}},
+		{"force middle phase with the later phase completed", "02_beta", "", true, []string{"02_beta", "03_gamma"}, []sized{{"02_beta", "medium", true}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opts, _, _ := testSizeFixture(t, phases)
+			if len(tc.completed) > 0 {
+				ledger := &model.PhaseLedger{Version: 1, Phases: map[string]model.PhaseLedgerEntry{}}
+				for _, name := range tc.completed {
+					setLedgerEntry(ledger, name, model.PhaseLedgerEntry{Status: model.LedgerCompleted, At: time.Now(), Source: model.LedgerSourceManual})
+				}
+				if err := writeLedger(opts.Root, ledger); err != nil {
+					t.Fatal(err)
+				}
+			}
+			opts.Phase, opts.From, opts.Force, opts.DryRun = tc.phase, tc.from, tc.force, true
+			var plan *model.RunPlan
+			opts.EventSink = func(ev model.RunEvent) {
+				if ev.Type == model.EventRunPlan {
+					plan = ev.Plan
+				}
+			}
+			res, err := Run(context.Background(), opts)
+			if err != nil || res.Plan == nil || plan == nil {
+				t.Fatalf("dry run: %+v (%v)", res.Plan, err)
+			}
+			var got []sized
+			for _, p := range res.Plan.State.Phases {
+				got = append(got, sized{p.Name, p.TestSize, p.TestSizeFinal})
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("phases = %+v, want %+v", got, tc.want)
+			}
+			// The run_plan event carries the new keys in state.phases[].
+			data, err := json.Marshal(plan.State.Phases)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, w := range tc.want {
+				requireContains(t, string(data), fmt.Sprintf(`"test_size":%q`, w.size))
+			}
+			if final := strings.Count(string(data), `"test_size_final":true`); final != 1 && tc.want[len(tc.want)-1].final {
+				t.Fatalf("test_size_final count = %d: %s", final, data)
+			}
+		})
+	}
+
+	t.Run("resume keeps the records", func(t *testing.T) {
+		opts, _, _ := testSizeFixture(t, phases)
+		t.Setenv("REIFU_RM_INCOMPLETE", "1")
+		opts.Phase = "01_alpha"
+		if _, err := Run(context.Background(), opts); err == nil {
+			t.Fatal("the incomplete implementation did not stop the run")
+		}
+		saved, err := loadState(opts.Root, checkpoint)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p := saved.Phases[0]; p.TestSize != "small" || p.TestSizeFinal || p.EffectiveTestSize() != "small" {
+			t.Fatalf("saved phase = %+v", p)
+		}
+		// Rewriting the phase file and dropping the later phases changes
+		// nothing for the resumed run.
+		put(t, opts.Root, phasesDir+"/01_alpha.md", "01_alpha\n* **テスト**: full\n")
+		for _, name := range []string{"02_beta.md", "03_gamma.md"} {
+			if err := os.Remove(filepath.Join(opts.Root, phasesDir, name)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		opts.Phase, opts.Resume, opts.DryRun = "", true, true
+		res, err := Run(context.Background(), opts)
+		if err != nil {
+			t.Fatalf("resume dry run: %v", err)
+		}
+		if p := res.Plan.State.Phases[0]; p.TestSize != "small" || p.TestSizeFinal {
+			t.Fatalf("resumed phase = %+v", p)
+		}
+		// A run record without the keys (an older reifu) runs the full tests.
+		path := filepath.Join(opts.Root, checkpoint)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var raw map[string]any
+		if err := json.Unmarshal(data, &raw); err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range raw["phases"].([]any) {
+			delete(p.(map[string]any), "test_size")
+			delete(p.(map[string]any), "test_size_final")
+		}
+		if data, err = json.Marshal(raw); err != nil {
+			t.Fatal(err)
+		}
+		put(t, opts.Root, checkpoint, string(data))
+		res, err = Run(context.Background(), opts)
+		if err != nil {
+			t.Fatalf("old record dry run: %v", err)
+		}
+		if p := res.Plan.State.Phases[0]; p.TestSize != "" || p.TestSizeFinal || p.EffectiveTestSize() != model.TestSizeFull {
+			t.Fatalf("old record phase = %+v", p)
+		}
+	})
+}
+
+// T10 (spec 043 §2.6): the prompt section and the warnings.
+func TestRunTestSizePromptAndWarnings(t *testing.T) {
+	sized := helperGate(t, "sized")
+	sizedLine := model.CommandLine(sized)
+	for _, tc := range []struct {
+		name        string
+		size        string // the declaration of 01_alpha; 02_beta stays pending after it
+		testSizes   model.TestSizes
+		gateSizes   model.TestSizes
+		reviewFix   bool   // the first review fails until review_fix runs
+		wantSection string // "-" means no section
+		wantSteps   []string
+		sizeWarning bool
+		gateWarning bool
+	}{
+		{
+			name: "small phase with a sized gate", size: "small",
+			testSizes:   model.TestSizes{"small": {{"go", "test", "-short", "./..."}}, "medium": {{"go", "test", "./..."}}},
+			gateSizes:   model.TestSizes{"small": {sized}},
+			reviewFix:   true,
+			wantSection: "このフェーズの大きさは `small` です。`reifu hook verify` は `workflow.verify_steps` と `workflow.test_sizes` の `small` のコマンドを回します。ゲートは `gate_steps` のあとに `" + sizedLine + "` を回します。",
+			wantSteps:   []string{"implement", "gate_fix", "review", "review_fix", "review"},
+		},
+		{
+			name: "medium phase with only small tests", size: "medium",
+			testSizes:   model.TestSizes{"small": {{"go", "test", "-short", "./..."}}},
+			wantSection: "このフェーズの大きさは `medium` です。`reifu hook verify` は `workflow.verify_steps` と `workflow.test_sizes` の `small` のコマンドを回します。",
+			wantSteps:   []string{"implement", "review"},
+			gateWarning: true,
+		},
+		{
+			name: "only gate test sizes", size: "small",
+			gateSizes:   model.TestSizes{"medium": {sized}},
+			wantSection: "このフェーズの大きさは `small` です。`reifu hook verify` は `workflow.verify_steps` だけを回します。",
+			wantSteps:   []string{"implement", "review"},
+		},
+		{
+			name: "full phase", size: "full",
+			testSizes:   model.TestSizes{"small": {{"go", "test", "-short", "./..."}}},
+			wantSection: "-",
+			wantSteps:   []string{"implement", "review"},
+			gateWarning: true,
+		},
+		{
+			name: "declared without test sizes", size: "small",
+			wantSection: "-",
+			wantSteps:   []string{"implement", "review"},
+			sizeWarning: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opts, diagnostics, sizeLog := testSizeFixture(t, map[string]string{
+				"01_alpha": "* **テスト**: " + tc.size + "\n",
+				"02_beta":  "* **テスト**: small\n",
+			})
+			opts.Phase = "01_alpha"
+			opts.Config.Workflow.TestSizes = tc.testSizes
+			opts.Config.Workflow.GateTestSizes = tc.gateSizes
+			opts.Config.Workflow.GateRetries = intPtr(3)
+			opts.Config.Workflow.GateTimeout = "30s"
+			g := opts.Config.Gate()
+			opts.GateApproved = func() (model.Gate, bool, error) { return g, true, nil }
+			if tc.reviewFix {
+				t.Setenv("REIFU_RM_VERDICT", "fail-until-fixed")
+				opts.ReviewRetries, opts.ReviewRetriesSet = 1, true
+			}
+			if _, err := Run(context.Background(), opts); err != nil {
+				t.Fatalf("run: %v\n%s", err, diagnostics)
+			}
+			var steps []string
+			for _, line := range readSizeLog(t, sizeLog) {
+				fields := strings.Split(line, "\t")
+				if fields[0] == "gate" {
+					continue
+				}
+				steps = append(steps, fields[0])
+				if fields[3] != tc.wantSection {
+					t.Errorf("%s section = %q, want %q", fields[0], fields[3], tc.wantSection)
+				}
+			}
+			if !slices.Equal(steps, tc.wantSteps) {
+				t.Fatalf("steps = %q, want %q", steps, tc.wantSteps)
+			}
+			if got := strings.Count(diagnostics.String(), testSizesWarning); got != btoi(tc.sizeWarning) {
+				t.Errorf("test size warnings = %d: %s", got, diagnostics)
+			}
+			if got := strings.Count(diagnostics.String(), noGateWarning); got != btoi(tc.gateWarning) {
+				t.Errorf("no gate warnings = %d: %s", got, diagnostics)
+			}
+		})
+	}
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }

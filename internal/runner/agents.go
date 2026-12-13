@@ -290,10 +290,13 @@ func resolveExecutable(dir, name string) (string, error) {
 	return filepath.Abs(path)
 }
 
+// agentEnvironment is the environment of every agent or probe reifu starts.
+// It drops an inherited REIFU_TEST_SIZE so a value left in the user's shell
+// never narrows verification; phase steps add their own (spec 043 §2.6).
 func agentEnvironment(cmd *exec.Cmd) []string {
 	env := cmd.Environ()
 	return slices.DeleteFunc(env, func(entry string) bool {
 		name, _, _ := strings.Cut(entry, "=")
-		return sysenv.EnvNameEqual(name, onFinishEnv)
+		return sysenv.EnvNameEqual(name, onFinishEnv) || sysenv.EnvNameEqual(name, model.TestSizeEnv)
 	})
 }

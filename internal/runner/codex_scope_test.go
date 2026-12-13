@@ -157,6 +157,8 @@ func TestCodexScopeProbeBounds(t *testing.T) {
 
 	t.Run("fixed arguments and the agent environment", func(t *testing.T) {
 		t.Setenv(onFinishEnv, "notify")
+		// A REIFU_TEST_SIZE left in the user's shell is dropped too (spec 043 §2.6).
+		t.Setenv(model.TestSizeEnv, "small")
 		root := t.TempDir()
 		probe := &fakeCodexProbe{features: testCodexFeatures, mcp: "[]"}
 		codexScopeArgs(context.Background(), codexScope{Root: root, Executable: "/opt/codex", Run: probe.run})
@@ -173,6 +175,9 @@ func TestCodexScopeProbeBounds(t *testing.T) {
 			}
 			if slices.ContainsFunc(req.Env, func(e string) bool { return strings.HasPrefix(e, onFinishEnv+"=") }) {
 				t.Fatalf("probe env keeps %s", onFinishEnv)
+			}
+			if slices.ContainsFunc(req.Env, func(e string) bool { return strings.HasPrefix(e, model.TestSizeEnv+"=") }) {
+				t.Fatalf("probe env keeps %s", model.TestSizeEnv)
 			}
 		}
 	})

@@ -1,10 +1,15 @@
 package app
 
 import (
+	"bytes"
 	"os"
+	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/withnic/reifu/internal/model"
 )
 
 func TestWatchRunSignals(t *testing.T) {
@@ -56,5 +61,79 @@ func TestWatchRunSignals(t *testing.T) {
 	case <-stopped:
 	case <-time.After(5 * time.Second):
 		t.Fatal("signal watcher did not stop")
+	}
+}
+
+// T15 (spec 043 §2.6): the human --dry-run output shows each phase's test
+// size and the gate commands by size, only when sizes are configured or declared.
+func TestRunDryRunTestSize(t *testing.T) {
+	t.Setenv(model.TestSizeEnv, "")
+	t.Setenv("REIFU_NO_UPDATE_CHECK", "1")
+	for _, tc := range []struct {
+		name     string
+		workflow string
+		alpha    string // the test size line of 01_alpha
+		want     []string
+		absent   []string
+	}{
+		{
+			name:     "sizes with a sized gate only",
+			workflow: `"test_sizes": {"small": [["go", "test", "-short", "./..."]]}, "gate_test_sizes": {"medium": [["npm", "run", "test:e2e"]], "small": [["npm", "test"], ["npm", "run", "lint"]]}`,
+			alpha:    "* **テスト**: small\n",
+			want: []string{
+				"Gate (small): npm test\nGate (small): npm run lint\nGate (medium): npm run test:e2e\n",
+				"Test size: 01_alpha: small\nTest size: 02_beta: full (last phase)\n",
+			},
+			absent: []string{"Gate: "},
+		},
+		{
+			name:     "gate steps and sizes",
+			workflow: `"test_sizes": {"small": [["go", "test", "-short", "./..."]]}, "gate_steps": [["npm", "run", "build"]], "gate_test_sizes": {"medium": [["npm", "run", "test:e2e"]]}`,
+			alpha:    "* **テスト**: medium\n",
+			want:     []string{"Gate: npm run build\nGate (medium): npm run test:e2e\n", "Test size: 01_alpha: medium\nTest size: 02_beta: full (last phase)\n"},
+		},
+		{
+			name:   "declared without configured sizes",
+			alpha:  "* **テスト**: small\n",
+			want:   []string{"Test size: 01_alpha: small\nTest size: 02_beta: full (last phase)\n"},
+			absent: []string{"Gate"},
+		},
+		{
+			name:   "neither configured nor declared",
+			absent: []string{"Test size:", "Gate"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			write := func(rel, body string) {
+				t.Helper()
+				path := filepath.Join(root, filepath.FromSlash(rel))
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write(".reifu.jsonc", `{"version": 1, "project": {"preset": "minimal"}, "runner": {"agent": "builder", "agents": {"builder": ["builder"]}}, "workflow": {`+tc.workflow+`}}`)
+			write("prompts/phases/01_alpha.md", "01_alpha\n"+tc.alpha)
+			write("prompts/phases/02_beta.md", "02_beta\n")
+			var stdout, stderr bytes.Buffer
+			cli := CLI{Stdout: &stdout, Stderr: &stderr, WorkDir: root, HomeDir: t.TempDir(), CacheDir: t.TempDir()}
+			if code := cli.Run([]string{"run", "--dry-run", "--no-review", root}); code != model.ExitOK {
+				t.Fatalf("exit %d\nstdout: %s\nstderr: %s", code, stdout.String(), stderr.String())
+			}
+			out := strings.ReplaceAll(stdout.String(), "\r\n", "\n")
+			for _, want := range tc.want {
+				if !strings.Contains(out, want) {
+					t.Errorf("stdout lacks %q:\n%s", want, out)
+				}
+			}
+			for _, absent := range tc.absent {
+				if strings.Contains(out, absent) {
+					t.Errorf("stdout has %q:\n%s", absent, out)
+				}
+			}
+		})
 	}
 }

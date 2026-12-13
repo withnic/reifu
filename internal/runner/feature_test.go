@@ -29,6 +29,9 @@ func TestHelperFeatureAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	prompt := string(input)
+	if os.Getenv(sizeLogEnv) != "" {
+		appendSizeLog(t, "feature", "-", testSizeSection(prompt))
+	}
 	mode := os.Getenv("REIFU_FEATURE_MODE")
 	if mode == "qa" {
 		// Like codex exec: the prompt and tool output go to stderr.

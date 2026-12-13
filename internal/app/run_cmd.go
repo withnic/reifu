@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -265,12 +266,41 @@ func (c CLI) runPhases(args []string) (runErr error) {
 					return err
 				}
 			}
+			for _, size := range plan.Gate.TestSizes.Names() {
+				for _, step := range plan.Gate.TestSizes[size] {
+					if _, err := fmt.Fprintf(c.Stdout, "Gate (%s): %s\n", size, model.CommandLine(step)); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		if err := printTestSizes(c.Stdout, opts.Config.Workflow, plan.State.Phases); err != nil {
+			return err
 		}
 		return errors.Join(c.printRunState(root, plan.State), printSkippedPhases(c.Stdout, result.Skipped))
 	case result.State != nil:
 		return errors.Join(err, c.printRunState(root, *result.State), printSkippedPhases(c.Stdout, result.Skipped))
 	}
 	return err
+}
+
+// printTestSizes writes each selected phase's test size for --dry-run (spec
+// 043 §2.6), only when test sizes are configured or a phase declares one.
+func printTestSizes(w io.Writer, workflow model.WorkflowModel, phases []model.PhaseRunRecord) error {
+	declared := slices.ContainsFunc(phases, func(p model.PhaseRunRecord) bool { return p.TestSize != "" })
+	if len(workflow.TestSizes) == 0 && len(workflow.GateTestSizes) == 0 && !declared {
+		return nil
+	}
+	for _, p := range phases {
+		size := p.EffectiveTestSize()
+		if p.TestSizeFinal {
+			size += " (last phase)"
+		}
+		if _, err := fmt.Fprintf(w, "Test size: %s: %s\n", p.Name, size); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func printSkippedPhases(w io.Writer, skipped []string) error {
