@@ -116,6 +116,9 @@ func dirLink(t *testing.T, target, link string) {
 }
 
 func TestFingerprintDetectsChanges(t *testing.T) {
+	if formatName != "reifu-verify-state/2" {
+		t.Fatalf("format = %q", formatName)
+	}
 	root := newRepo(t)
 	in := testInputs(t)
 	var o Options
@@ -172,6 +175,11 @@ func TestFingerprintDetectsChanges(t *testing.T) {
 		{name: "identity moved from homes to users", change: func(t *testing.T, in *Inputs) {
 			in.Identity = scan.Identity{Homes: []string{"/home/a", "/home/b"}, Users: []string{"", "bob"}}
 		}},
+		// The resolved test size (spec 043 §2.5): a small pass must not
+		// skip a medium (full) verification.
+		{name: "test size small", change: func(t *testing.T, in *Inputs) { in.TestSize = "small" }},
+		{name: "test size medium", change: func(t *testing.T, in *Inputs) { in.TestSize = "medium" }},
+		{name: "test size cleared", change: func(t *testing.T, in *Inputs) { in.TestSize = "" }},
 	}
 	for _, step := range steps {
 		t.Run(step.name, func(t *testing.T) {

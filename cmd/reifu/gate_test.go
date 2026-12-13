@@ -69,6 +69,24 @@ func TestGateCLI(t *testing.T) {
 	}
 	out, _ = s.run(0, "status")
 	contains(t, out, "gate: approved")
+
+	// gate_test_sizes are part of the gate: shown, reported and approved.
+	master = s.read(".reifu.jsonc")
+	s.write(".reifu.jsonc", strings.Replace(master, `"step_timeout":"60m"`, `"step_timeout":"60m","gate_test_sizes":{"medium":[["npm","run","test:medium"]]}`, 1))
+	out, _ = s.run(0, "gate", "--json")
+	contains(t, out, `"gate_test_sizes"`)
+	report = model.GateStatus{}
+	parseCLIJSON(t, out, &report)
+	if report.IsApproved || len(report.Gate.TestSizes["medium"]) != 1 || model.CommandLine(report.Gate.TestSizes["medium"][0]) != "npm run test:medium" ||
+		report.Approved == nil || report.Approved.TestSizes != nil {
+		t.Fatalf("gate with sizes = %s", out)
+	}
+	out, _ = s.run(0, "gate")
+	contains(t, out, `gate: not approved (run "reifu gate approve")`)
+	contains(t, out, "  npm run test:e2e --headed\n  (medium) npm run test:medium\n")
+	out, _ = s.run(0, "gate", "approve")
+	contains(t, out, "gate: approved")
+	contains(t, out, "  (medium) npm run test:medium")
 }
 
 func TestGateCLIPresetsWithoutGate(t *testing.T) {

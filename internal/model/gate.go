@@ -34,15 +34,20 @@ type Gate struct {
 	Steps   [][]string `json:"gate_steps"`
 	Retries int        `json:"gate_retries"`
 	Timeout string     `json:"gate_timeout"`
+	// TestSizes are workflow.gate_test_sizes (spec 043 §2.7). An approval
+	// recorded before they existed has none.
+	TestSizes TestSizes `json:"gate_test_sizes,omitempty"`
 }
 
 // Empty reports whether no gate command is configured.
-func (g Gate) Empty() bool { return len(g.Steps) == 0 }
+func (g Gate) Empty() bool { return len(g.Steps) == 0 && len(g.TestSizes) == 0 }
 
-// Equal compares the commands and limits exactly.
+// Equal compares the commands and limits exactly; nil and empty test sizes
+// are equal.
 func (g Gate) Equal(other Gate) bool {
 	return g.Retries == other.Retries && g.Timeout == other.Timeout &&
-		slices.EqualFunc(g.Steps, other.Steps, func(a, b []string) bool { return slices.Equal(a, b) })
+		slices.EqualFunc(g.Steps, other.Steps, func(a, b []string) bool { return slices.Equal(a, b) }) &&
+		g.TestSizes.Equal(other.TestSizes)
 }
 
 // TimeoutDuration parses the normalized timeout.
@@ -74,6 +79,7 @@ func (c ReifuConfig) Gate() Gate {
 	for _, step := range c.Workflow.GateSteps {
 		gate.Steps = append(gate.Steps, slices.Clone(step))
 	}
+	gate.TestSizes = c.Workflow.GateTestSizes.Clone()
 	if c.Workflow.GateRetries != nil {
 		gate.Retries = *c.Workflow.GateRetries
 	}

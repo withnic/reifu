@@ -194,6 +194,11 @@ type WorkflowModel struct {
 	// CacheDirs names language caches the Codex sandbox may write, chosen
 	// from the fixed CacheDirProbes table (spec 042).
 	CacheDirs []string `json:"cache_dirs,omitempty"`
+	// TestSizes are the tests `reifu hook verify` runs after verify_steps,
+	// and GateTestSizes the tests the gate runs after gate_steps (approved
+	// with the gate), by size (spec 043).
+	TestSizes     TestSizes `json:"test_sizes,omitempty"`
+	GateTestSizes TestSizes `json:"gate_test_sizes,omitempty"`
 }
 type CommandStep struct {
 	Step string `json:"step"`
@@ -355,6 +360,9 @@ func (c ReifuConfig) Validate() error {
 		}
 	}
 	if err := c.Workflow.validateCacheDirs(); err != nil {
+		return err
+	}
+	if err := c.Workflow.validateTestSizes(); err != nil {
 		return err
 	}
 	return nil

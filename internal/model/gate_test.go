@@ -1,7 +1,9 @@
 package model
 
 import (
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -65,5 +67,63 @@ func TestGateValidation(t *testing.T) {
 	base.Workflow = WorkflowModel{GateSteps: [][]string{{"npm", "run", "test:e2e"}}, GateRetries: &nine, GateTimeout: "2h", StepTimeout: "24h"}
 	if err := base.Validate(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestGateTestSizes(t *testing.T) {
+	e2e := TestSizes{"medium": {{"npm", "run", "test:e2e"}}}
+	c := ReifuConfig{Workflow: WorkflowModel{GateTestSizes: e2e}}
+	g := c.Gate()
+	if g.Empty() || len(g.Steps) != 0 || !g.TestSizes.Equal(e2e) {
+		t.Fatalf("gate with sizes only: %+v", g)
+	}
+	// The gate copies the sizes.
+	c.Workflow.GateTestSizes["medium"][0][2] = "test"
+	if !g.TestSizes.Equal(TestSizes{"medium": {{"npm", "run", "test:e2e"}}}) {
+		t.Fatalf("the gate shares the config's sizes: %+v", g.TestSizes)
+	}
+	var plain ReifuConfig
+	if g.Equal(plain.Gate()) || plain.Gate().Equal(g) {
+		t.Fatal("sizes do not change the gate")
+	}
+	other := ReifuConfig{Workflow: WorkflowModel{GateTestSizes: TestSizes{"medium": {{"npm", "run", "test:e2e", "--headed"}}}}}
+	if g.Equal(other.Gate()) {
+		t.Fatal("different size commands are equal")
+	}
+	moved := ReifuConfig{Workflow: WorkflowModel{GateTestSizes: TestSizes{"large": {{"npm", "run", "test:e2e"}}}}}
+	if g.Equal(moved.Gate()) {
+		t.Fatal("different sizes are equal")
+	}
+	// "gate_test_sizes": {} is the same as no key.
+	var braces ReifuConfig
+	if err := json.Unmarshal([]byte(`{"workflow": {"gate_steps": [["go", "test"]], "gate_test_sizes": {}}}`), &braces); err != nil {
+		t.Fatal(err)
+	}
+	bg := braces.Gate()
+	if bg.TestSizes != nil {
+		t.Fatalf("empty sizes not normalized: %#v", bg.TestSizes)
+	}
+	withEmpty := bg
+	withEmpty.TestSizes = TestSizes{}
+	noKey := ReifuConfig{Workflow: WorkflowModel{GateSteps: [][]string{{"go", "test"}}}}.Gate()
+	if !withEmpty.Equal(noKey) || !noKey.Equal(withEmpty) || !bg.Equal(noKey) {
+		t.Fatal("nil and empty sizes differ")
+	}
+	if !(Gate{TestSizes: TestSizes{}}).Empty() {
+		t.Fatal("empty sizes make the gate non-empty")
+	}
+	data, err := json.Marshal(noKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "gate_test_sizes") {
+		t.Fatalf("empty sizes written: %s", data)
+	}
+	data, err = json.Marshal(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"gate_test_sizes":{"medium":[["npm","run","test:e2e"]]}`) {
+		t.Fatalf("sizes not written: %s", data)
 	}
 }
