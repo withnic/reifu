@@ -37,6 +37,9 @@ func TestHelperGateProcess(t *testing.T) {
 		time.Sleep(10 * time.Second)
 	}
 	if _, err := os.Stat("gate-ok"); err != nil {
+		if helperEnv(env, "REIFU_HELPER_GATE_NOISY") == "1" {
+			fmt.Fprintln(os.Stdout, strings.Repeat("g", 12<<10))
+		}
 		fmt.Fprintln(os.Stdout, "e2e: window did not open")
 		os.Exit(1)
 	}
@@ -691,5 +694,80 @@ func TestRunReviewReceivesPassedGateNotice(t *testing.T) {
 				t.Fatalf("read-only notice = %v, want %v\n%s", hasReadOnlyNotice, !tc.reviewFix, review[0])
 			}
 		})
+	}
+}
+
+// TestRunRecordsPromptMetrics checks T3 of spec 049: phase records and
+// step_started events track AgentCalls and PromptBytes across implement and
+// review steps.
+func TestRunRecordsPromptMetrics(t *testing.T) {
+	t.Parallel()
+	opts, progress := fixture(t, true)
+	opts.Phase = "01_alpha"
+	var stepPromptSum int64
+	var stepEvents int
+	opts.EventSink = func(ev model.RunEvent) {
+		if ev.Type == model.EventStepStarted && (ev.Step == implementStep || ev.Step == reviewStep) {
+			stepEvents++
+			stepPromptSum += ev.PromptBytes
+		}
+	}
+	res, err := Run(context.Background(), opts)
+	if err != nil {
+		t.Fatalf("Run failed: %v\n%s", err, progress)
+	}
+	if len(res.State.Phases) != 1 {
+		t.Fatalf("phases = %d, want 1", len(res.State.Phases))
+	}
+	p := res.State.Phases[0]
+	if p.AgentCalls != 2 || stepEvents != 2 || p.PromptBytes <= 0 || p.PromptBytes != stepPromptSum {
+		t.Fatalf("metrics: calls=%d stepEvents=%d bytes=%d sum=%d", p.AgentCalls, stepEvents, p.PromptBytes, stepPromptSum)
+	}
+}
+
+// TestSlimRetryPrompts checks T4 of spec 049: gate_fix omits review lessons and
+// bounds attached gate failure output to gateOutputBytes (8 KiB).
+func TestSlimRetryPrompts(t *testing.T) {
+	t.Parallel()
+	opts, progress := fixture(t, true)
+	const lessonMarker = "UNIQUE_SPEC049_LESSON_MARKER"
+	put(t, opts.Root, CodeLessonsPath, "- "+lessonMarker+"\n")
+	promptLog := filepath.Join(t.TempDir(), "prompts.log")
+	setAgentsEnv(&opts.Config, "REIFU_HELPER_PROMPT_LOG", promptLog)
+	opts.Phase = "01_alpha"
+	opts.AllowDirty = true
+	opts.NoReview = true
+	exe, err := filepath.Abs(os.Args[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts.Config.Workflow.GateSteps = [][]string{{
+		exe, "-test.run=^TestHelperGateProcess$", "--",
+		"--env", "REIFU_HELPER_GATE=1",
+		"--env", "REIFU_HELPER_GATE_NOISY=1",
+	}}
+	opts.GateApproved = func() (model.Gate, bool, error) { return opts.Config.Gate(), true, nil }
+	res, err := Run(context.Background(), opts)
+	if err != nil {
+		t.Fatalf("Run failed: %v\n%s", err, progress)
+	}
+	if p := res.State.Phases[0]; p.GateAttempts != 1 || p.AgentCalls != 2 {
+		t.Fatalf("phase = %+v, want 1 gate attempt and 2 agent calls", p)
+	}
+	implPrompts, _, _ := readPromptLog(t, promptLog)
+	if len(implPrompts) != 2 {
+		t.Fatalf("implement prompts = %d, want 2 (initial + gate fix)", len(implPrompts))
+	}
+	if !strings.Contains(implPrompts[0], lessonMarker) {
+		t.Fatal("initial implement prompt missing lessons")
+	}
+	if strings.Contains(implPrompts[1], lessonMarker) {
+		t.Fatal("gate_fix prompt should omit review lessons")
+	}
+	if !strings.Contains(implPrompts[1], "e2e: window did not open") {
+		t.Fatal("gate_fix prompt missing tail error line")
+	}
+	if strings.Contains(implPrompts[1], strings.Repeat("g", gateOutputBytes+1)) {
+		t.Fatalf("gate_fix prompt exceeded %d-byte output bound", gateOutputBytes)
 	}
 }

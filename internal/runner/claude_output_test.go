@@ -247,3 +247,35 @@ func TestClaudeStreamRun(t *testing.T) {
 		})
 	}
 }
+
+// TestClaudeOutputParserUsage checks T2 of spec 049: result.usage is extracted
+// when present and omitted when absent.
+func TestClaudeOutputParserUsage(t *testing.T) {
+	t.Parallel()
+
+	t.Run("with_usage", func(t *testing.T) {
+		t.Parallel()
+		var out bytes.Buffer
+		p := newClaudeOutputParser(implementStep, AgentCommand{Name: "claude"}, &out)
+		_, _ = p.Write([]byte(`{"type":"result","subtype":"success","is_error":false,"result":"done","usage":{"input_tokens":120,"output_tokens":45,"cache_read_input_tokens":900,"cache_creation_input_tokens":30}}` + "\n"))
+		outcome := p.finish()
+		if outcome.Err != nil {
+			t.Fatalf("unexpected err: %v", outcome.Err)
+		}
+		if outcome.Usage == nil || outcome.Usage.InputTokens != 120 || outcome.Usage.OutputTokens != 45 ||
+			outcome.Usage.CacheReadInputTokens != 900 || outcome.Usage.CacheCreationInputTokens != 30 {
+			t.Fatalf("usage = %+v", outcome.Usage)
+		}
+	})
+
+	t.Run("without_usage", func(t *testing.T) {
+		t.Parallel()
+		var out bytes.Buffer
+		p := newClaudeOutputParser(implementStep, AgentCommand{Name: "claude"}, &out)
+		_, _ = p.Write([]byte(`{"type":"result","subtype":"success","is_error":false,"result":"done"}` + "\n"))
+		outcome := p.finish()
+		if outcome.Err != nil || outcome.Usage != nil {
+			t.Fatalf("outcome = %+v", outcome)
+		}
+	})
+}

@@ -115,15 +115,16 @@ func usesClaudeStream(a AgentCommand) bool {
 }
 
 type claudeEvent struct {
-	Type              string          `json:"type"`
-	Subtype           string          `json:"subtype"`
-	Message           json.RawMessage `json:"message"`
-	ToolName          string          `json:"tool_name"`
-	ToolUseID         string          `json:"tool_use_id"`
-	DecisionReason    string          `json:"decision_reason_type"`
-	IsError           bool            `json:"is_error"`
-	Result            string          `json:"result"`
-	PermissionDenials []claudeDenial  `json:"permission_denials"`
+	Type              string            `json:"type"`
+	Subtype           string            `json:"subtype"`
+	Message           json.RawMessage   `json:"message"`
+	ToolName          string            `json:"tool_name"`
+	ToolUseID         string            `json:"tool_use_id"`
+	DecisionReason    string            `json:"decision_reason_type"`
+	IsError           bool              `json:"is_error"`
+	Result            string            `json:"result"`
+	PermissionDenials []claudeDenial    `json:"permission_denials"`
+	Usage             *model.TokenUsage `json:"usage,omitempty"`
 }
 
 type claudeDenial struct {
@@ -363,6 +364,10 @@ func (p *claudeOutputParser) finish() agyOutputOutcome {
 	}
 	if p.result != nil {
 		outcome.Response = p.result.Result
+		if !p.result.Usage.Empty() {
+			u := *p.result.Usage
+			outcome.Usage = &u
+		}
 	}
 	refused := outcome.collectDenials("claude")
 	switch {

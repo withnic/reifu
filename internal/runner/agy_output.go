@@ -92,6 +92,7 @@ type agyOutputOutcome struct {
 	HasStructuredResponse bool
 	// Response is the final answer without progress or tool lines.
 	Response string
+	Usage    *model.TokenUsage
 }
 
 // agyOutputParser consumes stdout from `agy --output-format stream-json` or
