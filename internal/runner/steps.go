@@ -431,6 +431,10 @@ func (e *execution) reviewLoop(ctx context.Context, i int, p *model.PhaseRunReco
 	}
 }
 
+// reviewFeedbackBytes bounds the tail of a review report attached to retry
+// prompts (spec 049).
+const reviewFeedbackBytes = 8 << 10
+
 func (e *execution) fixReview(ctx context.Context, i int, p *model.PhaseRunRecord, output []byte, retries int) error {
 	prompt, err := readText(e.Root, p.File)
 	if err != nil {
@@ -438,7 +442,7 @@ func (e *execution) fixReview(ctx context.Context, i int, p *model.PhaseRunRecor
 	}
 	prompt = fmt.Appendf(prompt, "\n\n---\n\n## レビュー差し戻し（%d / %d 回目）\n\n", p.ReviewAttempts, e.run.ReviewRetries)
 	prompt = append(prompt, "以下のレビュー指摘を確認し、必要な修正を行ってください。テストの削除・緩和・スキップは禁止です。\n\n### レビュー出力（末尾）\n\n"...)
-	prompt = append(prompt, lastBytes(output, 16<<10)...)
+	prompt = append(prompt, lastBytes(output, reviewFeedbackBytes)...)
 	log, err := e.openPhaseLog(p)
 	if err != nil {
 		return err
@@ -552,9 +556,14 @@ func (e *execution) agentWithAnswer(ctx context.Context, i int, p *model.PhaseRu
 		}
 		instruction += e.codexScope.codexCacheNotice(a)
 	}
-	prompt, err := e.withLessons(codeLessons, prompt, step == reviewFixStep || (step == reviewStep && e.run.ReviewFix))
-	if err != nil {
-		return false, err
+	// Gate-fix retries fix a concrete gate failure log and can run up to 9
+	// times, so skip re-attaching review lessons on those steps (spec 049).
+	if !strings.HasSuffix(step, "_gate_fix") {
+		var err error
+		prompt, err = e.withLessons(codeLessons, prompt, step == reviewFixStep || (step == reviewStep && e.run.ReviewFix))
+		if err != nil {
+			return false, err
+		}
 	}
 	// Every phase step (implement, review, review_fix and their gate fixes)
 	// comes through here and runs at the phase's test size (spec 043 §2.6).
@@ -644,6 +653,11 @@ func (e *execution) agentWithEnv(ctx context.Context, i int, p *model.PhaseRunRe
 		prompt = withPromptAddition(prompt, a.Name, e.promptAdditions[a.Name])
 	}
 	prompt = append(prompt, instruction...)
+	promptBytes := int64(len(prompt))
+	if p != nil {
+		p.PromptBytes += promptBytes
+		p.AgentCalls++
+	}
 	e.warnReadOnlyCaches(a)
 	var cmdArgs []string
 	var stdin io.Reader
@@ -666,6 +680,7 @@ func (e *execution) agentWithEnv(ctx context.Context, i int, p *model.PhaseRunRe
 	event := e.phaseEvent(model.EventStepStarted, i, p)
 	event.Step, event.Agent, event.Path = step, a.Name, path
 	event.Attempt = attempt
+	event.PromptBytes = promptBytes
 	if a.IsCustom {
 		event.Warning = fmt.Sprintf("executing custom agent %q: %q", a.Name, a.Argv)
 		fmt.Fprintf(e.Progress, "warning: %s\n", event.Warning)
@@ -755,6 +770,12 @@ func (e *execution) agentWithEnv(ctx context.Context, i int, p *model.PhaseRunRe
 		outcome := parser.finish()
 		if answer != nil {
 			answer.response = outcome.Response
+		}
+		if p != nil && !outcome.Usage.Empty() {
+			if p.Usage == nil {
+				p.Usage = &model.TokenUsage{}
+			}
+			p.Usage.Add(outcome.Usage)
 		}
 		recordErr = e.recordPhaseCommands(p, step, outcome.Commands)
 		if len(outcome.DeniedCommands) != 0 {

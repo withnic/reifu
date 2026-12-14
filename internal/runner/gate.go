@@ -21,8 +21,8 @@ import (
 )
 
 // gateOutputBytes is how much of a failed gate's output goes into the fix
-// prompt.
-const gateOutputBytes = 16 << 10
+// prompt (spec 049).
+const gateOutputBytes = 8 << 10
 
 // GateUnapprovedError refuses a run whose gate differs from the approval.
 type GateUnapprovedError struct {

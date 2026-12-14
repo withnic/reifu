@@ -137,3 +137,44 @@ func TestRunDryRunTestSize(t *testing.T) {
 		})
 	}
 }
+
+// TestFormatRunMetrics checks T1 of spec 049: TokenUsage aggregation and the
+// one-line run metrics summary.
+func TestFormatRunMetrics(t *testing.T) {
+	t.Parallel()
+
+	if got := formatRunMetrics(nil); got != "" {
+		t.Fatalf("empty phases = %q, want empty", got)
+	}
+	if got := formatRunMetrics([]model.PhaseRunRecord{{Name: "01_a"}}); got != "" {
+		t.Fatalf("zero calls = %q, want empty", got)
+	}
+
+	got := formatRunMetrics([]model.PhaseRunRecord{
+		{Name: "01_a", AgentCalls: 2, PromptBytes: 512, ReviewAttempts: 1},
+		{Name: "02_b", AgentCalls: 1, PromptBytes: 256, GateAttempts: 2},
+	})
+	want := "Metrics: 3 agent calls, 768 B prompts (retries: review 1, gate 2)"
+	if got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+
+	got = formatRunMetrics([]model.PhaseRunRecord{
+		{
+			Name:        "01_a",
+			AgentCalls:  2,
+			PromptBytes: 10 << 10,
+			Usage:       &model.TokenUsage{InputTokens: 1000, OutputTokens: 250, CacheReadInputTokens: 4000},
+		},
+		{
+			Name:        "02_b",
+			AgentCalls:  1,
+			PromptBytes: 2 << 10,
+			Usage:       &model.TokenUsage{InputTokens: 200, OutputTokens: 50, CacheCreationInputTokens: 300},
+		},
+	})
+	want = "Metrics: 3 agent calls, 12.0 KiB prompts, tokens in 1200 / out 300 / cache_read 4000 / cache_write 300 (retries: review 0, gate 0)"
+	if got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}

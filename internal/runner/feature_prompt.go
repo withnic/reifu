@@ -149,7 +149,7 @@ func (f *featureExecution) reviewPrompt(ctx context.Context) (string, error) {
 }
 
 func featureFixPrompt(review, report string, attempt, retries int) string {
-	return fmt.Sprintf("%s\n\n## 差し戻し修正（%d/%d）\n\n%s\n", review, attempt, retries, lastBytes([]byte(report), 16<<10))
+	return fmt.Sprintf("%s\n\n## 差し戻し修正（%d/%d）\n\n%s\n", review, attempt, retries, lastBytes([]byte(report), reviewFeedbackBytes))
 }
 
 func featureMarkdownIn(file, dir string) bool {

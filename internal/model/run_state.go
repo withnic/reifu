@@ -239,9 +239,36 @@ type RunEvent struct {
 	Plan           *RunPlan          `json:"plan,omitempty"`
 	State          *RunState         `json:"state,omitempty"`
 
-	Errors     int            `json:"errors,omitempty"`
-	Warnings   *int           `json:"warnings,omitempty"`
-	RuleCounts map[string]int `json:"rule_counts,omitempty"`
+	Errors      int            `json:"errors,omitempty"`
+	Warnings    *int           `json:"warnings,omitempty"`
+	RuleCounts  map[string]int `json:"rule_counts,omitempty"`
+	PromptBytes int64          `json:"prompt_bytes,omitempty"`
+}
+
+// TokenUsage aggregates structured token counts reported by agents such as
+// Claude stream-json (spec 049).
+type TokenUsage struct {
+	InputTokens              int64 `json:"input_tokens,omitempty"`
+	OutputTokens             int64 `json:"output_tokens,omitempty"`
+	CacheReadInputTokens     int64 `json:"cache_read_input_tokens,omitempty"`
+	CacheCreationInputTokens int64 `json:"cache_creation_input_tokens,omitempty"`
+}
+
+func (u *TokenUsage) Empty() bool {
+	if u == nil {
+		return true
+	}
+	return u.InputTokens <= 0 && u.OutputTokens <= 0 && u.CacheReadInputTokens <= 0 && u.CacheCreationInputTokens <= 0
+}
+
+func (u *TokenUsage) Add(other *TokenUsage) {
+	if u == nil || other == nil {
+		return
+	}
+	u.InputTokens += other.InputTokens
+	u.OutputTokens += other.OutputTokens
+	u.CacheReadInputTokens += other.CacheReadInputTokens
+	u.CacheCreationInputTokens += other.CacheCreationInputTokens
 }
 
 type WorktreeSnapshot struct {
@@ -289,6 +316,11 @@ type PhaseRunRecord struct {
 	GateCommand  string `json:"gate_command,omitempty"`
 	// Timeout is the step timeout that stopped the phase (failure_kind timeout).
 	Timeout string `json:"timeout,omitempty"`
+	// PromptBytes, AgentCalls, and Usage track prompt size and token usage for
+	// this phase (spec 049).
+	PromptBytes int64       `json:"prompt_bytes,omitempty"`
+	AgentCalls  int         `json:"agent_calls,omitempty"`
+	Usage       *TokenUsage `json:"usage,omitempty"`
 }
 
 // HasSavedReviewSettings distinguishes old checkpoints from a saved zero retry limit.

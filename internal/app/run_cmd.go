@@ -356,6 +356,11 @@ func (c CLI) printRunSummary(root string, run model.RunState, runErr error) erro
 		if err := c.printPhaseTable(run.Phases); err != nil {
 			return err
 		}
+		if line := formatRunMetrics(run.Phases); line != "" {
+			if _, err := fmt.Fprintln(c.Stdout, line); err != nil {
+				return err
+			}
+		}
 	}
 	if run.FinalReviewVerdict != "" {
 		if _, err := fmt.Fprintf(c.Stdout, "Final review: %s (%s/final/final_review.md)\n", run.FinalReviewVerdict, run.RunDir); err != nil {
@@ -461,4 +466,44 @@ func printSkippedPhases(w io.Writer, skipped []string) error {
 	}
 	_, err := fmt.Fprintf(w, "スキップ: 完了済み %d 件（%s。再実行するには --force）\n", len(skipped), runner.FormatSkippedPhases(skipped))
 	return err
+}
+
+func formatRunMetrics(phases []model.PhaseRunRecord) string {
+	var calls, reviewRetries, gateRetries int
+	var promptBytes int64
+	var usage model.TokenUsage
+	for _, p := range phases {
+		calls += p.AgentCalls
+		promptBytes += p.PromptBytes
+		reviewRetries += p.ReviewAttempts
+		gateRetries += p.GateAttempts
+		usage.Add(p.Usage)
+	}
+	if calls == 0 {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "Metrics: %d agent calls, %s prompts", calls, formatByteSize(promptBytes))
+	if !usage.Empty() {
+		fmt.Fprintf(&b, ", tokens in %d / out %d", usage.InputTokens, usage.OutputTokens)
+		if usage.CacheReadInputTokens > 0 {
+			fmt.Fprintf(&b, " / cache_read %d", usage.CacheReadInputTokens)
+		}
+		if usage.CacheCreationInputTokens > 0 {
+			fmt.Fprintf(&b, " / cache_write %d", usage.CacheCreationInputTokens)
+		}
+	}
+	fmt.Fprintf(&b, " (retries: review %d, gate %d)", reviewRetries, gateRetries)
+	return b.String()
+}
+
+func formatByteSize(n int64) string {
+	switch {
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1f MiB", float64(n)/(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%.1f KiB", float64(n)/(1<<10))
+	default:
+		return fmt.Sprintf("%d B", n)
+	}
 }

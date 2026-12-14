@@ -623,7 +623,8 @@ func TestFeaturePromptMentionsTestSizes(t *testing.T) {
 	for rel, phrases := range map[string][]string{
 		addFeaturePrompt: {"種別（Small／Medium／Large／手動）", "以前の「単体」は多くが Small", "`reifu hook verify --size large`",
 			"`* **テスト**: small`、`medium`、`full`", "`workflow.test_sizes`", "書かなければ `full` と同じ", "`large` は書けない",
-			"最後のフェーズで reifu が回す", "テストの仕組みそのもの"},
+			"最後のフェーズで reifu が回す", "テストの仕組みそのもの",
+			"Core ロジック（`* **テスト**: small`）と CLI・外部配線／結合テスト（`* **テスト**: medium`）を別フェーズに分け"},
 		specReviewPrompt: {"種別（Small／Medium／Large／手動）", "Small になっていないか", "`* **テスト**:`",
 			"Medium のテストを割り当てたフェーズが `small` になっていないか", "いつ・誰が回すか"},
 		reviewPrompt: {"種別どおりの大きさ", "Small のテストが子プロセス・Git・ネットワークを使っていないか", "`testing.Short()`",

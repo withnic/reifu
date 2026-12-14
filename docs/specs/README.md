@@ -58,3 +58,4 @@
 | 046 | `046_prompt_token_budget.md` | プロンプト肥大化防止（`featureInventory` 制限・`lessons` 推奨上限警告・仕様索引） |
 | 047 | `047_parallel_tests_and_default_gate_linters.md` | テスト並列化ガイドとプリセット既定ゲート（リンター）の追加 |
 | 048 | `048_gate_tests_and_review_reuse.md` | プリセット既定ゲートへのフェーズ別テスト組み込みと指摘のみレビューの再実行抑止 |
+| 049 | `049_metrics_and_slim_retries.md` | プロンプトサイズ・トークン使用量の可視化、差し戻しプロンプトのスリム化、Small 優先フェーズ分割指針 |

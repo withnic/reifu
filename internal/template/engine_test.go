@@ -1264,7 +1264,8 @@ func TestPresetTestSizes(t *testing.T) {
 func checkTestSizeDocs(t *testing.T, name string, files map[string][]byte, guide []byte) {
 	t.Helper()
 	addFeature := []string{"種別（Small／Medium／Large／手動）", "以前の「単体」は多くが Small", "`reifu hook verify --size large`",
-		"`* **テスト**: small`、`medium`、`full`", "`workflow.test_sizes`", "書かなければ `full` と同じ", "`large` は書けない", "最後のフェーズで reifu が回す"}
+		"`* **テスト**: small`、`medium`、`full`", "`workflow.test_sizes`", "書かなければ `full` と同じ", "`large` は書けない", "最後のフェーズで reifu が回す",
+		"Core ロジック（`* **テスト**: small`）と CLI・外部配線／結合テスト（`* **テスト**: medium`）を別フェーズに分け"}
 	for path, phrases := range map[string][]string{
 		"prompts/add_feature.md": addFeature,
 		"prompts/spec_review.md": {"種別（Small／Medium／Large／手動）", "子プロセス・Git・ローカルのサーバーを使うのに Small になっていないか",
@@ -1273,7 +1274,8 @@ func checkTestSizeDocs(t *testing.T, name string, files map[string][]byte, guide
 			"`workflow.verify_steps`・`workflow.test_sizes`・`workflow.gate_test_sizes`", "`* **テスト**:`", "検証を弱めていないか",
 			"`reifu` のゲートで直前に通過済みのコマンドがプロンプトに記載されていれば再実行しない"},
 		"prompts/phase0.md": {"Small（1 プロセスの中でメモリか一時ディレクトリだけ）", "Medium（", "Large（", "「テストの大きさ」の規約",
-			"`* **テスト**: small`・`medium`・`full`", "`workflow.test_sizes`"},
+			"`* **テスト**: small`・`medium`・`full`", "`workflow.test_sizes`",
+			"Core ロジック（`small`）と CLI・外部配線／結合テスト（`medium`）を別フェーズに分け"},
 		"prompts/README.md":              {"`workflow.gate_steps`", "`workflow.gate_test_sizes`", "`reifu gate approve` で承認"},
 		"docs/design/03_architecture.md": {"1. **Small**", "2. **Medium**", "3. **Large**", "`workflow.verify_steps` に続けてフェーズの大きさの `workflow.test_sizes` のコマンドを回す"},
 		"CORE.md":                        {"`workflow.test_sizes` があれば、自分で回すテストもフェーズの大きさまでに留める"},

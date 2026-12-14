@@ -167,6 +167,7 @@ func TestRunSummaryOutput(t *testing.T) {
 		contains(t, out, "Run dir: .reifu/runs/"+runID)
 		contains(t, out, "01_first")
 		contains(t, out, "02_second")
+		contains(t, out, "Metrics: 4 agent calls,")
 		assertAbsent(t, "normal run output", out+"\n"+stderr,
 			markerImplStdout, markerImplStderr, markerReviewStdout, markerReviewStderr,
 			"warning: executing custom agent", "starting 01_first", "... running")
@@ -186,7 +187,7 @@ func TestRunSummaryOutput(t *testing.T) {
 		contains(t, out, "Run dir: .reifu/runs/"+noopID)
 		contains(t, out, "スキップ: 完了済み 2 件")
 		assertAbsent(t, "unchanged run output", out+"\n"+stderr,
-			markerImplStdout, markerImplStderr, markerReviewStdout, markerReviewStderr)
+			"Metrics:", markerImplStdout, markerImplStderr, markerReviewStdout, markerReviewStderr)
 	})
 
 	t.Run("resume", func(t *testing.T) {
