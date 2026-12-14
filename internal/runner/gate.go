@@ -7,11 +7,14 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/withnic/reifu/internal/fsx"
 	"github.com/withnic/reifu/internal/model"
 	"github.com/withnic/reifu/internal/sysenv"
 	"github.com/withnic/reifu/internal/template"
@@ -289,7 +292,44 @@ func (e *execution) runGate(ctx context.Context, i int, p *model.PhaseRunRecord,
 	return nil, nil
 }
 
+// resolveGateCommand resolves relative path commands (such as ./gradlew)
+// within root and matches Windows .bat/.cmd/.exe wrappers when no extension is
+// given (spec 047 §2.3). Bare command names and absolute paths pass through.
+func resolveGateCommand(root, raw, goos string) (string, bool, error) {
+	if filepath.IsAbs(raw) || !strings.ContainsAny(raw, `/\:`) {
+		return raw, false, nil
+	}
+	if err := fsx.ValidateWithinRoot(root, raw); err != nil {
+		return "", false, err
+	}
+	normalized := strings.ReplaceAll(raw, `\`, "/")
+	resolved := filepath.Join(root, filepath.FromSlash(normalized))
+	if goos == "windows" && filepath.Ext(resolved) == "" {
+		for _, ext := range []string{".bat", ".cmd", ".exe"} {
+			if err := fsx.ValidateWithinRoot(root, raw+ext); err != nil {
+				return "", false, err
+			}
+			candidate := filepath.Join(root, filepath.FromSlash(normalized+ext))
+			if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() {
+				return candidate, true, nil
+			}
+		}
+	}
+	return resolved, true, nil
+}
+
 func (e *execution) runGateCommand(ctx context.Context, i int, p *model.PhaseRunRecord, gateStep string, attempt int, argv []string, log io.Writer) (*gateFailure, error) {
+	resolved, local, err := resolveGateCommand(e.Root, argv[0], runtime.GOOS)
+	if err != nil {
+		return nil, fmt.Errorf("resolve gate command %q: %w", argv[0], err)
+	}
+	var factory sysenv.CommandFactory
+	if local {
+		factory, err = sysenv.PrepareCommand(resolved, argv[1:])
+		if err != nil {
+			return nil, fmt.Errorf("prepare gate command %q: %w", argv[0], err)
+		}
+	}
 	command := model.CommandLine(argv)
 	event := e.phaseEvent(model.EventStepStarted, i, p)
 	event.Step, event.GateCommand, event.Attempt = gateStep, command, attempt+1
@@ -310,7 +350,12 @@ func (e *execution) runGateCommand(ctx context.Context, i int, p *model.PhaseRun
 		}
 	}
 	tail := &tailBuffer{}
-	cmd := exec.CommandContext(runCtx, argv[0], argv[1:]...)
+	var cmd *exec.Cmd
+	if factory != nil {
+		cmd = factory(runCtx)
+	} else {
+		cmd = exec.CommandContext(runCtx, resolved, argv[1:]...)
+	}
 	cmd.Dir = e.Root
 	// The gate checks before a commit, so `reifu hook verify` in a gate step
 	// always verifies (spec 038 §2.7). cmd.Environ keeps PWD=<Dir> on

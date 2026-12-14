@@ -158,15 +158,26 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 				if prompt == "prompts/phase0.md" && !strings.Contains(text, "§5 の依存の向きの検査を含める") {
 					t.Errorf("phase0 does not ask Phase 1 to add the dependency check:\n%s", text)
 				}
-				hasGate := strings.Contains(text, "ゲート（`npm run test:e2e`（`medium` 以上のフェーズと最後のフェーズ））を")
-				if hasGate != (name == "ts-electron") {
-					t.Errorf("%s gate text = %v", prompt, hasGate)
+				wantGate := map[string]string{
+					"go-cli":         "ゲート（`go vet ./...`）を",
+					"rust-cli":       "ゲート（`cargo fmt --check`・`cargo clippy --all-targets`）を",
+					"ts-web":         "ゲート（`npm run lint`）を",
+					"ts-electron":    "ゲート（`npm run lint`・`npm run typecheck`・`npm run test:e2e`（`medium` 以上のフェーズと最後のフェーズ））を",
+					"python-uv":      "ゲート（`uv run --project . --no-env-file --locked --isolated --no-default-groups --group reifu-verify ruff format --check .`・`uv run --project . --no-env-file --locked --isolated --no-default-groups --group reifu-verify ruff check .`）を",
+					"kotlin-android": "ゲート（`./gradlew lintDebug`）を",
+				}[name]
+				if wantGate != "" {
+					if !strings.Contains(text, wantGate) {
+						t.Errorf("%s missing gate text %q:\n%s", prompt, wantGate, text)
+					}
+				} else if strings.Contains(text, "さらに reifu はコミットの前にゲート（") {
+					t.Errorf("%s unexpectedly mentions a gate:\n%s", prompt, text)
 				}
 				if strings.Contains(text, "ゲート（`npm run test:e2e`）を") {
 					t.Errorf("%s keeps the gate_steps-only E2E gate text", prompt)
 				}
 			}
-			if gate := cfg.Gate(); gate.Empty() != (name != "ts-electron") || !slices.Contains(cfg.Permissions.DenyCommands, "reifu gate approve*") {
+			if gate := cfg.Gate(); gate.Empty() != (name == "minimal") || !slices.Contains(cfg.Permissions.DenyCommands, "reifu gate approve*") {
 				t.Errorf("gate = %+v, deny = %q", gate, cfg.Permissions.DenyCommands)
 			}
 			if !bytes.Contains(files["CORE.md"], []byte("3 層アーキテクチャ（厳守）")) ||
@@ -369,7 +380,7 @@ func TestPythonUVPreset(t *testing.T) {
 		t.Errorf("test_sizes.small = %q", cfg.Workflow.TestSizes["small"])
 	}
 	if cfg.Hooks.VerifyCommand != "reifu hook verify" || !slices.Equal(cfg.Workflow.RequireFiles, []string{"pyproject.toml"}) ||
-		len(cfg.Workflow.GateSteps) != 0 || cfg.Sandbox.Mode != "workspace-write" || !cfg.Sandbox.NetworkAccess {
+		!slices.EqualFunc(cfg.Workflow.GateSteps, steps, slices.Equal) || cfg.Sandbox.Mode != "workspace-write" || !cfg.Sandbox.NetworkAccess {
 		t.Errorf("unexpected hooks/workflow/sandbox: %+v / %+v / %+v", cfg.Hooks, cfg.Workflow, cfg.Sandbox)
 	}
 	denyPaths := []string{
@@ -1108,6 +1119,7 @@ func TestPresetTestSizes(t *testing.T) {
 		name      string
 		verify    [][]string
 		sizes     model.TestSizes
+		gateSteps [][]string
 		gateSizes model.TestSizes
 		// oldTests are the test commands verify_steps ran before spec 043.
 		oldTests [][]string
@@ -1120,7 +1132,8 @@ func TestPresetTestSizes(t *testing.T) {
 				"medium": {{"go", "test", "./..."}},
 				"large":  {{"go", "test", "-tags", "large", "./..."}},
 			},
-			oldTests: [][]string{{"go", "test", "./..."}},
+			gateSteps: [][]string{{"go", "vet", "./..."}},
+			oldTests:  [][]string{{"go", "test", "./..."}},
 		},
 		{
 			name:   "rust-cli",
@@ -1130,7 +1143,8 @@ func TestPresetTestSizes(t *testing.T) {
 				"medium": {{"cargo", "test"}},
 				"large":  {{"cargo", "test", "--", "--include-ignored"}},
 			},
-			oldTests: [][]string{{"cargo", "test"}},
+			gateSteps: [][]string{{"cargo", "fmt", "--check"}, {"cargo", "clippy", "--all-targets"}},
+			oldTests:  [][]string{{"cargo", "test"}},
 		},
 		{
 			name:   "ts-web",
@@ -1140,6 +1154,7 @@ func TestPresetTestSizes(t *testing.T) {
 				"medium": {{"npm", "test"}, {"npm", "run", "test:medium"}},
 				"large":  {{"npm", "test"}, {"npm", "run", "test:medium"}, {"npm", "run", "test:large"}},
 			},
+			gateSteps: [][]string{{"npm", "run", "lint"}},
 			// hook verify skips the undefined test:medium script, so full runs npm test as before.
 			oldTests: [][]string{{"npm", "test"}, {"npm", "run", "test:medium"}},
 		},
@@ -1151,6 +1166,7 @@ func TestPresetTestSizes(t *testing.T) {
 				"medium": {{"npm", "test"}, {"npm", "run", "test:medium"}},
 				"large":  {{"npm", "test"}, {"npm", "run", "test:medium"}, {"npm", "run", "test:large"}},
 			},
+			gateSteps: [][]string{{"npm", "run", "lint"}, {"npm", "run", "typecheck"}},
 			gateSizes: model.TestSizes{"medium": {{"npm", "run", "test:e2e"}}},
 			oldTests:  [][]string{{"npm", "test"}, {"npm", "run", "test:medium"}},
 		},
@@ -1161,7 +1177,8 @@ func TestPresetTestSizes(t *testing.T) {
 				"small": {with(uv, "pytest", "-m", "not slow")},
 				"large": {with(uv, "--extra", "slow", "pytest")},
 			},
-			oldTests: [][]string{with(uv, "pytest", "-m", "not slow")},
+			gateSteps: [][]string{with(uv, "ruff", "format", "--check", "."), with(uv, "ruff", "check", ".")},
+			oldTests:  [][]string{with(uv, "pytest", "-m", "not slow")},
 		},
 		{
 			name:   "kotlin-android",
@@ -1170,7 +1187,8 @@ func TestPresetTestSizes(t *testing.T) {
 				"small": {{"./gradlew", "testDebugUnitTest"}},
 				"large": {{"./gradlew", "testDebugUnitTest"}, {"./gradlew", "connectedDebugAndroidTest"}},
 			},
-			oldTests: [][]string{{"./gradlew", "testDebugUnitTest"}},
+			gateSteps: [][]string{{"./gradlew", "lintDebug"}},
+			oldTests:  [][]string{{"./gradlew", "testDebugUnitTest"}},
 		},
 		{name: "minimal"},
 	}
@@ -1194,8 +1212,8 @@ func TestPresetTestSizes(t *testing.T) {
 			if !w.GateTestSizes.Equal(tc.gateSizes) {
 				t.Errorf("gate_test_sizes = %q, want %q", w.GateTestSizes, tc.gateSizes)
 			}
-			if len(w.GateSteps) != 0 {
-				t.Errorf("gate_steps = %q, want none", w.GateSteps)
+			if !slices.EqualFunc(w.GateSteps, tc.gateSteps, slices.Equal) {
+				t.Errorf("gate_steps = %q, want %q", w.GateSteps, tc.gateSteps)
 			}
 			for _, step := range w.VerifySteps {
 				for _, steps := range w.TestSizes {
@@ -1305,5 +1323,35 @@ func checkTestSizeDocs(t *testing.T, name string, files map[string][]byte, guide
 		if bytes.Contains(codex, []byte("workflow.gate_steps")) {
 			t.Errorf("ts-electron codex.md still points at workflow.gate_steps:\n%s", codex)
 		}
+	}
+}
+
+// TestPresetParallelTestGuidance checks T1 of spec 047: every preset's CORE.md
+// includes the shared test-isolation / parallelism guidance, and go-cli also
+// instructs calling t.Parallel() on independent tests.
+func TestPresetParallelTestGuidance(t *testing.T) {
+	t.Parallel()
+	presets := Presets{Dir: filepath.Join(t.TempDir(), "presets")}
+	for _, name := range []string{"go-cli", "rust-cli", "ts-web", "ts-electron", "python-uv", "kotlin-android", "minimal"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, cfg, err := presets.Load(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg.Project.Name = "demo"
+			files, err := Render(cfg, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			core := string(files[CorePath])
+			if !strings.Contains(core, "独立・並列に保って速く回す") {
+				t.Errorf("%s CORE.md missing shared parallel test guidance", name)
+			}
+			hasGoParallel := strings.Contains(core, "`t.Parallel()`")
+			if hasGoParallel != (name == "go-cli") {
+				t.Errorf("%s CORE.md t.Parallel() = %v, want %v", name, hasGoParallel, name == "go-cli")
+			}
+		})
 	}
 }

@@ -523,3 +523,90 @@ func TestRunTestSizeEnvAndGate(t *testing.T) {
 		}
 	})
 }
+
+// TestResolveGateCommand checks the Small half of T4 of spec 047: bare commands
+// and absolute paths pass through, escaping relative paths are rejected, and
+// Windows resolves extensionless ./gradlew to gradlew.bat.
+func TestResolveGateCommand(t *testing.T) {
+	t.Parallel()
+
+	t.Run("bare_command", func(t *testing.T) {
+		t.Parallel()
+		got, local, err := resolveGateCommand(t.TempDir(), "go", "windows")
+		if err != nil || local || got != "go" {
+			t.Fatalf("got (%q, %v, %v), want (go, false, nil)", got, local, err)
+		}
+	})
+
+	t.Run("absolute_path", func(t *testing.T) {
+		t.Parallel()
+		abs := filepath.Join(t.TempDir(), "tool")
+		got, local, err := resolveGateCommand(t.TempDir(), abs, "windows")
+		if err != nil || local || got != abs {
+			t.Fatalf("got (%q, %v, %v), want (%q, false, nil)", got, local, err, abs)
+		}
+	})
+
+	t.Run("escaping_relative_rejected", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		for _, bad := range []string{"../gradlew", "sub/../../gradlew", "C:gradlew"} {
+			if got, local, err := resolveGateCommand(root, bad, "windows"); err == nil {
+				t.Errorf("resolveGateCommand(%q) = (%q, %v, nil), want error", bad, got, local)
+			}
+		}
+	})
+
+	t.Run("windows_resolves_bat_wrapper", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		put(t, root, "gradlew.bat", "@echo off\r\n")
+		got, local, err := resolveGateCommand(root, "./gradlew", "windows")
+		want := filepath.Join(root, "gradlew.bat")
+		if err != nil || !local || got != want {
+			t.Fatalf("got (%q, %v, %v), want (%q, true, nil)", got, local, err, want)
+		}
+	})
+
+	t.Run("unix_keeps_relative_script", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		put(t, root, "gradlew", "#!/bin/sh\n")
+		got, local, err := resolveGateCommand(root, "./gradlew", "linux")
+		want := filepath.Join(root, "gradlew")
+		if err != nil || !local || got != want {
+			t.Fatalf("got (%q, %v, %v), want (%q, true, nil)", got, local, err, want)
+		}
+	})
+}
+
+// TestRunGateResolvesLocalCommand checks the Medium half of T4 of spec 047:
+// a gate step using ./gradlew-style relative path executes the local wrapper
+// (.bat on Windows, executable script on Unix).
+func TestRunGateResolvesLocalCommand(t *testing.T) {
+	t.Parallel()
+	opts, progress := fixture(t, true)
+	if runtime.GOOS == "windows" {
+		put(t, opts.Root, "fake-gradlew.bat", "@echo off\r\necho GATE_WRAPPER_%~1\r\n")
+	} else {
+		put(t, opts.Root, "fake-gradlew", "#!/bin/sh\necho GATE_WRAPPER_$1\n")
+		if err := os.Chmod(filepath.Join(opts.Root, "fake-gradlew"), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	opts.Phase = "01_alpha"
+	opts.AllowDirty = true
+	opts.NoReview = true
+	opts.Config.Workflow.GateSteps = [][]string{{"./fake-gradlew", "lintDebug"}}
+	opts.GateApproved = func() (model.Gate, bool, error) { return opts.Config.Gate(), true, nil }
+	res, err := Run(context.Background(), opts)
+	if err != nil {
+		t.Fatalf("Run failed: %v\n%s", err, progress)
+	}
+	if len(res.State.Phases) != 1 || res.State.Phases[0].Status != model.PhaseCompleted {
+		t.Fatalf("phases = %+v, want completed", res.State.Phases)
+	}
+	if !strings.Contains(progress.String(), "GATE_WRAPPER_lintDebug") {
+		t.Fatalf("gate output missing wrapper marker:\n%s", progress.String())
+	}
+}

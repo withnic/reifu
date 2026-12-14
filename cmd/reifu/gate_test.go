@@ -17,19 +17,23 @@ func TestGateCLI(t *testing.T) {
 	s.run(0, "new", root, "--preset", "ts-electron", "--agents", "codex,claude")
 	s.workDir = root
 
-	// The preset's gate is approved by choosing the preset. Its E2E runs as
+	// The preset's gate is approved by choosing the preset: non-destructive
+	// linters run as gate_steps (spec 047) and E2E runs as
 	// gate_test_sizes.medium (spec 043 §2.10).
 	var report model.GateStatus
 	out, _ := s.run(0, "gate", "--json")
 	parseCLIJSON(t, out, &report)
-	if !report.IsApproved || len(report.Gate.Steps) != 0 || len(report.Gate.TestSizes["medium"]) != 1 ||
+	if !report.IsApproved || len(report.Gate.Steps) != 2 ||
+		model.CommandLine(report.Gate.Steps[0]) != "npm run lint" ||
+		model.CommandLine(report.Gate.Steps[1]) != "npm run typecheck" ||
+		len(report.Gate.TestSizes["medium"]) != 1 ||
 		model.CommandLine(report.Gate.TestSizes["medium"][0]) != "npm run test:e2e" ||
 		report.Gate.Retries != 9 || report.Gate.Timeout != "15m0s" || report.Approved == nil || report.ApprovedAt == nil {
 		t.Fatalf("gate = %s", out)
 	}
 	out, _ = s.run(0, "gate")
 	contains(t, out, "gate: approved, retries 9, timeout 15m0s")
-	contains(t, out, "  (medium) npm run test:e2e")
+	contains(t, out, "  npm run lint\n  npm run typecheck\n  (medium) npm run test:e2e")
 	master := s.read(".reifu.jsonc")
 	contains(t, master, `"reifu gate approve*"`)
 	contains(t, master, `"step_timeout":"60m"`)
@@ -39,7 +43,7 @@ func TestGateCLI(t *testing.T) {
 	out, _ = s.run(0, "gate")
 	contains(t, out, `gate: not approved (run "reifu gate approve")`)
 	contains(t, out, "  (medium) npm run test:e2e --headed")
-	contains(t, out, "approved: retries 9, timeout 15m0s\n  (medium) npm run test:e2e\n")
+	contains(t, out, "approved: retries 9, timeout 15m0s\n  npm run lint\n  npm run typecheck\n  (medium) npm run test:e2e\n")
 	out, _ = s.run(0, "status", "--json")
 	var status model.StatusReport
 	parseCLIJSON(t, out, &status)
@@ -116,5 +120,5 @@ func TestGateCLIPresetsWithoutGate(t *testing.T) {
 	s.run(0, "preset", "apply", "ts-electron")
 	out, _ = s.run(0, "gate")
 	contains(t, out, "gate: approved")
-	contains(t, out, "(medium) npm run test:e2e")
+	contains(t, out, "  npm run lint\n  npm run typecheck\n  (medium) npm run test:e2e")
 }

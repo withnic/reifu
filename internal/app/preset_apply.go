@@ -184,7 +184,7 @@ func (c CLI) presetApply(args []string) error {
 			err = run()
 		} else {
 			err = fsx.WithFileLock(root, run)
-			if err == nil && report.Changed {
+			if report.Changed {
 				c.approvePresetGate(root, preset.Gate())
 			}
 		}

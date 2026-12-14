@@ -83,6 +83,10 @@
     "verify_steps": [
       ["npm", "run", "lint"]
     ],
+    // コミット前に reifu がサンドボックスの外で回す非破壊リンター（reifu gate approve の承認対象。仕様 047）
+    "gate_steps": [
+      ["npm", "run", "lint"]
+    ],
     // hook verify が verify_steps のあとに回すテスト（大きさごとに、その大きさ以下を全部回すコマンド。未定義の npm スクリプトは省く。仕様 043）
     "test_sizes": {
       "small": [["npm", "test"]],

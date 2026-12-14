@@ -78,7 +78,11 @@
   },
   "workflow": {
     "step_timeout": "60m",
-    // ゲートが回すテスト（gate_steps は空。reifu gate approve の承認の対象。medium 以上のフェーズと最後のフェーズで回る）
+    // コミット前に reifu がサンドボックスの外で回すゲート（reifu gate approve の承認対象。gate_steps は毎回、gate_test_sizes.medium は medium 以上のフェーズと最後のフェーズで回る）
+    "gate_steps": [
+      ["npm", "run", "lint"],
+      ["npm", "run", "typecheck"]
+    ],
     "gate_test_sizes": {
       "medium": [["npm", "run", "test:e2e"]]
     },

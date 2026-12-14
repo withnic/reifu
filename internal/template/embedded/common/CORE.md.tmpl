@@ -43,6 +43,7 @@
 * **重い検査は必要なときだけ**: `-race` やサニタイザーは並行処理変更時の仕上げ確認のみ。
 * **終わるまで待つ**: フォアグラウンドで終わるまで待ち、バックグラウンドのログを何度も見に行かない。
 * **実時間を待たない**: 長いタイマー・`sleep`・タイムアウトは偽の時計・モック・短い値に差し替え、1 テストを数秒に収める。実時間でしか確かめられないことは自動テストにせず、未確認として理由とともに記録し人の手動確認に回す（エージェントの実機確認も短い設定で数分以内）。
+* **独立・並列に保って速く回す**: テストごとに一時ディレクトリ（`t.TempDir()` / `tmp_path` 等）や動的ポートで隔離し、共有グローバル状態・固定パス・カレントディレクトリや環境変数の書き換えを避けて並列実行できるようにする。
 * **プロジェクトのコマンドを使う**: Development commands のコマンドを使い、`make` / `just` 前提にしない。
 
 ## 5. コードのコメント
@@ -77,6 +78,7 @@
 [[ range .Config.Workflow.GateTestSizes.Names ]]- [[ . ]] — [[ range $i, $s := index $.Config.Workflow.GateTestSizes . ]][[ if $i ]]・[[ end ]]`[[ join $s " " ]]`[[ end ]]
 [[ end ]][[ end ]]
 [[ if eq .Preset "go-cli" ]]* **分け方**: Medium のテストは先頭で `if testing.Short() { t.Skip("medium: starts processes") }` を呼ぶ（共通の補助関数の中で呼べば、それを使うテストがまとめて Medium になる）。Large のテストは `//go:build large` のファイルに置く。
+* **並列実行**: 共有状態（`t.Setenv`・`os.Chdir`・パッケージ変数）を書き換えない独立テスト・サブテストには `t.Parallel()` を付ける。
 [[ else if eq .Preset "rust-cli" ]]* **分け方**: Medium のテストは名前（関数かモジュール）を `medium_` で始める。Large のテストには `#[ignore = "large"]` を付ける。
 * **ビルドの重い結合テスト**: `cargo test -- --skip medium_` はすべてのテストのバイナリをビルドしてから実行を飛ばすだけなので、ビルドの重さは減らない。ビルドの重い結合テスト（`tests/`）は Cargo の feature（例 `medium`。`Cargo.toml` の `[features]` に `medium = []`）の後ろに置き（ファイルの先頭に `#![cfg(feature = "medium")]`）、そのプロジェクトの `workflow.test_sizes.medium` を `cargo test --features medium`（`large` は `cargo test --features medium -- --include-ignored`）にする。
 [[ else if eq .Preset "ts-web" ]]* **分け方**: `npm test` には Small のテストだけを入れ、Medium・Large のテストは `package.json` の `test:medium`・`test:large` のスクリプトに分ける（未定義のスクリプトは `reifu hook verify` が省く）。
