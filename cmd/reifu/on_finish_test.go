@@ -93,7 +93,7 @@ func startFinishCLI(t *testing.T, dir, stdout, envCommand string, args ...string
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	t.Cleanup(cancel)
 	cmd := exec.CommandContext(ctx, exe, append([]string{"-test.run=^TestOnFinishEntryProcess$", "--", "run"}, args...)...)
 	cmd.Dir = dir

@@ -301,7 +301,8 @@ func gitTemplateEnv(absentGlobal string) []string {
 }
 
 func runTemplateGit(dir string, args ...string) error {
-	cmd := exec.Command("git", args...)
+	fullArgs := append([]string{"-c", "gc.auto=0", "-c", "maintenance.auto=false"}, args...)
+	cmd := exec.Command("git", fullArgs...)
 	cmd.Dir = dir
 	cmd.Env = gitTemplateEnv(filepath.Join(filepath.Dir(dir), "absent-git-config"))
 	var stderr bytes.Buffer
@@ -328,6 +329,8 @@ func initEmptyGitTemplate(dir, userName, userEmail string) error {
 		{"user.name", userName},
 		{"user.email", userEmail},
 		{"core.autocrlf", "false"},
+		{"gc.auto", "0"},
+		{"maintenance.auto", "false"},
 	} {
 		if err := runTemplateGit(dir, "config", cfg[0], cfg[1]); err != nil {
 			return err

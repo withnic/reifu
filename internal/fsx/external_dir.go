@@ -91,18 +91,36 @@ func checkWritable(dir string) error {
 	return nil
 }
 
-// resolveOrClean resolves an existing path and otherwise returns it cleaned
-// and absolute, so a directory created later still compares the same.
+// resolveOrClean resolves an existing path or its deepest existing ancestor,
+// attaching any missing suffix so a directory created later still compares the
+// same even under symlinked roots (such as macOS /var -> /private/var).
 func resolveOrClean(path string) string {
-	if _, err := os.Lstat(path); err == nil {
-		if resolved, err := sysenv.ResolvePath(path); err == nil {
-			return filepath.Clean(resolved)
+	cleaned := filepath.Clean(path)
+	if abs, err := filepath.Abs(cleaned); err == nil {
+		cleaned = abs
+	}
+	cur := cleaned
+	var tail []string
+	for {
+		if _, err := os.Lstat(cur); err == nil {
+			if resolved, err := sysenv.ResolvePath(cur); err == nil {
+				parts := make([]string, 0, 1+len(tail))
+				parts = append(parts, filepath.Clean(resolved))
+				for i := len(tail) - 1; i >= 0; i-- {
+					parts = append(parts, tail[i])
+				}
+				return filepath.Join(parts...)
+			}
+			break
 		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			break
+		}
+		tail = append(tail, filepath.Base(cur))
+		cur = parent
 	}
-	if abs, err := filepath.Abs(path); err == nil {
-		return abs
-	}
-	return filepath.Clean(path)
+	return cleaned
 }
 
 // IsWithinDir reports whether path is dir or inside it, resolving existing

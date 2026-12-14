@@ -8,6 +8,8 @@ import (
 	"io"
 	"os"
 	"path"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -256,19 +258,34 @@ func collectReviewFacts(ctx context.Context, root, base string, maxLines int) (r
 // a chunk at a time and stopping once the count exceeds budget. Other kinds of
 // files, such as links, are not read.
 func countUntrackedLines(root, name string, budget int) (lines int, binary bool, err error) {
-	location, err := projectPath(root, name)
-	if err != nil {
-		return 0, false, err
+	portable := strings.ReplaceAll(name, "\\", "/")
+	rel := filepath.FromSlash(portable)
+	if portable == "" || strings.HasPrefix(portable, "/") || strings.Contains(portable, ":") ||
+		strings.ContainsFunc(portable, unicode.IsControl) || slices.Contains(strings.Split(portable, "/"), "..") ||
+		!filepath.IsLocal(rel) || filepath.Clean(rel) == "." {
+		return 0, false, fmt.Errorf("invalid project-relative path %q", name)
 	}
-	info, err := os.Lstat(location)
+	if dir := path.Dir(portable); dir != "." {
+		// Validate the parent directory before Lstat so a symlinked parent
+		// cannot escape root, without dereferencing a symlink leaf itself.
+		if err := fsx.ValidateWithinRoot(root, dir); err != nil {
+			return 0, false, err
+		}
+	}
+	candidate := filepath.Join(root, rel)
+	info, err := os.Lstat(candidate)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return 0, false, nil
 		}
-		return 0, false, fmt.Errorf("inspect %q: %w", location, err)
+		return 0, false, fmt.Errorf("inspect %q: %w", candidate, err)
 	}
 	if !info.Mode().IsRegular() {
 		return 0, false, nil
+	}
+	location, err := projectPath(root, name)
+	if err != nil {
+		return 0, false, err
 	}
 	file, err := fsx.OpenRegular(location)
 	if err != nil {
