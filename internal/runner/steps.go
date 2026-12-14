@@ -729,7 +729,12 @@ func (e *execution) agentWithEnv(ctx context.Context, i int, p *model.PhaseRunRe
 		if len(outcome.DeniedCommands) != 0 {
 			for _, line := range strings.Split(string(claudeStderr.Bytes()), "\n") {
 				if strings.Contains(line, "has not been trusted") {
-					fmt.Fprintln(e.Diagnostics, strings.TrimSpace(line))
+					if e.Progress == io.Discard && e.EventSink == nil {
+						fmt.Fprintln(e.Diagnostics, "warning: claude reported this workspace has not been trusted; run `reifu trust --agent claude`")
+					} else {
+						fmt.Fprintln(e.Diagnostics, strings.TrimSpace(line))
+					}
+					break
 				}
 			}
 		}

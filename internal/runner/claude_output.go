@@ -369,7 +369,11 @@ func (p *claudeOutputParser) finish() agyOutputOutcome {
 	case p.result == nil:
 		outcome.Err = fmt.Errorf("claude output ended without a result event")
 	case p.result.IsError || p.result.Subtype != "success":
-		outcome.Err = fmt.Errorf("claude reported %q: %s", firstSet(p.result.Subtype, "error"), firstSet(firstLine(p.result.Result), "no message"))
+		outcome.Err = &agentResultError{
+			Agent:  "claude",
+			Status: firstSet(p.result.Subtype, "error"),
+			Detail: firstSet(firstLine(p.result.Result), "no message"),
+		}
 	case refused != nil:
 		outcome.Err = refused
 	}

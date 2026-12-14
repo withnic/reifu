@@ -418,7 +418,11 @@ func (p *agyOutputParser) evaluate() agyOutputOutcome {
 	switch {
 	case p.result.Status != "SUCCESS":
 		detail := firstSet(firstLine(p.result.Error), p.result.Status, "unknown status")
-		outcome.Err = fmt.Errorf("agy reported status %q: %s", p.result.Status, detail)
+		outcome.Err = &agentResultError{
+			Agent:  "agy",
+			Status: p.result.Status,
+			Detail: detail,
+		}
 	case refused != nil:
 		outcome.Err = refused
 	case !outcome.HasStructuredResponse:

@@ -596,7 +596,7 @@ func (e *execution) prepare() error {
 	if err := e.prepareAgySettings(); err != nil {
 		return err
 	}
-	pathsToCheck := []string{checkpoint, e.run.RunDir + "/run.json", e.run.RunDir + "/summary.md", ".reifu/run.lock"}
+	pathsToCheck := []string{checkpoint, e.run.RunDir + "/run.json", e.run.RunDir + "/summary.md", e.run.RunDir + "/" + onFinishLogName, ".reifu/run.lock"}
 	if e.agySettingsRel != "" {
 		pathsToCheck = append(pathsToCheck, e.agySettingsRel)
 	}
@@ -985,7 +985,7 @@ func (e *execution) summary() {
 		fmt.Fprintf(&body, "\nFinal review: [%s](final/final_review.md)\n", e.run.FinalReviewVerdict)
 	}
 	if err := fsx.WriteFileAtomic(e.Root, e.run.RunDir+"/summary.md", []byte(body.String())); err != nil {
-		fmt.Fprintf(e.Progress, "warning: write run summary: %v\n", err)
+		fmt.Fprintf(e.Diagnostics, "warning: write run summary: %v\n", err)
 	}
 }
 
