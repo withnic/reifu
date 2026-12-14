@@ -549,7 +549,7 @@ func (e *execution) agentWithAnswer(ctx context.Context, i int, p *model.PhaseRu
 		}
 		instruction += e.codexScope.codexCacheNotice(a)
 	}
-	prompt, err := withLessons(e.Root, codeLessons, prompt, step == reviewFixStep || (step == reviewStep && e.run.ReviewFix))
+	prompt, err := e.withLessons(codeLessons, prompt, step == reviewFixStep || (step == reviewStep && e.run.ReviewFix))
 	if err != nil {
 		return false, err
 	}

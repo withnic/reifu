@@ -179,6 +179,8 @@ func TestHelperLessonsAgent(t *testing.T) {
 			os.Exit(0)
 		case "oversize":
 			body = strings.Repeat("a", MaxLessonsBytes+1)
+		case "large":
+			body = strings.Repeat("- Example project rule\n", 400)
 		case "bad-marker":
 			fmt.Println("REIFU_LESSONS: done")
 			os.Exit(0)
@@ -510,5 +512,125 @@ func TestCodexReadOnlyCacheWarningOnlyWhenLaunched(t *testing.T) {
 	}
 	if strings.Contains(progress.String(), "does not use cache dirs on this OS") {
 		t.Fatalf("progress warned:\n%s", progress.String())
+	}
+}
+
+// TestLessonsSizeWarning checks T2 of spec 046: lessonQuality mentions the
+// 8 KiB recommendation while keeping existing guidance, and execution.withLessons
+// warns once when the lessons file exceeds RecommendedLessonsBytes.
+func TestLessonsSizeWarning(t *testing.T) {
+	t.Parallel()
+
+	quality := lessonQuality(codeLessons)
+	requireContains(t, quality,
+		"8 KiB（目安）",
+		"64 KiB 以下",
+		"対象・条件 → 守るルール（理由）",
+		"秘密情報・個人情報・個人パス",
+		"今後も再現性のある具体的なルール",
+		"既存の重複・類似項目を統合",
+	)
+
+	t.Run("at_recommended_limit_no_warning", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		put(t, root, CodeLessonsPath, strings.Repeat("a", RecommendedLessonsBytes))
+		var diag bytes.Buffer
+		e := execution{Options: Options{Root: root, Diagnostics: &diag}}
+		if _, err := e.withLessons(codeLessons, []byte("base"), false); err != nil {
+			t.Fatal(err)
+		}
+		if diag.Len() != 0 {
+			t.Fatalf("unexpected warning at exact limit: %q", diag.String())
+		}
+	})
+
+	t.Run("over_recommended_limit_warns_once", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		size := RecommendedLessonsBytes + 1
+		put(t, root, CodeLessonsPath, strings.Repeat("a", size))
+		var diag bytes.Buffer
+		e := execution{Options: Options{Root: root, Diagnostics: &diag}}
+		for range 2 {
+			if _, err := e.withLessons(codeLessons, []byte("base"), false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		want := fmt.Sprintf("warning: %s is %d bytes (recommended <= %d bytes); consolidate or prune old entries to reduce prompt tokens\n",
+			CodeLessonsPath, size, RecommendedLessonsBytes)
+		if diag.String() != want {
+			t.Fatalf("diag = %q, want %q", diag.String(), want)
+		}
+	})
+
+	t.Run("nil_diagnostics_does_not_panic", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		put(t, root, CodeLessonsPath, strings.Repeat("a", RecommendedLessonsBytes+1))
+		e := execution{Options: Options{Root: root}}
+		if _, err := e.withLessons(codeLessons, []byte("base"), false); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+// TestRunWarnsOnceForLargeLessons checks T3 of spec 046: a multi-phase run
+// emits the large-lessons warning once and still completes normally.
+func TestRunWarnsOnceForLargeLessons(t *testing.T) {
+	t.Parallel()
+	opts, progress := fixture(t, true)
+	body := strings.Repeat("- keep rules short\n", 500)
+	if len(body) <= RecommendedLessonsBytes || len(body) > MaxLessonsBytes {
+		t.Fatalf("unexpected body size %d", len(body))
+	}
+	put(t, opts.Root, CodeLessonsPath, body)
+	var diag bytes.Buffer
+	opts.AllowDirty = true
+	opts.Diagnostics = &diag
+	res, err := Run(context.Background(), opts)
+	if err != nil {
+		t.Fatalf("Run failed: %v\n%s", err, progress)
+	}
+	if len(res.State.Phases) != 2 || res.State.Phases[0].Status != model.PhaseCompleted || res.State.Phases[1].Status != model.PhaseCompleted {
+		t.Fatalf("phases = %+v, want 2 completed phases", res.State.Phases)
+	}
+	wantPrefix := fmt.Sprintf("warning: %s is %d bytes (recommended <= %d bytes)",
+		CodeLessonsPath, len(body), RecommendedLessonsBytes)
+	if count := strings.Count(diag.String(), wantPrefix); count != 1 {
+		t.Fatalf("warning count = %d, diag = %q", count, diag.String())
+	}
+}
+
+// TestExtractLessonsWarnsWhenLarge checks T4 of spec 046: lessons extract warns
+// and records the warning in result.Warnings when the updated file exceeds
+// RecommendedLessonsBytes, without failing the extraction.
+func TestExtractLessonsWarnsWhenLarge(t *testing.T) {
+	t.Parallel()
+	base, progress := fixture(t, true)
+	useLessonsAgent(t, base.Config, "large")
+	put(t, base.Root, ".reifu/runs/2026/01_review.md", "Historical finding\n")
+	var diag bytes.Buffer
+	result, err := ExtractLessons(context.Background(), LessonsExtractOptions{
+		Root:        base.Root,
+		Config:      base.Config,
+		NoCommit:    true,
+		Progress:    progress,
+		Diagnostics: &diag,
+	})
+	if err != nil {
+		t.Fatalf("ExtractLessons failed: %v\n%s", err, progress)
+	}
+	if !slices.Equal(result.UpdatedFiles, []string{CodeLessonsPath}) {
+		t.Fatalf("UpdatedFiles = %q, want [%s]", result.UpdatedFiles, CodeLessonsPath)
+	}
+	wantSize := len(strings.Repeat("- Example project rule\n", 400))
+	wantLine := fmt.Sprintf("warning: %s is %d bytes (recommended <= %d bytes); consolidate or prune old entries to reduce prompt tokens",
+		CodeLessonsPath, wantSize, RecommendedLessonsBytes)
+	if !strings.Contains(diag.String(), wantLine) {
+		t.Fatalf("diag = %q, want %q", diag.String(), wantLine)
+	}
+	if !slices.Contains(result.Warnings, wantLine) {
+		t.Fatalf("Warnings = %q, want %q", result.Warnings, wantLine)
 	}
 }

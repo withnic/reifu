@@ -94,6 +94,9 @@ type execution struct {
 	// codexReadOnlyWarned marks that the spec 042 §2.4 read-only cache warning
 	// was written in this execution.
 	codexReadOnlyWarned bool
+	// lessonsSizeWarned marks that the spec 046 §2.2 large-lessons warning was
+	// written in this execution.
+	lessonsSizeWarned bool
 	// promptAdditions holds docs/agents/<agent>.md for agents that have no
 	// project file of their own for it (ADR-015).
 	promptAdditions map[string][]byte

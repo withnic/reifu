@@ -16,12 +16,13 @@ import (
 )
 
 const (
-	CodeLessonsPath     = "docs/lessons/code_review.md"
-	SpecLessonsPath     = "docs/lessons/spec_review.md"
-	MaxLessonsBytes     = 64 << 10
-	DefaultLessonsLimit = 20
-	maxReviewBytes      = 8 << 10
-	maxHistoryBytes     = 128 << 10
+	CodeLessonsPath         = "docs/lessons/code_review.md"
+	SpecLessonsPath         = "docs/lessons/spec_review.md"
+	RecommendedLessonsBytes = 8 << 10
+	MaxLessonsBytes         = 64 << 10
+	DefaultLessonsLimit     = 20
+	maxReviewBytes          = 8 << 10
+	maxHistoryBytes         = 128 << 10
 )
 
 type reviewSource struct {
@@ -106,13 +107,25 @@ func LoadLessons(root, rel string) (string, error) {
 	return file.content, err
 }
 
-func withLessons(root string, kind lessonKind, prompt []byte, accumulate bool) ([]byte, error) {
-	content, err := LoadLessons(root, kind.file)
+func warnLargeLessons(diag io.Writer, rel string, size int) {
+	if diag == nil || size <= RecommendedLessonsBytes {
+		return
+	}
+	fmt.Fprintf(diag, "warning: %s is %d bytes (recommended <= %d bytes); consolidate or prune old entries to reduce prompt tokens\n",
+		rel, size, RecommendedLessonsBytes)
+}
+
+func (e *execution) withLessons(kind lessonKind, prompt []byte, accumulate bool) ([]byte, error) {
+	file, err := readLessons(e.Root, kind.file)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errLessons, err)
 	}
-	if content != "" {
-		prompt = fmt.Appendf(prompt, "\n\n## %s（%s）\n\n%s\n", kind.heading, kind.file, content)
+	if len(file.raw) > RecommendedLessonsBytes && !e.lessonsSizeWarned {
+		e.lessonsSizeWarned = true
+		warnLargeLessons(e.Diagnostics, kind.file, len(file.raw))
+	}
+	if file.content != "" {
+		prompt = fmt.Appendf(prompt, "\n\n## %s（%s）\n\n%s\n", kind.heading, kind.file, file.content)
 	}
 	if accumulate {
 		prompt = append(prompt, lessonQuality(kind)...)
@@ -128,7 +141,7 @@ func lessonQuality(kind lessonKind) string {
 %sの指摘から、このプロジェクト固有のドメインルール・不変条件、仕様の落とし穴、互換性・出力契約、セキュリティ境界、OS・環境差異、アーキテクチャ規約など、今後も再現性のある具体的なルールだけを %s に追記してください。
 該当するカテゴリの見出しの下に「対象・条件 → 守るルール（理由）」の形式で 1 項目 1〜2 行にまとめてください。既存の重複・類似項目を統合し、現行設計に照らして陳腐化した項目を整理してください。
 個別バグ、タイポ、自明な一般論、CORE.md・AGENTS.md 等の単なる言い換え、秘密情報・個人情報・個人パスは書かないでください。更新すべき知見がなければファイルを変更しないでください。
-初めて追記するときにファイルを作成し、UTF-8（BOM なし）・LF・64 KiB 以下で保存してください。
+ファイル全体は 8 KiB（目安）以内に収め、超える場合は特定機能固有のメモを設計書・テストへ委ねて整理してください。初めて追記するときにファイルを作成し、UTF-8（BOM なし）・LF・64 KiB 以下で保存してください。
 `, kind.scope, kind.file)
 }
 

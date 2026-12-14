@@ -532,7 +532,7 @@ func (s *specReviewExecution) runAgent(ctx context.Context, step string, attempt
 	if step == reviewFixStep {
 		a, executable = s.implementer, s.implementPath
 	}
-	input, err := withLessons(s.Root, specLessons, []byte(prompt), step == reviewFixStep || r.ReviewFix)
+	input, err := s.withLessons(specLessons, []byte(prompt), step == reviewFixStep || r.ReviewFix)
 	if err != nil {
 		return "", err
 	}
