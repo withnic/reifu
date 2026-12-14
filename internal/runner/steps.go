@@ -481,6 +481,7 @@ func (e *execution) review(ctx context.Context, i int, p *model.PhaseRunRecord) 
 		}
 		header += fmt.Sprintf("\n## Review fix diff stat (attempt %d, includes uncommitted changes)\n\n%s\n", p.ReviewAttempts, changes)
 	}
+	header += e.gatePassedHeader(p)
 	input := append([]byte(header+"\n---\n\n"), bytes.TrimRight(prompt, "\n")...)
 	var output bytes.Buffer
 	_, agentErr := e.agent(ctx, i, p, reviewStep, e.reviewer, e.reviewPath, p.ReviewReport, input, &output)
@@ -546,6 +547,8 @@ func (e *execution) agentWithAnswer(ctx context.Context, i int, p *model.PhaseRu
 		instruction = reviewReadOnlyInstruction
 		if e.run.ReviewFix {
 			instruction = reviewVerdictInstruction
+		} else {
+			instruction += e.gateVerifiedReviewNotice(p)
 		}
 		instruction += e.codexScope.codexCacheNotice(a)
 	}
@@ -557,6 +560,34 @@ func (e *execution) agentWithAnswer(ctx context.Context, i int, p *model.PhaseRu
 	// comes through here and runs at the phase's test size (spec 043 §2.6).
 	instruction = e.testSizeInstruction(p) + instruction
 	return e.agentWithEnv(ctx, i, p, step, a, executable, path, prompt, log, instruction, reviewAttempt(p, step), answer, p.EffectiveTestSize())
+}
+
+// gatePassedHeader summarizes the gate commands reifu already ran and passed
+// for this phase before handing off to the reviewer (spec 048 §2.3).
+func (e *execution) gatePassedHeader(p *model.PhaseRunRecord) string {
+	steps := e.phaseGateSteps(p)
+	if len(steps) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "\n## Gate verification already passed\n\nreifu already ran and passed the following gate commands on the current changes (test size: %s):\n", p.EffectiveTestSize())
+	for _, step := range steps {
+		fmt.Fprintf(&b, "- `%s`\n", model.CommandLine(step))
+	}
+	return b.String()
+}
+
+// gateVerifiedReviewNotice instructs the read-only reviewer not to re-run
+// commands that the runner's gate already verified (spec 048 §2.3).
+func (e *execution) gateVerifiedReviewNotice(p *model.PhaseRunRecord) string {
+	if len(e.phaseGateSteps(p)) == 0 {
+		return ""
+	}
+	_, sized, _ := model.ResolveTestSize(e.gate.TestSizes, p.EffectiveTestSize())
+	if len(sized) > 0 {
+		return "\n直前の実装・修正に対し、reifu のゲートが上記のコマンド（リンターおよびこのフェーズの大きさのテスト）を通過済みです。指摘のみモードではこれらを再実行せず、差分・仕様整合性・セキュリティ・テストの妥当性の確認に集中してください（ゲート対象外の個別テストだけ必要時に実行可）。\n"
+	}
+	return "\n直前の実装・修正に対し、reifu のゲートが上記のコマンドを通過済みです。指摘のみモードでは通過済みのコマンドを再実行しないでください（テストがゲート対象外の場合は必要に応じ変更範囲のテストのみ確認してください）。\n"
 }
 
 // testSizeInstruction tells the phase's agents its test size (spec 043 §2.6),

@@ -78,13 +78,14 @@
   },
   "workflow": {
     "step_timeout": "60m",
-    // コミット前に reifu がサンドボックスの外で回すゲート（reifu gate approve の承認対象。gate_steps は毎回、gate_test_sizes.medium は medium 以上のフェーズと最後のフェーズで回る）
+    // コミット前に reifu がサンドボックスの外で回すゲート（reifu gate approve の承認対象。gate_steps と small の単体テストは毎回、medium 以上のフェーズと最後のフェーズで E2E も回る。仕様 047・048）
     "gate_steps": [
       ["npm", "run", "lint"],
       ["npm", "run", "typecheck"]
     ],
     "gate_test_sizes": {
-      "medium": [["npm", "run", "test:e2e"]]
+      "small": [["npm", "test"]],
+      "medium": [["npm", "test"], ["npm", "run", "test:e2e"]]
     },
     "stack": "TypeScript / Electron",
     "linter": "Biome または ESLint + Prettier + tsc --noEmit（npm run lint / npm run typecheck）",

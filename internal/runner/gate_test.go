@@ -610,3 +610,86 @@ func TestRunGateResolvesLocalCommand(t *testing.T) {
 		t.Fatalf("gate output missing wrapper marker:\n%s", progress.String())
 	}
 }
+
+// TestReviewGatePassedNotice checks T3 of spec 048: gatePassedHeader and
+// gateVerifiedReviewNotice accurately distinguish no gate, linter-only gate,
+// and linter+tests gate.
+func TestReviewGatePassedNotice(t *testing.T) {
+	t.Parallel()
+
+	p := &model.PhaseRunRecord{Name: "01_alpha", TestSize: model.TestSizeSmall}
+
+	t.Run("no_gate", func(t *testing.T) {
+		t.Parallel()
+		e := execution{}
+		if got := e.gatePassedHeader(p); got != "" {
+			t.Fatalf("gatePassedHeader = %q, want empty", got)
+		}
+		if got := e.gateVerifiedReviewNotice(p); got != "" {
+			t.Fatalf("gateVerifiedReviewNotice = %q, want empty", got)
+		}
+	})
+
+	t.Run("gate_steps_only", func(t *testing.T) {
+		t.Parallel()
+		e := execution{gate: model.Gate{Steps: [][]string{{"go", "vet", "./..."}}}}
+		header := e.gatePassedHeader(p)
+		requireContains(t, header, "## Gate verification already passed", "(test size: small)", "- `go vet ./...`")
+		notice := e.gateVerifiedReviewNotice(p)
+		requireContains(t, notice, "通過済みのコマンドを再実行しないでください", "テストがゲート対象外の場合は")
+		if strings.Contains(notice, "リンターおよびこのフェーズの大きさのテスト") {
+			t.Fatalf("linter-only notice falsely claimed tests ran: %q", notice)
+		}
+	})
+
+	t.Run("gate_with_test_sizes", func(t *testing.T) {
+		t.Parallel()
+		e := execution{gate: model.Gate{
+			Steps:     [][]string{{"go", "vet", "./..."}},
+			TestSizes: model.TestSizes{"small": {{"go", "test", "-short", "./..."}}},
+		}}
+		header := e.gatePassedHeader(p)
+		requireContains(t, header, "## Gate verification already passed", "- `go vet ./...`", "- `go test -short ./...`")
+		notice := e.gateVerifiedReviewNotice(p)
+		requireContains(t, notice, "リンターおよびこのフェーズの大きさのテスト", "これらを再実行せず")
+	})
+}
+
+// TestRunReviewReceivesPassedGateNotice checks T4 of spec 048: read-only review
+// receives the passed gate summary and no-rerun notice, whereas direct-fix
+// review omits the read-only no-rerun notice.
+func TestRunReviewReceivesPassedGateNotice(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		reviewFix bool
+	}{
+		{name: "read_only_review", reviewFix: false},
+		{name: "direct_fix_review", reviewFix: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			opts, progress := fixture(t, true)
+			promptLog := filepath.Join(t.TempDir(), "prompts.log")
+			setAgentsEnv(&opts.Config, "REIFU_HELPER_PROMPT_LOG", promptLog)
+			opts.Phase = "01_alpha"
+			opts.ReviewFix = tc.reviewFix
+			opts.ReviewFixSet = true
+			opts.Config.Workflow.GateSteps = [][]string{helperGate(t, "lint")}
+			opts.Config.Workflow.GateTestSizes = model.TestSizes{"small": {helperGate(t, "tests")}}
+			opts.GateApproved = func() (model.Gate, bool, error) { return opts.Config.Gate(), true, nil }
+			if _, err := Run(context.Background(), opts); err != nil {
+				t.Fatalf("Run failed: %v\n%s", err, progress)
+			}
+			_, review, _ := readPromptLog(t, promptLog)
+			if len(review) != 1 {
+				t.Fatalf("review prompts = %d, want 1", len(review))
+			}
+			requireContains(t, review[0], "## Gate verification already passed", model.CommandLine(helperGate(t, "lint")), model.CommandLine(helperGate(t, "tests")))
+			hasReadOnlyNotice := strings.Contains(review[0], "リンターおよびこのフェーズの大きさのテスト")
+			if hasReadOnlyNotice != !tc.reviewFix {
+				t.Fatalf("read-only notice = %v, want %v\n%s", hasReadOnlyNotice, !tc.reviewFix, review[0])
+			}
+		})
+	}
+}

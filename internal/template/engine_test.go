@@ -159,12 +159,12 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 					t.Errorf("phase0 does not ask Phase 1 to add the dependency check:\n%s", text)
 				}
 				wantGate := map[string]string{
-					"go-cli":         "ゲート（`go vet ./...`）を",
-					"rust-cli":       "ゲート（`cargo fmt --check`・`cargo clippy --all-targets`）を",
-					"ts-web":         "ゲート（`npm run lint`）を",
-					"ts-electron":    "ゲート（`npm run lint`・`npm run typecheck`・`npm run test:e2e`（`medium` 以上のフェーズと最後のフェーズ））を",
-					"python-uv":      "ゲート（`uv run --project . --no-env-file --locked --isolated --no-default-groups --group reifu-verify ruff format --check .`・`uv run --project . --no-env-file --locked --isolated --no-default-groups --group reifu-verify ruff check .`）を",
-					"kotlin-android": "ゲート（`./gradlew lintDebug`）を",
+					"go-cli":         "ゲート（`go vet ./...`・`go test -short ./...`（`small` 以上のフェーズと最後のフェーズ）・`go test ./...`（`medium` 以上のフェーズと最後のフェーズ））を",
+					"rust-cli":       "ゲート（`cargo fmt --check`・`cargo clippy --all-targets`・`cargo test -- --skip medium_`（`small` 以上のフェーズと最後のフェーズ）・`cargo test`（`medium` 以上のフェーズと最後のフェーズ））を",
+					"ts-web":         "ゲート（`npm run lint`・`npm test`（`small` 以上のフェーズと最後のフェーズ））を",
+					"ts-electron":    "ゲート（`npm run lint`・`npm run typecheck`・`npm test`（`small` 以上のフェーズと最後のフェーズ）・`npm run test:e2e`（`medium` 以上のフェーズと最後のフェーズ））を",
+					"python-uv":      "ゲート（`uv run --project . --no-env-file --locked --isolated --no-default-groups --group reifu-verify ruff format --check .`・`uv run --project . --no-env-file --locked --isolated --no-default-groups --group reifu-verify ruff check .`・`uv run --project . --no-env-file --locked --isolated --no-default-groups --group reifu-verify pytest -m not slow`（`small` 以上のフェーズと最後のフェーズ））を",
+					"kotlin-android": "ゲート（`./gradlew lintDebug`・`./gradlew testDebugUnitTest`（`small` 以上のフェーズと最後のフェーズ））を",
 				}[name]
 				if wantGate != "" {
 					if !strings.Contains(text, wantGate) {
@@ -1133,7 +1133,11 @@ func TestPresetTestSizes(t *testing.T) {
 				"large":  {{"go", "test", "-tags", "large", "./..."}},
 			},
 			gateSteps: [][]string{{"go", "vet", "./..."}},
-			oldTests:  [][]string{{"go", "test", "./..."}},
+			gateSizes: model.TestSizes{
+				"small":  {{"go", "test", "-short", "./..."}},
+				"medium": {{"go", "test", "./..."}},
+			},
+			oldTests: [][]string{{"go", "test", "./..."}},
 		},
 		{
 			name:   "rust-cli",
@@ -1144,7 +1148,11 @@ func TestPresetTestSizes(t *testing.T) {
 				"large":  {{"cargo", "test", "--", "--include-ignored"}},
 			},
 			gateSteps: [][]string{{"cargo", "fmt", "--check"}, {"cargo", "clippy", "--all-targets"}},
-			oldTests:  [][]string{{"cargo", "test"}},
+			gateSizes: model.TestSizes{
+				"small":  {{"cargo", "test", "--", "--skip", "medium_"}},
+				"medium": {{"cargo", "test"}},
+			},
+			oldTests: [][]string{{"cargo", "test"}},
 		},
 		{
 			name:   "ts-web",
@@ -1155,6 +1163,7 @@ func TestPresetTestSizes(t *testing.T) {
 				"large":  {{"npm", "test"}, {"npm", "run", "test:medium"}, {"npm", "run", "test:large"}},
 			},
 			gateSteps: [][]string{{"npm", "run", "lint"}},
+			gateSizes: model.TestSizes{"small": {{"npm", "test"}}},
 			// hook verify skips the undefined test:medium script, so full runs npm test as before.
 			oldTests: [][]string{{"npm", "test"}, {"npm", "run", "test:medium"}},
 		},
@@ -1167,8 +1176,11 @@ func TestPresetTestSizes(t *testing.T) {
 				"large":  {{"npm", "test"}, {"npm", "run", "test:medium"}, {"npm", "run", "test:large"}},
 			},
 			gateSteps: [][]string{{"npm", "run", "lint"}, {"npm", "run", "typecheck"}},
-			gateSizes: model.TestSizes{"medium": {{"npm", "run", "test:e2e"}}},
-			oldTests:  [][]string{{"npm", "test"}, {"npm", "run", "test:medium"}},
+			gateSizes: model.TestSizes{
+				"small":  {{"npm", "test"}},
+				"medium": {{"npm", "test"}, {"npm", "run", "test:e2e"}},
+			},
+			oldTests: [][]string{{"npm", "test"}, {"npm", "run", "test:medium"}},
 		},
 		{
 			name:   "python-uv",
@@ -1178,6 +1190,7 @@ func TestPresetTestSizes(t *testing.T) {
 				"large": {with(uv, "--extra", "slow", "pytest")},
 			},
 			gateSteps: [][]string{with(uv, "ruff", "format", "--check", "."), with(uv, "ruff", "check", ".")},
+			gateSizes: model.TestSizes{"small": {with(uv, "pytest", "-m", "not slow")}},
 			oldTests:  [][]string{with(uv, "pytest", "-m", "not slow")},
 		},
 		{
@@ -1188,6 +1201,7 @@ func TestPresetTestSizes(t *testing.T) {
 				"large": {{"./gradlew", "testDebugUnitTest"}, {"./gradlew", "connectedDebugAndroidTest"}},
 			},
 			gateSteps: [][]string{{"./gradlew", "lintDebug"}},
+			gateSizes: model.TestSizes{"small": {{"./gradlew", "testDebugUnitTest"}}},
 			oldTests:  [][]string{{"./gradlew", "testDebugUnitTest"}},
 		},
 		{name: "minimal"},
@@ -1256,7 +1270,8 @@ func checkTestSizeDocs(t *testing.T, name string, files map[string][]byte, guide
 		"prompts/spec_review.md": {"種別（Small／Medium／Large／手動）", "子プロセス・Git・ローカルのサーバーを使うのに Small になっていないか",
 			"`* **テスト**:`", "Medium のテストを割り当てたフェーズが `small` になっていないか", "いつ・誰が回すか"},
 		"prompts/review.md": {"種別どおりの大きさ", "Small のテストが子プロセス・Git・ネットワークを使っていないか", "Small のコマンドで外れる形",
-			"`workflow.verify_steps`・`workflow.test_sizes`・`workflow.gate_test_sizes`", "`* **テスト**:`", "検証を弱めていないか"},
+			"`workflow.verify_steps`・`workflow.test_sizes`・`workflow.gate_test_sizes`", "`* **テスト**:`", "検証を弱めていないか",
+			"`reifu` のゲートで直前に通過済みのコマンドがプロンプトに記載されていれば再実行しない"},
 		"prompts/phase0.md": {"Small（1 プロセスの中でメモリか一時ディレクトリだけ）", "Medium（", "Large（", "「テストの大きさ」の規約",
 			"`* **テスト**: small`・`medium`・`full`", "`workflow.test_sizes`"},
 		"prompts/README.md":              {"`workflow.gate_steps`", "`workflow.gate_test_sizes`", "`reifu gate approve` で承認"},
@@ -1304,7 +1319,7 @@ func checkTestSizeDocs(t *testing.T, name string, files map[string][]byte, guide
 		"rust-cli": {"- small — `cargo test -- --skip medium_`", "`medium_` で始める", "`#[ignore = \"large\"]`", "`#![cfg(feature = \"medium\")]`", "`cargo test --features medium`"},
 		"ts-web":   {"- medium — `npm test`・`npm run test:medium`", "`test:medium`・`test:large` のスクリプト"},
 		"ts-electron": {"- medium — `npm test`・`npm run test:medium`", "`test:medium`・`test:large` のスクリプト",
-			"- medium — `npm run test:e2e`", "`workflow.gate_test_sizes` の `medium`", "`small` のフェーズでは回らない"},
+			"- small — `npm test`", "- medium — `npm test`・`npm run test:e2e`", "`workflow.gate_test_sizes` の `medium`", "`small` のフェーズでは回らない"},
 		"python-uv":      {"`slow` マーカー", "`-m \"not slow and not medium\"`", "`workflow.test_sizes.large` から `--extra slow` を省く"},
 		"kotlin-android": {"- large — `./gradlew testDebugUnitTest`・`./gradlew connectedDebugAndroidTest`", "instrumented テスト（`connectedDebugAndroidTest`）を Large"},
 	}[name]
