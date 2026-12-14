@@ -665,7 +665,7 @@ winget や Homebrew で入れた場合は、そのパッケージマネージャ
 | コマンド | 用途 |
 | --- | --- |
 | `reifu run [dir]` | フェーズの実装・レビューとローカルコミット |
-| `reifu ps [dir]` | 実行中の `reifu` プロセス一覧（ディレクトリ・経過時間・進捗・オプション・状態）を表示 |
+| `reifu ps [dir]` | 実行中の `reifu` プロセス一覧（ディレクトリ・経過時間・進捗・オプション・状態）を表示（`--watch` / `--interval` / `--json` 対応） |
 | `reifu cancel [id\|pid\|dir]` | 実行中の `reifu` プロセスを別端末から協調キャンセル（`--all` / `--wait` / `--force` 対応） |
 | `reifu phase list / mark / unmark` | フェーズ完了状態の確認と台帳 `prompts/phases/completed.json` の手動更新 |
 | `reifu logs [dir]` | 実行進捗、ログ、レビューレポートの閲覧 |
@@ -675,13 +675,17 @@ winget や Homebrew で入れた場合は、そのパッケージマネージャ
 `reifu run` / `reifu feature` / `reifu spec review` / `reifu lessons extract` の実行中は、別端末から現在動いているプロジェクトディレクトリと経過時間を確認し、安全にキャンセルできます。
 
 ```sh
-reifu ps                    # 全ディレクトリの実行中プロセス一覧（--json 対応）
-reifu ps ./my-app           # 指定ディレクトリのプロセスだけ表示
-reifu cancel                # カレントディレクトリで実行中のプロセスをキャンセル
-reifu cancel a1b2c3d4       # ID（前方一致可）・PID・ディレクトリパスで指定してキャンセル
-reifu cancel --all --wait   # すべての実行中プロセスをキャンセルし、終了まで待機
-reifu cancel a1b2c3d4 --force  # 応答しない場合にプロセスツリーを強制終了
+reifu ps                                 # 全ディレクトリの実行中プロセス一覧（--json 対応）
+reifu ps ./my-app                        # 指定ディレクトリのプロセスだけ表示
+reifu ps --watch                         # 既定の 2 秒ごとに一覧を継続表示（Ctrl+C で監視のみ終了）
+reifu ps ./my-app --watch --interval 5s  # 指定ディレクトリを 5 秒ごとに継続表示
+reifu cancel                             # カレントディレクトリで実行中のプロセスをキャンセル
+reifu cancel a1b2c3d4                    # ID（前方一致可）・PID・ディレクトリパスで指定してキャンセル
+reifu cancel --all --wait                # すべての実行中プロセスをキャンセルし、終了まで待機
+reifu cancel a1b2c3d4 --force            # 応答しない場合にプロセスツリーを強制終了
 ```
+
+`reifu ps --watch` は端末では同じ画面を更新し、画面制御に対応しない端末やパイプ・リダイレクト先には各回の一覧を空行で区切って追記します。`Ctrl+C` で監視のみを終了コード `0` で終了し、監視対象のプロセスにはキャンセルを送りません（`--watch` と `--json` は併用できません）。
 
 通常キャンセルはキャッシュ配下のキャンセル要求マーカー経由で実行中プロセスへ通知されるため、Windows を含む全 OS で `Ctrl+C` と同様に子プロセス（エージェント）の停止・チェックポイント保存・ロック解放が行われます。
 

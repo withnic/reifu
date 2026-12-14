@@ -290,6 +290,9 @@ func (s Store) List(filterDir string) ([]Record, error) {
 	entries, err := os.ReadDir(s.Dir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
+			if info, statErr := os.Stat(s.Dir); statErr == nil && !info.IsDir() {
+				return nil, fmt.Errorf("read processes directory %q: not a directory", s.Dir)
+			}
 			return nil, nil
 		}
 		return nil, fmt.Errorf("read processes directory %q: %w", s.Dir, err)
