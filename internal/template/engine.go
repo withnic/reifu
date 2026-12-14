@@ -255,12 +255,19 @@ type sizedStep struct {
 }
 
 // sizedSteps lists the commands from the smallest size, since templates range
-// over maps in key order.
+// over maps in key order. A command already listed under a smaller size is not
+// repeated because the prompt states it runs on that size and larger phases.
 func sizedSteps(sizes model.TestSizes) []sizedStep {
 	var out []sizedStep
+	seen := make(map[string]bool)
 	for _, size := range sizes.Names() {
 		for _, step := range sizes[size] {
-			out = append(out, sizedStep{Size: size, Command: strings.Join(step, " ")})
+			cmd := strings.Join(step, " ")
+			if seen[cmd] {
+				continue
+			}
+			seen[cmd] = true
+			out = append(out, sizedStep{Size: size, Command: cmd})
 		}
 	}
 	return out

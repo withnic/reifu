@@ -85,11 +85,15 @@
       ["cargo", "fmt", "--check"],
       ["cargo", "clippy", "--all-targets"]
     ],
-    // コミット前に reifu がサンドボックスの外で回す非破壊リンター（reifu gate approve の承認対象。仕様 047）
+    // コミット前に reifu がサンドボックスの外で回す非破壊リンターとフェーズ別テスト（reifu gate approve の承認対象。仕様 047・048）
     "gate_steps": [
       ["cargo", "fmt", "--check"],
       ["cargo", "clippy", "--all-targets"]
     ],
+    "gate_test_sizes": {
+      "small": [["cargo", "test", "--", "--skip", "medium_"]],
+      "medium": [["cargo", "test"]]
+    },
     // hook verify が verify_steps のあとに回すテスト（大きさごとに、その大きさ以下を全部回すコマンド。仕様 043）
     "test_sizes": {
       "small": [["cargo", "test", "--", "--skip", "medium_"]],

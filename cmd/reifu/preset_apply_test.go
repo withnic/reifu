@@ -783,12 +783,15 @@ func TestPresetApplyTestSizes(t *testing.T) {
 	if !report.IsApproved || len(report.Gate.Steps) != 2 ||
 		model.CommandLine(report.Gate.Steps[0]) != "npm run lint" ||
 		model.CommandLine(report.Gate.Steps[1]) != "npm run typecheck" ||
-		len(report.Gate.TestSizes["medium"]) != 1 ||
-		model.CommandLine(report.Gate.TestSizes["medium"][0]) != "npm run test:e2e" || report.Approved == nil {
+		len(report.Gate.TestSizes["small"]) != 1 ||
+		model.CommandLine(report.Gate.TestSizes["small"][0]) != "npm test" ||
+		len(report.Gate.TestSizes["medium"]) != 2 ||
+		model.CommandLine(report.Gate.TestSizes["medium"][0]) != "npm test" ||
+		model.CommandLine(report.Gate.TestSizes["medium"][1]) != "npm run test:e2e" || report.Approved == nil {
 		t.Fatalf("ts-electron gate = %s", out)
 	}
 	out, stderr := s.run(0, "run", "--dry-run", "--implementer", "codex", "--no-review")
-	contains(t, out, "Gate: npm run lint\nGate: npm run typecheck\nGate (medium): npm run test:e2e")
+	contains(t, out, "Gate: npm run lint\nGate: npm run typecheck\nGate (small): npm test\nGate (medium): npm test\nGate (medium): npm run test:e2e")
 	if strings.Contains(stderr, "not approved") {
 		t.Fatalf("dry run after preset apply: stdout=%s stderr=%s", out, stderr)
 	}
@@ -797,6 +800,10 @@ func TestPresetApplyTestSizes(t *testing.T) {
 	cfg := presetConfig(t, s.read(presetMasterPath))
 	wantVerify := [][]string{{"gofmt", "-s", "-w", "."}, {"go", "vet", "./..."}}
 	wantGateSteps := [][]string{{"go", "vet", "./..."}}
+	wantGateSizes := model.TestSizes{
+		"small":  {{"go", "test", "-short", "./..."}},
+		"medium": {{"go", "test", "./..."}},
+	}
 	wantSizes := model.TestSizes{
 		"small":  {{"go", "test", "-short", "./..."}},
 		"medium": {{"go", "test", "./..."}},
@@ -804,13 +811,14 @@ func TestPresetApplyTestSizes(t *testing.T) {
 	}
 	if !slices.EqualFunc(cfg.Workflow.VerifySteps, wantVerify, slices.Equal) ||
 		!slices.EqualFunc(cfg.Workflow.GateSteps, wantGateSteps, slices.Equal) ||
-		!cfg.Workflow.TestSizes.Equal(wantSizes) || len(cfg.Workflow.GateTestSizes) != 0 {
+		!cfg.Workflow.TestSizes.Equal(wantSizes) || !cfg.Workflow.GateTestSizes.Equal(wantGateSizes) {
 		t.Fatalf("go-cli workflow = verify %q / gate %q / sizes %q / gate sizes %q", cfg.Workflow.VerifySteps, cfg.Workflow.GateSteps, cfg.Workflow.TestSizes, cfg.Workflow.GateTestSizes)
 	}
 	report = model.GateStatus{}
 	out, _ = s.run(0, "gate", "--json")
 	parseCLIJSON(t, out, &report)
-	if !report.IsApproved || len(report.Gate.Steps) != 1 || model.CommandLine(report.Gate.Steps[0]) != "go vet ./..." {
+	if !report.IsApproved || len(report.Gate.Steps) != 1 || model.CommandLine(report.Gate.Steps[0]) != "go vet ./..." ||
+		!report.Gate.TestSizes.Equal(wantGateSizes) {
 		t.Fatalf("go-cli gate = %s", out)
 	}
 }
