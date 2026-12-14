@@ -91,6 +91,10 @@
     "verify_steps": [
       ["./gradlew", "lintDebug"]
     ],
+    // コミット前に reifu がサンドボックスの外で回す非破壊リンター（reifu gate approve の承認対象。Windows では ./gradlew を gradlew.bat へ解決。仕様 047）
+    "gate_steps": [
+      ["./gradlew", "lintDebug"]
+    ],
     // hook verify が verify_steps のあとに回すテスト（大きさごとに、その大きさ以下を全部回すコマンド。仕様 043）。
     // エミュレータ・実機を使う instrumented テストは Large
     "test_sizes": {

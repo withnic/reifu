@@ -94,6 +94,11 @@
       ["uv", "run", "--project", ".", "--no-env-file", "--locked", "--isolated", "--no-default-groups", "--group", "reifu-verify", "ruff", "format", "--check", "."],
       ["uv", "run", "--project", ".", "--no-env-file", "--locked", "--isolated", "--no-default-groups", "--group", "reifu-verify", "ruff", "check", "."]
     ],
+    // コミット前に reifu がサンドボックスの外で回す非破壊リンター（reifu gate approve の承認対象。仕様 047）
+    "gate_steps": [
+      ["uv", "run", "--project", ".", "--no-env-file", "--locked", "--isolated", "--no-default-groups", "--group", "reifu-verify", "ruff", "format", "--check", "."],
+      ["uv", "run", "--project", ".", "--no-env-file", "--locked", "--isolated", "--no-default-groups", "--group", "reifu-verify", "ruff", "check", "."]
+    ],
     // hook verify が verify_steps のあとに回すテスト（大きさごとに、その大きさ以下を全部回すコマンド。仕様 043）。
     // slow マーカーのテストは Large。slow extra を定義していなければ large から "--extra", "slow" を省く
     "test_sizes": {
