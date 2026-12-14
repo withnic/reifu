@@ -22,7 +22,8 @@ import (
 const testFeatureSpec = "docs/specs/007_feature.md"
 
 func TestHelperFeatureAgent(t *testing.T) {
-	if os.Getenv("REIFU_FEATURE_HELPER") != "1" {
+	env, _ := parseHelperArgs()
+	if helperEnv(env, "REIFU_FEATURE_HELPER") != "1" {
 		return
 	}
 	input, err := io.ReadAll(os.Stdin)
@@ -30,10 +31,10 @@ func TestHelperFeatureAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	prompt := string(input)
-	if os.Getenv(sizeLogEnv) != "" {
-		appendSizeLog(t, "feature", "-", testSizeSection(prompt))
+	if helperEnv(env, sizeLogEnv) != "" {
+		appendSizeLog(t, env, "feature", "-", testSizeSection(prompt))
 	}
-	mode := os.Getenv("REIFU_FEATURE_MODE")
+	mode := helperEnv(env, "REIFU_FEATURE_MODE")
 	if mode == "qa" {
 		// Like codex exec: the prompt and tool output go to stderr.
 		fmt.Fprintf(os.Stderr, "user\n%s\nexec\n- tool output\n", prompt)
@@ -145,10 +146,8 @@ func featureFixture(t *testing.T, mode string) FeatureOptions {
 	} else {
 		base, _ = fixture(t, true)
 	}
-	t.Setenv("REIFU_FEATURE_HELPER", "1")
-	t.Setenv("REIFU_FEATURE_MODE", mode)
 	for name, argv := range base.Config.Runner.Agents {
-		base.Config.Runner.Agents[name] = []string{argv[0], "-test.run=^TestHelperFeatureAgent$"}
+		base.Config.Runner.Agents[name] = []string{argv[0], "-test.run=^TestHelperFeatureAgent$", "--", "--env", "REIFU_FEATURE_HELPER=1", "--env", "REIFU_FEATURE_MODE=" + mode}
 	}
 	return FeatureOptions{Root: base.Root, Config: base.Config, Request: "test feature request", Timeout: base.Timeout, Progress: io.Discard}
 }
@@ -167,6 +166,7 @@ func runTestFeature(t *testing.T, opts FeatureOptions, status model.FeatureStatu
 }
 
 func TestFeatureResumeAndCommit(t *testing.T) {
+	t.Parallel()
 	opts := featureFixture(t, "qa")
 	opts.SingleTurn = true
 	var events []model.FeatureEvent
@@ -204,8 +204,10 @@ func TestFeatureResumeAndCommit(t *testing.T) {
 }
 
 func TestFeatureInteractive(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"complete", "empty", "EOF", "limit"} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
 			helperMode := "interactive"
 			if mode == "limit" {
 				helperMode = "repeat"
@@ -254,6 +256,7 @@ func TestFeatureInteractive(t *testing.T) {
 }
 
 func TestFeatureReview(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		mode              string
 		retries, attempts int
@@ -263,6 +266,7 @@ func TestFeatureReview(t *testing.T) {
 		{mode: "always-fail", fails: true}, {mode: "direct", direct: true},
 	} {
 		t.Run(fmt.Sprintf("%s-%d", tc.mode, tc.retries), func(t *testing.T) {
+			t.Parallel()
 			opts := featureFixture(t, tc.mode)
 			opts.ReviewRetries, opts.ReviewRetriesSet, opts.ReviewFix = tc.retries, true, tc.direct
 			if tc.fails {
@@ -272,7 +276,7 @@ func TestFeatureReview(t *testing.T) {
 				}
 				opts.Request, opts.Resume, opts.AllowDirty, opts.ReviewRetriesSet = "", true, true, false
 				opts.ReviewRetries = 0
-				t.Setenv("REIFU_FEATURE_MODE", "fallback")
+				setAgentsEnv(&opts.Config, "REIFU_FEATURE_MODE", "fallback")
 				done := runTestFeature(t, opts, model.FeatureCompleted, model.ExitOK)
 				if done.ReviewRetries != tc.retries || done.ReviewAttempts != tc.attempts || done.ReviewReport == state.ReviewReport {
 					t.Fatalf("%+v", done)
@@ -291,8 +295,10 @@ func TestFeatureReview(t *testing.T) {
 }
 
 func TestFeatureFailureAndSecretScan(t *testing.T) {
+	t.Parallel()
 	for mode, kind := range map[string]string{"empty": "feature_empty", "incomplete": "feature_incomplete", "missing": "feature_failed", "secret": "secret_scan_failed"} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
 			opts := featureFixture(t, mode)
 			opts.NoReview = true
 			var scanEvent model.FeatureEvent
@@ -317,8 +323,10 @@ func TestFeatureFailureAndSecretScan(t *testing.T) {
 }
 
 func TestFeaturePreflight(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	t.Run("dirty and no commit", func(t *testing.T) {
+		t.Parallel()
 		opts := featureFixture(t, "fallback")
 		put(t, opts.Root, "dirty.txt", "dirty\n")
 		if _, err := RunFeature(ctx, opts); model.ExitCodeOf(err) != model.ExitGeneral {
@@ -471,13 +479,14 @@ func saveTestSession(t *testing.T, root string, s model.FeatureSession) {
 }
 
 func TestFeatureNewDesignNeedsReview(t *testing.T) {
+	t.Parallel()
 	opts := featureFixture(t, "empty")
 	state := runTestFeature(t, opts, model.FeatureFailed, model.ExitDrift)
 	state.ReviewVerdict, state.ReviewAttempts = VerdictPass, 2
 	saveTestSession(t, opts.Root, *state)
 
 	opts.Request, opts.Resume = "", true
-	t.Setenv("REIFU_FEATURE_MODE", "review-crash")
+	setAgentsEnv(&opts.Config, "REIFU_FEATURE_MODE", "review-crash")
 	state = runTestFeature(t, opts, model.FeatureFailed, model.ExitDrift)
 	if state.ReviewVerdict != "" || state.ReviewAttempts != 0 || len(state.ChangedFiles) == 0 {
 		t.Fatalf("stale review result: %+v", state)
@@ -491,7 +500,9 @@ func TestFeatureNewDesignNeedsReview(t *testing.T) {
 }
 
 func TestFeatureHeadMoved(t *testing.T) {
+	t.Parallel()
 	t.Run("waiting", func(t *testing.T) {
+		t.Parallel()
 		opts := featureFixture(t, "qa")
 		opts.SingleTurn = true
 		runTestFeature(t, opts, model.FeatureWaitingInput, model.ExitOK)
@@ -504,6 +515,7 @@ func TestFeatureHeadMoved(t *testing.T) {
 		}
 	})
 	t.Run("reviewing", func(t *testing.T) {
+		t.Parallel()
 		opts := featureFixture(t, "review-crash")
 		runTestFeature(t, opts, model.FeatureFailed, model.ExitDrift)
 		gitOK(t, opts.Root, "commit", "--allow-empty", "-m", "docs(feature): add unreviewed")
@@ -513,6 +525,7 @@ func TestFeatureHeadMoved(t *testing.T) {
 		}
 	})
 	t.Run("unsaved commit", func(t *testing.T) {
+		t.Parallel()
 		opts := featureFixture(t, "fallback")
 		done := runTestFeature(t, opts, model.FeatureCompleted, model.ExitOK)
 		interrupted := *done

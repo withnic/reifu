@@ -19,14 +19,21 @@ import (
 // TestHelperGateProcess is the gate command in gate_test.go: it passes once
 // the agent wrote gate-ok.
 func TestHelperGateProcess(t *testing.T) {
-	if os.Getenv("REIFU_HELPER_GATE") != "1" {
+	env, pos := parseHelperArgs()
+	if helperEnv(env, "REIFU_HELPER_GATE") != "1" {
 		return
 	}
-	appendEnvLog(t, "gate")
-	if os.Getenv(sizeLogEnv) != "" {
-		appendSizeLog(t, "gate", os.Args[len(os.Args)-1], "-")
+	appendEnvLog(t, env, "gate")
+	if helperEnv(env, sizeLogEnv) != "" {
+		tag := ""
+		if len(pos) > 0 {
+			tag = pos[len(pos)-1]
+		} else {
+			tag = os.Args[len(os.Args)-1]
+		}
+		appendSizeLog(t, env, "gate", tag, "-")
 	}
-	if os.Getenv("REIFU_HELPER_GATE_SLEEP") == "1" {
+	if helperEnv(env, "REIFU_HELPER_GATE_SLEEP") == "1" {
 		time.Sleep(10 * time.Second)
 	}
 	if _, err := os.Stat("gate-ok"); err != nil {
@@ -39,8 +46,8 @@ func TestHelperGateProcess(t *testing.T) {
 
 // appendEnvLog appends what a helper process sees in its environment to the
 // file named by REIFU_HELPER_ENV_LOG (outside the project root).
-func appendEnvLog(t *testing.T, who string) {
-	path := os.Getenv("REIFU_HELPER_ENV_LOG")
+func appendEnvLog(t *testing.T, env map[string]string, who string) {
+	path := helperEnv(env, "REIFU_HELPER_ENV_LOG")
 	if path == "" {
 		return
 	}
@@ -57,10 +64,13 @@ func appendEnvLog(t *testing.T, who string) {
 // T12): they see REIFU_VERIFY_FORCE=1 while reifu itself and the agents do
 // not, and on non-Windows systems PWD stays the project root.
 func TestGateSetsVerifyForce(t *testing.T) {
-	t.Setenv(model.TestSizeEnv, "")
+	t.Parallel()
 	opts, _ := gateFixture(t, 9)
 	logPath := filepath.Join(t.TempDir(), "env.log")
-	t.Setenv("REIFU_HELPER_ENV_LOG", logPath)
+	setAgentsEnv(&opts.Config, "REIFU_HELPER_ENV_LOG", logPath)
+	setGateEnv(&opts.Config, "REIFU_HELPER_ENV_LOG", logPath)
+	g := opts.Config.Gate()
+	opts.GateApproved = func() (model.Gate, bool, error) { return g, true, nil }
 	if _, set := os.LookupEnv("REIFU_VERIFY_FORCE"); set {
 		t.Skip("REIFU_VERIFY_FORCE is set in the test environment")
 	}
@@ -113,13 +123,12 @@ func TestGateSetsVerifyForce(t *testing.T) {
 func gateFixture(t *testing.T, retries int) (Options, model.Gate) {
 	t.Helper()
 	opts, _ := fixture(t, true)
-	t.Setenv("REIFU_HELPER_GATE", "1")
 	exe, err := filepath.Abs(os.Args[0])
 	if err != nil {
 		t.Fatal(err)
 	}
 	opts.Phase = "01_alpha"
-	opts.Config.Workflow.GateSteps = [][]string{{exe, "-test.run=^TestHelperGateProcess$"}}
+	opts.Config.Workflow.GateSteps = [][]string{{exe, "-test.run=^TestHelperGateProcess$", "--", "--env", "REIFU_HELPER_GATE=1"}}
 	opts.Config.Workflow.GateRetries = &retries
 	opts.Config.Workflow.GateTimeout = "30s"
 	g := opts.Config.Gate()
@@ -128,6 +137,7 @@ func gateFixture(t *testing.T, retries int) (Options, model.Gate) {
 }
 
 func TestGateRefusesUnapproved(t *testing.T) {
+	t.Parallel()
 	opts, g := gateFixture(t, 1)
 	for name, approved := range map[string]func() (model.Gate, bool, error){
 		"none":    nil,
@@ -164,6 +174,7 @@ func TestGateRefusesUnapproved(t *testing.T) {
 }
 
 func TestGateFixedByTheAgent(t *testing.T) {
+	t.Parallel()
 	opts, _ := gateFixture(t, 9)
 	res, err := Run(context.Background(), opts)
 	if err != nil {
@@ -193,8 +204,9 @@ func TestGateFixedByTheAgent(t *testing.T) {
 }
 
 func TestGateFailsAfterRetriesAndResumes(t *testing.T) {
+	t.Parallel()
 	opts, _ := gateFixture(t, 2)
-	t.Setenv("REIFU_HELPER_MODE", "gate-never")
+	setAgentsEnv(&opts.Config, "REIFU_HELPER_MODE", "gate-never")
 	first, err := Run(context.Background(), opts)
 	var failed *GateFailedError
 	if !errors.As(err, &failed) || failed.Attempts != 2 || model.ExitCodeOf(err) != model.ExitDrift {
@@ -209,7 +221,7 @@ func TestGateFailsAfterRetriesAndResumes(t *testing.T) {
 	requireContains(t, string(prompts), "直し 1 / 2 回目", "直し 2 / 2 回目")
 	// The user fixes it and resumes: the gate runs again before the commit.
 	put(t, opts.Root, "gate-ok", "fixed by hand\n")
-	t.Setenv("REIFU_HELPER_MODE", "")
+	setAgentsEnv(&opts.Config, "REIFU_HELPER_MODE", "")
 	opts.Phase, opts.Resume, opts.AllowDirty = "", true, true
 	second, err := Run(context.Background(), opts)
 	if err != nil || second.State.Summary().Status != model.PhaseCompleted {
@@ -221,11 +233,12 @@ func TestGateFailsAfterRetriesAndResumes(t *testing.T) {
 }
 
 func TestGateCommandTimeout(t *testing.T) {
+	t.Parallel()
 	opts, _ := gateFixture(t, 0)
 	opts.Config.Workflow.GateTimeout = "1s"
+	setGateEnv(&opts.Config, "REIFU_HELPER_GATE_SLEEP", "1")
 	g := opts.Config.Gate()
 	opts.GateApproved = func() (model.Gate, bool, error) { return g, true, nil }
-	t.Setenv("REIFU_HELPER_GATE_SLEEP", "1")
 	start := time.Now()
 	_, err := Run(context.Background(), opts)
 	var failed *GateFailedError
@@ -256,9 +269,11 @@ func TestParseFailReason(t *testing.T) {
 }
 
 func TestGateStageEscalationAndFailReason(t *testing.T) {
+	t.Parallel()
 	t.Run("escalates L1 to L3 and passes on pivot", func(t *testing.T) {
+		t.Parallel()
 		opts, _ := gateFixture(t, 9)
-		t.Setenv("REIFU_HELPER_MODE", "gate-escalate")
+		setAgentsEnv(&opts.Config, "REIFU_HELPER_MODE", "gate-escalate")
 		// Verify project-local docs/prompts override is picked up.
 		put(t, opts.Root, "docs/prompts/stage2_expand.md", "# Level 2 Custom\n## Spec\n{{TASK_SPEC}}\n## Files\n{{TARGET_FILES}}\n## History\n{{NG_HISTORY}}\n## Log\n{{ERROR_LOG}}\n")
 		gitOK(t, opts.Root, "add", "docs/prompts/stage2_expand.md")
@@ -296,8 +311,9 @@ func TestGateStageEscalationAndFailReason(t *testing.T) {
 	})
 
 	t.Run("stops early when Level 3 reports FAIL_REASON", func(t *testing.T) {
+		t.Parallel()
 		opts, _ := gateFixture(t, 9)
-		t.Setenv("REIFU_HELPER_MODE", "gate-escalate-stop")
+		setAgentsEnv(&opts.Config, "REIFU_HELPER_MODE", "gate-escalate-stop")
 		first, err := Run(context.Background(), opts)
 		var failed *GateFailedError
 		if !errors.As(err, &failed) || failed.Attempts != 3 || model.ExitCodeOf(err) != model.ExitDrift {
@@ -309,8 +325,9 @@ func TestGateStageEscalationAndFailReason(t *testing.T) {
 	})
 
 	t.Run("same gate error auto-escalates from Level 1 to Level 2", func(t *testing.T) {
+		t.Parallel()
 		opts, _ := gateFixture(t, 2)
-		t.Setenv("REIFU_HELPER_MODE", "gate-never")
+		setAgentsEnv(&opts.Config, "REIFU_HELPER_MODE", "gate-never")
 		_, err := Run(context.Background(), opts)
 		var failed *GateFailedError
 		if !errors.As(err, &failed) || failed.Attempts != 2 {
@@ -330,8 +347,9 @@ func TestGateStageEscalationAndFailReason(t *testing.T) {
 }
 
 func TestStepTimeoutFailure(t *testing.T) {
+	t.Parallel()
 	opts, _ := fixture(t, false)
-	t.Setenv("REIFU_HELPER_MODE", "timeout")
+	setAgentsEnv(&opts.Config, "REIFU_HELPER_MODE", "timeout")
 	opts.Timeout = 300 * time.Millisecond
 	res, err := Run(context.Background(), opts)
 	var timedOut *StepTimeoutError
@@ -347,6 +365,7 @@ func TestStepTimeoutFailure(t *testing.T) {
 }
 
 func TestWarnsWhenVerifyStepsHaveNoGate(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name     string
 		verify   bool
@@ -360,6 +379,7 @@ func TestWarnsWhenVerifyStepsHaveNoGate(t *testing.T) {
 		{"neither", false, false, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			opts, _ := gateFixture(t, 1)
 			if !tc.gate {
 				opts.Config.Workflow.GateSteps = nil
@@ -430,14 +450,14 @@ func TestRunTestSizeEnvAndGate(t *testing.T) {
 			gitOK(t, opts.Root, "add", "gate-ok")
 			gitOK(t, opts.Root, "commit", "-m", "gate passes")
 			t.Setenv(model.TestSizeEnv, tc.inherited)
-			t.Setenv("REIFU_RM_VERDICT", "fail-until-fixed")
+			setAgentsEnv(&opts.Config, "REIFU_RM_VERDICT", "fail-until-fixed")
 			opts.ReviewRetries, opts.ReviewRetriesSet = 1, true
 			opts.FinalReview = true
 			opts.Config.Workflow.TestSizes = model.TestSizes{"small": {{"go", "test", "-short", "./..."}}}
 			if tc.gateSteps {
-				opts.Config.Workflow.GateSteps = [][]string{helperGate(t, "steps")}
+				opts.Config.Workflow.GateSteps = [][]string{helperGateWithSizeLog(t, "steps", sizeLog)}
 			}
-			opts.Config.Workflow.GateTestSizes = model.TestSizes{"medium": {helperGate(t, "medium")}}
+			opts.Config.Workflow.GateTestSizes = model.TestSizes{"medium": {helperGateWithSizeLog(t, "medium", sizeLog)}}
 			opts.Config.Workflow.GateRetries = intPtr(1)
 			opts.Config.Workflow.GateTimeout = "30s"
 			g := opts.Config.Gate()

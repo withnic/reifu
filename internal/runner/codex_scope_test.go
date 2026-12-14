@@ -318,7 +318,7 @@ echo "$*" >> "$d/argv.txt"
 if [ -z "$REIFU_FAKE_CODEX_DELEGATE" ]; then cat > /dev/null; echo "fake codex"; exit 0; fi
 role=implement
 case " $* " in *read-only*) role=review;; esac
-exec "$REIFU_FAKE_CODEX_EXE" "-test.run=^TestHelperAgentProcess$" -- "$role"
+exec "$REIFU_FAKE_CODEX_EXE" "-test.run=^TestHelperAgentProcess$" -- --env REIFU_HELPER_AGENT=1 "$role"
 `
 	if runtime.GOOS == "windows" {
 		name, body = "codex.cmd", strings.ReplaceAll(`@echo off
@@ -329,7 +329,7 @@ echo %*>>"%~dp0argv.txt"
 if "%REIFU_FAKE_CODEX_DELEGATE%"=="" goto plain
 set ROLE=implement
 echo %* | findstr /C:"read-only" >nul && set ROLE=review
-"%REIFU_FAKE_CODEX_EXE%" "-test.run=^TestHelperAgentProcess$" -- %ROLE%
+"%REIFU_FAKE_CODEX_EXE%" "-test.run=^TestHelperAgentProcess$" -- --env REIFU_HELPER_AGENT=1 %ROLE%
 exit /b %ERRORLEVEL%
 :plain
 findstr "^" >nul

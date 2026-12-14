@@ -161,8 +161,6 @@ func factsRepo(t *testing.T, files map[string]string) (string, string) {
 	t.Helper()
 	root := t.TempDir()
 	t.Cleanup(func() { makeWritable(filepath.Join(root, ".git")) })
-	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(root, "absent-git-config"))
 	copyGitTemplate(t, "facts-empty", root, func(dir string) error {
 		return initEmptyGitTemplate(dir, "Facts Test", "facts@example.invalid")
 	})

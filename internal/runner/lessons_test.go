@@ -151,7 +151,8 @@ func TestCollectAndInspectSpecReviews(t *testing.T) {
 }
 
 func TestHelperLessonsAgent(t *testing.T) {
-	mode := os.Getenv("REIFU_TEST_LESSONS")
+	env, _ := parseHelperArgs()
+	mode := helperEnv(env, "REIFU_TEST_LESSONS")
 	if mode == "" {
 		return
 	}
@@ -248,15 +249,16 @@ func TestHelperLessonsAgent(t *testing.T) {
 
 func useLessonsAgent(t *testing.T, cfg model.ReifuConfig, mode string) {
 	t.Helper()
-	t.Setenv("REIFU_TEST_LESSONS", mode)
 	for name, argv := range cfg.Runner.Agents {
-		cfg.Runner.Agents[name] = []string{argv[0], "-test.run=^TestHelperLessonsAgent$"}
+		cfg.Runner.Agents[name] = []string{argv[0], "-test.run=^TestHelperLessonsAgent$", "--", "--env", "REIFU_TEST_LESSONS=" + mode}
 	}
 }
 
 func TestLessonsWorkflowPrompts(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []string{"run-return", "run-direct", "run-missing", "feature-return", "feature-direct", "feature-blank", "run-invalid", "feature-invalid"} {
 		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
 			opts, _ := fixture(t, true)
 			useLessonsAgent(t, opts.Config, scenario)
 			spec := strings.HasPrefix(scenario, "feature")
@@ -298,8 +300,10 @@ func TestLessonsWorkflowPrompts(t *testing.T) {
 }
 
 func TestExtractLessons(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"commit", "empty", "secret", "dry", "no-commit", "no-git", "dirty", "allow-dirty", "unchanged", "oversize", "bad-marker", "stray", "agent-fail", "blocked"} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
 			withGit := mode != "no-git" && mode != "empty" && mode != "dry"
 			base, progress := fixture(t, withGit)
 			useLessonsAgent(t, base.Config, mode)
@@ -398,6 +402,7 @@ func TestExtractLessonsRejectsInvalidOptions(t *testing.T) {
 }
 
 func TestExtractLessonsRefusesActiveLimit(t *testing.T) {
+	t.Parallel()
 	base, progress := fixture(t, true)
 	put(t, base.Root, ".reifu/runs/2026/01_review.md", "Historical finding")
 	dir := t.TempDir()
@@ -414,6 +419,7 @@ func TestExtractLessonsRefusesActiveLimit(t *testing.T) {
 }
 
 func TestExtractLessonsNoCommitInSubdirectory(t *testing.T) {
+	t.Parallel()
 	base, progress := fixture(t, true)
 	useLessonsAgent(t, base.Config, "no-commit")
 	root := filepath.Join(base.Root, "sub")

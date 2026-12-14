@@ -44,6 +44,7 @@ func TestParseReviewVerdict(t *testing.T) {
 }
 
 func TestReviewVerdictStopsThePhase(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, verdict, want string
 	}{
@@ -51,9 +52,10 @@ func TestReviewVerdictStopsThePhase(t *testing.T) {
 		{"no verdict", "直しました。", VerdictNone},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			opts, progress := fixture(t, true)
 			opts.ReviewFix, opts.ReviewFixSet = true, true
-			t.Setenv("REIFU_HELPER_VERDICT", tc.verdict)
+			setAgentsEnv(&opts.Config, "REIFU_HELPER_VERDICT", tc.verdict)
 			var events []model.RunEvent
 			opts.EventSink = func(event model.RunEvent) { events = append(events, event) }
 			first, err := Run(context.Background(), opts)
@@ -93,7 +95,7 @@ func TestReviewVerdictStopsThePhase(t *testing.T) {
 			}
 
 			// --resume runs the review again; it does not skip to the commit.
-			t.Setenv("REIFU_HELPER_VERDICT", "")
+			setAgentsEnv(&opts.Config, "REIFU_HELPER_VERDICT", "")
 			opts.Resume, opts.AllowDirty = true, true
 			opts.ReviewFix, opts.ReviewFixSet = false, false
 			progress.Reset()
@@ -119,9 +121,10 @@ func TestReviewVerdictStopsThePhase(t *testing.T) {
 }
 
 func TestImplementIncompleteStopsBeforeTheCommit(t *testing.T) {
+	t.Parallel()
 	opts, progress := fixture(t, true)
 	opts.Phase = "01_alpha"
-	t.Setenv("REIFU_HELPER_IMPLEMENT_REPORT", "画面が残っています。\nREIFU_IMPLEMENT: incomplete")
+	setAgentsEnv(&opts.Config, "REIFU_HELPER_IMPLEMENT_REPORT", "画面が残っています。\nREIFU_IMPLEMENT: incomplete")
 	head := gitOK(t, opts.Root, "rev-parse", "HEAD")
 	res, err := Run(context.Background(), opts)
 	var incomplete *ImplementIncompleteError
@@ -142,20 +145,22 @@ func TestImplementIncompleteStopsBeforeTheCommit(t *testing.T) {
 }
 
 func TestReviewReturnLoop(t *testing.T) {
+	t.Parallel()
 	for _, exhaust := range []bool{false, true} {
 		name := "pass after fix"
 		if exhaust {
 			name = "exhausted and resumed"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			opts, _ := gateFixture(t, 0)
 			put(t, opts.Root, "gate-ok", "ready\n")
 			gitOK(t, opts.Root, "add", "gate-ok")
 			gitOK(t, opts.Root, "commit", "-m", "prepare gate fixture")
-			t.Setenv("REIFU_HELPER_MODE", "review-loop")
+			setAgentsEnv(&opts.Config, "REIFU_HELPER_MODE", "review-loop")
 			if exhaust {
 				opts.ReviewRetries, opts.ReviewRetriesSet = 1, true
-				t.Setenv("REIFU_HELPER_KEEP_FAILING", "1")
+				setAgentsEnv(&opts.Config, "REIFU_HELPER_KEEP_FAILING", "1")
 			}
 			var steps []string
 			opts.EventSink = func(event model.RunEvent) {
@@ -185,7 +190,7 @@ func TestReviewReturnLoop(t *testing.T) {
 					p.FailureKind != model.FailureReviewFailed || p.ResumeStep != reviewStep || p.ReviewCommit != "" {
 					t.Fatalf("review exhaustion: %+v (%v)", p, err)
 				}
-				t.Setenv("REIFU_HELPER_KEEP_FAILING", "")
+				setAgentsEnv(&opts.Config, "REIFU_HELPER_KEEP_FAILING", "")
 				opts.Phase, opts.Resume, opts.AllowDirty = "", true, true
 				opts.ReviewRetriesSet = false
 				builder := opts.Config.Runner.Agents["builder"]
@@ -223,12 +228,13 @@ func TestReviewReturnLoop(t *testing.T) {
 }
 
 func TestReviewFixStops(t *testing.T) {
+	t.Parallel()
 	for mode, kind := range map[string]string{"incomplete": model.FailureImplementIncomplete, "blocked": ""} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
 			opts, _ := fixture(t, true)
 			opts.Phase = "01_alpha"
-			t.Setenv("REIFU_HELPER_MODE", "review-loop")
-			t.Setenv("REIFU_HELPER_FIX", mode)
+			setAgentsEnv(&opts.Config, "REIFU_HELPER_MODE", "review-loop", "REIFU_HELPER_FIX", mode)
 			reviews := 0
 			opts.EventSink = func(event model.RunEvent) {
 				if event.Type == model.EventStepStarted && event.Step == reviewStep {
@@ -251,10 +257,10 @@ func TestReviewFixStops(t *testing.T) {
 }
 
 func TestReviewWithoutVerdictIsReturned(t *testing.T) {
+	t.Parallel()
 	opts, _ := fixture(t, true)
 	opts.Phase = "01_alpha"
-	t.Setenv("REIFU_HELPER_MODE", "review-loop")
-	t.Setenv("REIFU_HELPER_VERDICT", "none")
+	setAgentsEnv(&opts.Config, "REIFU_HELPER_MODE", "review-loop", "REIFU_HELPER_VERDICT", "none")
 	result, err := Run(context.Background(), opts)
 	if err != nil || result.State.Phases[0].ReviewAttempts != 1 || result.State.Phases[0].Status != model.PhaseCompleted {
 		t.Fatalf("review without a verdict: %+v (%v)", result.State, err)
@@ -264,16 +270,18 @@ func TestReviewWithoutVerdictIsReturned(t *testing.T) {
 // Files edited by hand between a stop and --resume must pass the gate, even
 // when no review fix ran.
 func TestResumedReviewRunsGate(t *testing.T) {
+	t.Parallel()
 	for _, step := range []string{reviewStep, reviewCommitStep} {
 		t.Run(step, func(t *testing.T) {
+			t.Parallel()
 			opts, _ := gateFixture(t, 0)
 			put(t, opts.Root, "gate-ok", "ready\n")
 			gitOK(t, opts.Root, "add", "gate-ok")
 			gitOK(t, opts.Root, "commit", "-m", "prepare gate fixture")
-			t.Setenv("REIFU_HELPER_MODE", "review-noop")
+			setAgentsEnv(&opts.Config, "REIFU_HELPER_MODE", "review-noop")
 			opts.ReviewRetriesSet = true // No review fixes.
 			if step == reviewStep {
-				t.Setenv("REIFU_HELPER_VERDICT", "REIFU_REVIEW: fail")
+				setAgentsEnv(&opts.Config, "REIFU_HELPER_VERDICT", "REIFU_REVIEW: fail")
 			}
 			reviewGates := 0
 			opts.EventSink = func(event model.RunEvent) {
@@ -296,7 +304,7 @@ func TestResumedReviewRunsGate(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			t.Setenv("REIFU_HELPER_VERDICT", "")
+			setAgentsEnv(&opts.Config, "REIFU_HELPER_VERDICT", "")
 			if err := os.Remove(filepath.Join(opts.Root, "gate-ok")); err != nil {
 				t.Fatal(err)
 			}
@@ -319,9 +327,10 @@ func TestResumedReviewRunsGate(t *testing.T) {
 }
 
 func TestResumeChecksSavedReviewSettings(t *testing.T) {
+	t.Parallel()
 	opts, _ := fixture(t, true)
 	opts.Phase = "01_alpha"
-	t.Setenv("REIFU_HELPER_VERDICT", "REIFU_REVIEW: fail")
+	setAgentsEnv(&opts.Config, "REIFU_HELPER_VERDICT", "REIFU_REVIEW: fail")
 	opts.ReviewRetriesSet = true
 	first, err := Run(context.Background(), opts)
 	if first.State == nil || err == nil {

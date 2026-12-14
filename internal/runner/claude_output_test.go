@@ -101,6 +101,7 @@ func TestClaudeOutputParser(t *testing.T) {
 }
 
 func TestDenialAdviceSplitsToolsAndCommands(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ step, tool, want string }{
 		{implementStep, "Monitor", "runner.tools.claude.implement"},
 		{reviewStep, "Monitor", "runner.tools.claude.review"},
@@ -132,9 +133,7 @@ func TestDenialAdviceSplitsToolsAndCommands(t *testing.T) {
 
 	opts, _ := fixture(t, true)
 	opts.Phase, opts.Implementer, opts.NoReview = "01_alpha", "claude", true
-	opts.Config.Runner.Agents["claude"] = append(opts.Config.Runner.Agents["builder"], "--output-format", "stream-json")
-	t.Setenv("REIFU_HELPER_MODE", "claude-stream")
-	t.Setenv("REIFU_CLAUDE_SCENARIO", "mixed-denials")
+	opts.Config.Runner.Agents["claude"] = withArgEnv(append(slices.Clone(opts.Config.Runner.Agents["builder"]), "--output-format", "stream-json"), "REIFU_HELPER_MODE", "claude-stream", "REIFU_CLAUDE_SCENARIO", "mixed-denials")
 	var last model.RunEvent
 	opts.EventSink = func(ev model.RunEvent) { last = ev }
 	res, err := Run(context.Background(), opts)
@@ -192,6 +191,7 @@ func TestDenialAdviceSplitsToolsAndCommands(t *testing.T) {
 
 func TestClaudeStreamRun(t *testing.T) {
 	skipMedium(t)
+	t.Parallel()
 	exe, err := filepath.Abs(os.Args[0])
 	if err != nil {
 		t.Fatal(err)
@@ -201,11 +201,14 @@ func TestClaudeStreamRun(t *testing.T) {
 		fails    bool
 	}{{"success", false}, {"denied", true}} {
 		t.Run(tc.scenario, func(t *testing.T) {
+			t.Parallel()
 			opts, progress := fixture(t, true)
-			t.Setenv("REIFU_HELPER_MODE", "claude-stream")
-			t.Setenv("REIFU_CLAUDE_SCENARIO", tc.scenario)
 			opts.Phase, opts.Implementer, opts.Reviewer = "01_alpha", "claude", "claude"
-			opts.Config.Runner.Agents["claude"] = []string{exe, "-test.run=^TestHelperAgentProcess$", "--", "implement", "--output-format", "stream-json"}
+			opts.Config.Runner.Agents["claude"] = []string{exe, "-test.run=^TestHelperAgentProcess$", "--",
+				"--env", "REIFU_HELPER_AGENT=1",
+				"--env", "REIFU_HELPER_MODE=claude-stream",
+				"--env", "REIFU_CLAUDE_SCENARIO=" + tc.scenario,
+				"implement", "--output-format", "stream-json"}
 			var events []model.RunEvent
 			opts.EventSink = func(ev model.RunEvent) { events = append(events, ev) }
 			res, err := Run(context.Background(), opts)

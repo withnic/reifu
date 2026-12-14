@@ -45,9 +45,8 @@ func specReviewFixture(t *testing.T) SpecReviewOptions {
 		}
 		return runTemplateGit(dir, "commit", "-m", "add specification fixtures")
 	})
-	t.Setenv("REIFU_SPEC_REVIEW_HELPER", "1")
 	for name, argv := range base.Config.Runner.Agents {
-		base.Config.Runner.Agents[name] = []string{argv[0], "-test.run=^TestHelperSpecReviewAgent$", "--", name}
+		base.Config.Runner.Agents[name] = []string{argv[0], "-test.run=^TestHelperSpecReviewAgent$", "--", "--env", "REIFU_SPEC_REVIEW_HELPER=1", name}
 	}
 	return SpecReviewOptions{Root: base.Root, Config: base.Config, Timeout: base.Timeout, Progress: io.Discard}
 }
@@ -64,6 +63,7 @@ func specReviewLedger(t *testing.T, root string, names ...string) {
 }
 
 func TestResolveSpecReviewTargets(t *testing.T) {
+	t.Parallel()
 	opts := specReviewFixture(t)
 	root := opts.Root
 	specReviewLedger(t, root, "02_beta")
@@ -188,7 +188,8 @@ func testSpecReviewExternalJunctions(t *testing.T, specification string) {
 }
 
 func TestHelperSpecReviewAgent(t *testing.T) {
-	if os.Getenv("REIFU_SPEC_REVIEW_HELPER") != "1" {
+	env, pos := parseHelperArgs()
+	if helperEnv(env, "REIFU_SPEC_REVIEW_HELPER") != "1" {
 		return
 	}
 	input, err := io.ReadAll(os.Stdin)
@@ -197,8 +198,8 @@ func TestHelperSpecReviewAgent(t *testing.T) {
 	}
 	prompt := string(input)
 	requireContains(t, prompt, "prompts/phases/01_alpha.md", specReviewAlpha, specReviewDesign)
-	mode := os.Getenv("REIFU_SPEC_REVIEW_MODE")
-	if slices.Contains(os.Args, "builder") {
+	mode := helperEnv(env, "REIFU_SPEC_REVIEW_MODE")
+	if slices.Contains(pos, "builder") {
 		requireContains(t, prompt, "## 差し戻し修正", "Clarify the design.", "Do not use wall-clock delays.", "テストの削除・緩和は禁止")
 		put(t, ".", specReviewChanged, "Revised design\n")
 		fmt.Println("REIFU_FEATURE: ready")
@@ -237,6 +238,7 @@ func TestHelperSpecReviewAgent(t *testing.T) {
 }
 
 func TestRunSpecReview(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, mode             string
 		fix, noCommit, noAgent bool
@@ -254,6 +256,7 @@ func TestRunSpecReview(t *testing.T) {
 		{name: "scan even without commit", mode: "secret", fix: true, noCommit: true, verdict: "pass", failure: "secret_scan_failed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			ctx := context.Background()
 			opts := specReviewFixture(t)
 			opts.Specs = []string{specReviewAlpha}
@@ -266,7 +269,7 @@ func TestRunSpecReview(t *testing.T) {
 					opts.ReviewRetries = 0
 				}
 			}
-			t.Setenv("REIFU_SPEC_REVIEW_MODE", tc.mode)
+			setAgentsEnv(&opts.Config, "REIFU_SPEC_REVIEW_MODE", tc.mode)
 			if tc.mode == "retry" || tc.mode == "exhaust" {
 				put(t, opts.Root, specReviewPrompt, "Project review guide\n")
 			}
@@ -348,9 +351,10 @@ func TestRunSpecReview(t *testing.T) {
 }
 
 func TestSpecReviewScanErrorPreservesReport(t *testing.T) {
+	t.Parallel()
 	opts := specReviewFixture(t)
 	opts.ReviewFix = true
-	t.Setenv("REIFU_SPEC_REVIEW_MODE", "direct")
+	setAgentsEnv(&opts.Config, "REIFU_SPEC_REVIEW_MODE", "direct")
 	put(t, opts.Root, SpecLessonsPath, "Do not use wall-clock delays.\n")
 	put(t, opts.Root, ".reifu.jsonc", "{\"scan\": []}\n")
 	gitOK(t, opts.Root, "add", ".reifu.jsonc", SpecLessonsPath)
@@ -384,6 +388,7 @@ func TestSpecReviewScanErrorPreservesReport(t *testing.T) {
 }
 
 func TestSpecReviewDryRunAndPreflight(t *testing.T) {
+	t.Parallel()
 	opts := specReviewFixture(t)
 	ctx := context.Background()
 	opts.DryRun = true
