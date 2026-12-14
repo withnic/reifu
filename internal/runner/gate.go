@@ -42,7 +42,37 @@ func writeGate(b *strings.Builder, g model.Gate) {
 	for _, step := range g.Steps {
 		fmt.Fprintf(b, " [%s]", model.CommandLine(step))
 	}
+	for _, size := range g.TestSizes.Names() {
+		for _, step := range g.TestSizes[size] {
+			fmt.Fprintf(b, " (%s) [%s]", size, model.CommandLine(step))
+		}
+	}
 	fmt.Fprintf(b, " (retries %d, timeout %s)", g.Retries, g.Timeout)
+}
+
+// phaseGateSteps are the commands the gate runs for a phase: gate_steps, then
+// the gate_test_sizes commands resolved for the phase's effective test size
+// (spec 043 §2.6). Empty means the phase runs no gate.
+func (e *execution) phaseGateSteps(p *model.PhaseRunRecord) [][]string {
+	// An effective size is never large, so resolving cannot fail.
+	_, sized, _ := model.ResolveTestSize(e.gate.TestSizes, p.EffectiveTestSize())
+	if len(sized) == 0 {
+		return e.gate.Steps
+	}
+	return append(slices.Clip(e.gate.Steps), sized...)
+}
+
+// withTestSize drops an inherited REIFU_TEST_SIZE from env and, when size is
+// not empty, sets it (spec 043 §2.6).
+func withTestSize(env []string, size string) []string {
+	env = slices.DeleteFunc(env, func(entry string) bool {
+		name, _, _ := strings.Cut(entry, "=")
+		return sysenv.EnvNameEqual(name, model.TestSizeEnv)
+	})
+	if size != "" {
+		env = append(env, model.TestSizeEnv+"="+size)
+	}
+	return env
 }
 
 // GateFailedError is a gate that still failed after the allowed fixes.
@@ -97,7 +127,7 @@ const noGateWarning = "warning: workflow.verify_steps があり、workflow.gate_
 func (e *execution) checkGate() error {
 	e.gate = e.Config.Gate()
 	if e.gate.Empty() {
-		if len(e.Config.Workflow.VerifySteps) > 0 {
+		if len(e.Config.Workflow.VerifySteps) > 0 || len(e.Config.Workflow.TestSizes) > 0 {
 			e.gateWarning = noGateWarning
 			fmt.Fprintln(e.Diagnostics, noGateWarning)
 		}
@@ -130,7 +160,7 @@ type gateFailure struct {
 // failure, up to the configured number of attempts, escalating through
 // Level 1..3 stage prompts and carrying FAIL_REASON history across attempts.
 func (e *execution) passGate(ctx context.Context, i int, p *model.PhaseRunRecord, step string, a AgentCommand, executable string) error {
-	if e.gate.Empty() {
+	if len(e.phaseGateSteps(p)) == 0 {
 		return nil
 	}
 	fixed := false
@@ -246,7 +276,7 @@ func (e *execution) runGate(ctx context.Context, i int, p *model.PhaseRunRecord,
 		return nil, err
 	}
 	defer log.Close()
-	for _, argv := range e.gate.Steps {
+	for _, argv := range e.phaseGateSteps(p) {
 		command := model.CommandLine(argv)
 		if _, err := fmt.Fprintf(log, "[%s] gate (%s): %s\n", time.Now().UTC().Format(time.RFC3339), gateStep, command); err != nil {
 			return nil, err
@@ -284,8 +314,9 @@ func (e *execution) runGateCommand(ctx context.Context, i int, p *model.PhaseRun
 	cmd.Dir = e.Root
 	// The gate checks before a commit, so `reifu hook verify` in a gate step
 	// always verifies (spec 038 §2.7). cmd.Environ keeps PWD=<Dir> on
-	// non-Windows systems, which os.Environ would drop.
-	cmd.Env = append(cmd.Environ(), "REIFU_VERIFY_FORCE=1")
+	// non-Windows systems, which os.Environ would drop. `reifu hook verify`
+	// in a gate step runs the phase's test size (spec 043 §2.6).
+	cmd.Env = append(withTestSize(cmd.Environ(), p.EffectiveTestSize()), "REIFU_VERIFY_FORCE=1")
 	out := io.MultiWriter(stream, tail)
 	cmd.Stdout, cmd.Stderr = out, out
 	cmd.WaitDelay = 2 * time.Second

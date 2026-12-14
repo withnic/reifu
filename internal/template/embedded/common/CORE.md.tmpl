@@ -38,7 +38,7 @@
 
 ## 4. テストの回し方（トークンと時間を節約する）
 
-* **変更した範囲から**: まず変更したモジュール・パッケージの速いテストだけを回し、全体のテストは仕上げの確認で回す。
+* **変更した範囲から**: まず変更したモジュール・パッケージの速いテストだけを回し、全体のテストは仕上げの確認で回す。`.reifu.jsonc` に `workflow.test_sizes` があれば、自分で回すテストもフェーズの大きさまでに留める（Development commands の「テストの大きさ」。全体はフェーズ計画の最後のフェーズで reifu が回す）。
 * **詳細出力を付けない**: `-v`・`--verbose`・`--nocapture` などの詳細出力は付けない（成功したテストの出力でトークンを大きく使う）。成功したときは何も出さず、失敗したときは失敗した行だけを抜き出して読む。
 * **重い検査は必要なときだけ**: レース検出（Go の `-race`）やサニタイザーは遅く重いので毎回は使わず、並行処理を変えたときの仕上げの確認でだけ使う。
 * **終わるまで待つ**: テストはフォアグラウンドで終わるまで待つ。バックグラウンドで動かしてログを何度も見に行かない。
@@ -62,6 +62,33 @@
 [[ else ]]初回は `prompts/phase0.md` を使って設計書を整えた上で、以下の標準コマンドを使用する。
 [[ end ]]
 [[ range .Commands ]]- [[ .Step ]] — `[[ .Run ]]`
+[[ end ]][[ if .Config.Workflow.TestSizes ]]
+### テストの大きさ
+
+テストは触れるもので 3 つの大きさに分ける（言語によらない）。
+
+* **Small**: 1 プロセスの中で完結し、メモリか一時ディレクトリだけを使う。子プロセス（Git を含む）・ネットワーク・実際の時間を使わない。
+* **Medium**: ローカルの別プロセス・実際のファイルシステムのツール・一時ディレクトリの Git リポジトリ・ローカルのサーバーやエミュレータを使う。外部のネットワークや費用のかかるサービスは使わない。
+* **Large**: 実際の外部ツール・ネットワーク・実機・費用のかかるサービスを使う。
+
+`reifu hook verify` は `workflow.verify_steps` のあとに、フェーズの大きさ（フェーズファイルの `* **テスト**:`。`reifu run` が環境変数 `REIFU_TEST_SIZE` で渡す）に合わせて `.reifu.jsonc` の `workflow.test_sizes` のコマンドを回す。各大きさのコマンドは、その大きさ以下のテストを全部回すものとして書く。全体のテスト（`medium` まで）はフェーズ計画の最後のフェーズで回る。Large は reifu が自動で回さず、人が `reifu hook verify --size large` で回す。`workflow.test_sizes` に書いたテストのコマンドは `workflow.verify_steps` に重ねて書かない（二重に回るため）。今の `workflow.test_sizes`（内蔵プリセットの値は例）:
+
+[[ range .Config.Workflow.TestSizes.Names ]]- [[ . ]] — [[ range $i, $s := index $.Config.Workflow.TestSizes . ]][[ if $i ]]・[[ end ]]`[[ join $s " " ]]`[[ end ]]
+[[ end ]][[ if .Config.Workflow.GateTestSizes ]]
+ゲート（reifu がコミットの前にサンドボックスの外で回す。`reifu gate approve` の承認の対象）は、`workflow.gate_steps` のあとに `workflow.gate_test_sizes` のうちフェーズの大きさ以下で最も大きいもののコマンドを回す:
+
+[[ range .Config.Workflow.GateTestSizes.Names ]]- [[ . ]] — [[ range $i, $s := index $.Config.Workflow.GateTestSizes . ]][[ if $i ]]・[[ end ]]`[[ join $s " " ]]`[[ end ]]
+[[ end ]][[ end ]]
+[[ if eq .Preset "go-cli" ]]* **分け方**: Medium のテストは先頭で `if testing.Short() { t.Skip("medium: starts processes") }` を呼ぶ（共通の補助関数の中で呼べば、それを使うテストがまとめて Medium になる）。Large のテストは `//go:build large` のファイルに置く。
+[[ else if eq .Preset "rust-cli" ]]* **分け方**: Medium のテストは名前（関数かモジュール）を `medium_` で始める。Large のテストには `#[ignore = "large"]` を付ける。
+* **ビルドの重い結合テスト**: `cargo test -- --skip medium_` はすべてのテストのバイナリをビルドしてから実行を飛ばすだけなので、ビルドの重さは減らない。ビルドの重い結合テスト（`tests/`）は Cargo の feature（例 `medium`。`Cargo.toml` の `[features]` に `medium = []`）の後ろに置き（ファイルの先頭に `#![cfg(feature = "medium")]`）、そのプロジェクトの `workflow.test_sizes.medium` を `cargo test --features medium`（`large` は `cargo test --features medium -- --include-ignored`）にする。
+[[ else if eq .Preset "ts-web" ]]* **分け方**: `npm test` には Small のテストだけを入れ、Medium・Large のテストは `package.json` の `test:medium`・`test:large` のスクリプトに分ける（未定義のスクリプトは `reifu hook verify` が省く）。
+[[ else if eq .Preset "ts-electron" ]]* **分け方**: `npm test` には Small のテストだけを入れ、Medium・Large のテストは `package.json` の `test:medium`・`test:large` のスクリプトに分ける（未定義のスクリプトは `reifu hook verify` が省く）。
+* **Electron の E2E**: Electron を起動する E2E は `npm run test:e2e` に分けたままにする（サンドボックスの中では Electron を起動できないため）。reifu のゲートが `workflow.gate_test_sizes` の `medium` として、`medium` 以上のフェーズと最後のフェーズで回す（`small` のフェーズでは回らない）。
+[[ else if eq .Preset "python-uv" ]]* **分け方**: 既存の `slow` マーカー（実モデル・GPU・ネットワーク・長時間）のテストを Large とする。Medium が要るプロジェクトは pytest に `medium` マーカーを登録し、`workflow.test_sizes` の `small` を `-m "not slow and not medium"` に、`medium` に `-m "not slow"` のコマンドを足す。`slow` extra（`[project.optional-dependencies].slow`）を定義していなければ、`workflow.test_sizes.large` から `--extra slow` を省く。
+[[ else if eq .Preset "kotlin-android" ]]* **分け方**: エミュレータ不要の JVM 単体テスト（`testDebugUnitTest`）を Small、エミュレータ・実機を使う instrumented テスト（`connectedDebugAndroidTest`）を Large とする。
+[[ else ]]* **分け方**: このプロジェクトでの分け方（どの印・置き場所でどの大きさのコマンドから外すか）は `docs/design/03_architecture.md` の「5. テスト戦略」に書く。
+[[ end ]]* **置き場所**: 新しく書くテストは、触れるものに合わせて上の分け方で置く。迷ったら大きい方にする（Small に入れて Small のコマンドが重くなるより、Medium に入れて Small から外す方が害がない）。
 [[ end ]][[ if eq .Preset "python-uv" ]]
 ### Python（uv / ruff / pytest）の決まり
 
@@ -75,7 +102,7 @@ uv 0.8.0 以降を対象とする。セットアップは `uv --version` で確�
   4. Setup の `uv lock --project .` でロックを作る。隔離実行は毎回 uv のキャッシュに環境を作る。既定設定でキャッシュに書けないセッションでは、利用者が事前準備前に `UV_CACHE_DIR` をそのセッションで書き込めるパス（例 `プロジェクトルート/.reifu/uv-cache` の絶対パス）に設定し、事前準備と実行に同じ値を引き継ぐ。既存設定や利用者の変更で Codex のネットワークを無効にしている場合は、ネットワークを使える実行環境で同じ隔離コマンドを一度動かしてキャッシュを準備するか、`reifu sandbox network on` で取得を許可する。ロックや依存定義を変更したら、フックの前にロックを更新する。新規パッケージは Run の `uv run --project . --no-env-file --locked --isolated --no-default-groups --group reifu-verify python -m <package>`、既存プロジェクトは既存の起動コマンドで正常終了を確認し、検証フックを通す。非パッケージ型なら同じ uv 引数に続けて `python main.py` を実行できる。
 * **依存方向テストの参照先**: `docs/design/04_architecture_rules.md` §5「D. Python」を使う。D 節がない場合は、ルートを基準に同節の Core・CLI を探索し、標準ライブラリの `ast` で禁止 import と呼び出しを検査する。探索結果 0 件で失敗させ、`slow` を付けない。配置、別名と相対 import の扱い、禁止対象の詳細は reifu の [仕様 034](https://github.com/withnic/reifu/blob/main/docs/specs/034_python_uv_preset.md) §3.4 を参照する。
 * **ruff で整える**: Format / Lint のコマンドを通す。Ruff の修正可能な指摘には `--fix` を使う。設定は `pyproject.toml` の `[tool.ruff]` に置き、検査を緩めて通さない。
-* **重いテストは `slow` に分ける**: 実モデルのダウンロード・GPU・外部ネットワーク・数秒を超える処理を使うテストには `@pytest.mark.slow` を付ける。検証フックは `.reifu.jsonc` の `hooks.verify_command`（内蔵プリセットでは `reifu hook verify`）で、`workflow.verify_steps` の uv 引数で同期を限定し、pytest の `-m "not slow"` で実行対象を絞る（内蔵プリセットの例は上の Test のコマンド）。依存を使う `slow` テストは、利用者が Slow test のコマンドで回す。`slow` extra を持たない場合は `--extra slow` を省く。単体テストではモデル・GPU・ネットワークを小さな偽物やモックに差し替える。
+* **重いテストは `slow` に分ける**: 実モデルのダウンロード・GPU・外部ネットワーク・数秒を超える処理を使うテストには `@pytest.mark.slow` を付ける。検証フックは `.reifu.jsonc` の `hooks.verify_command`（内蔵プリセットでは `reifu hook verify`）で、`workflow.test_sizes` の `small` のコマンド（uv 引数で同期を限定し、pytest の `-m "not slow"` で絞る。内蔵プリセットの例は上の Test のコマンド）を回す。`slow` は Large（`workflow.test_sizes` の `large` のコマンド）にあたる。依存を使う `slow` テストは、利用者が Slow test のコマンドか `reifu hook verify --size large` で回す。`slow` extra を持たない場合は `--extra slow` を省く。単体テストではモデル・GPU・ネットワークを小さな偽物やモックに差し替える。
 * **収集を軽く保つ**: pytest はテストモジュールや `conftest.py` を読み込んでから `-m` で項目を選別する。重い import・モデル読み込み・GPU 初期化・通信や待機は、`slow` のテスト本体か、そのテストだけが明示的に使う fixture の本体まで遅らせる。モジュール直下、`conftest.py` のトップレベル、収集フック、共通の `autouse` fixture には置かない。
 * **詳細出力を付けない**: `pytest` に `-v` を付けない。まず変更したモジュールの軽いテスト（例 `uv run --project . --no-env-file --locked --isolated --no-default-groups --group reifu-verify pytest -m "not slow" tests/test_x.py`）を回す。
 [[ end ]][[ end ]]

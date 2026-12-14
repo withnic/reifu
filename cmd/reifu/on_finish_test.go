@@ -88,11 +88,12 @@ func finishInvocation(exe, capture string) string {
 
 func startFinishCLI(t *testing.T, dir, stdout, envCommand string, args ...string) (*exec.Cmd, io.WriteCloser, string) {
 	t.Helper()
+	skipMedium(t)
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	t.Cleanup(cancel)
 	cmd := exec.CommandContext(ctx, exe, append([]string{"-test.run=^TestOnFinishEntryProcess$", "--", "run"}, args...)...)
 	cmd.Dir = dir
@@ -200,8 +201,14 @@ func TestRunOnFinishCLI(t *testing.T) {
 				t.Fatal(err)
 			}
 			diagnostics := waitFinishCLI(t, cmd, stderr, tc.code)
-			contains(t, diagnostics, "finish stdout")
-			contains(t, diagnostics, "finish stderr")
+			if slices.Contains(tc.flags, "--json") {
+				if strings.Contains(diagnostics, "finish stdout") || strings.Contains(diagnostics, "finish stderr") {
+					t.Fatalf("finish output leaked to stderr in --json mode: %q", diagnostics)
+				}
+			} else {
+				contains(t, diagnostics, "finish stdout")
+				contains(t, diagnostics, "finish stderr")
+			}
 			if tc.name == "all skipped" {
 				contains(t, diagnostics, "実行するフェーズがない")
 			}
@@ -248,6 +255,9 @@ func TestRunOnFinishCLI(t *testing.T) {
 			if saved.RunID != payload.RunID || len(saved.Phases) != tc.total || saved.Summary().Completed != tc.completed || saved.Summary().Status != model.PhaseStatus(tc.status) {
 				t.Fatalf("unexpected checkpoint at command start: %s", capture.State)
 			}
+			finishLog := s.read(saved.RunDir + "/on_finish.log")
+			contains(t, finishLog, "finish stdout")
+			contains(t, finishLog, "finish stderr")
 			for i, phase := range payload.Phases {
 				record := saved.Phases[i]
 				if len(phase) < 2 || phase["name"] != record.Name || phase["status"] != string(record.Status) {

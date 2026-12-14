@@ -16,8 +16,18 @@ import (
 	"github.com/withnic/reifu/internal/scan"
 )
 
+// skipMedium skips a Medium test (spec 043 §2.12): one that starts a child
+// process (Git, a shell, a built binary).
+func skipMedium(t *testing.T) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("medium: starts processes")
+	}
+}
+
 func runCmd(t *testing.T, dir string, name string, args ...string) string {
 	t.Helper()
+	skipMedium(t)
 	cmd := exec.Command(name, args...)
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
@@ -106,6 +116,7 @@ func dirLink(t *testing.T, target, link string) {
 		return
 	}
 	if runtime.GOOS == "windows" {
+		skipMedium(t) // a junction starts cmd.exe
 		if out, err := exec.Command("cmd.exe", "/d", "/c", "mklink", "/J", link, target).CombinedOutput(); err == nil {
 			return
 		} else {
@@ -116,6 +127,9 @@ func dirLink(t *testing.T, target, link string) {
 }
 
 func TestFingerprintDetectsChanges(t *testing.T) {
+	if formatName != "reifu-verify-state/2" {
+		t.Fatalf("format = %q", formatName)
+	}
 	root := newRepo(t)
 	in := testInputs(t)
 	var o Options
@@ -172,6 +186,11 @@ func TestFingerprintDetectsChanges(t *testing.T) {
 		{name: "identity moved from homes to users", change: func(t *testing.T, in *Inputs) {
 			in.Identity = scan.Identity{Homes: []string{"/home/a", "/home/b"}, Users: []string{"", "bob"}}
 		}},
+		// The resolved test size (spec 043 §2.5): a small pass must not
+		// skip a medium (full) verification.
+		{name: "test size small", change: func(t *testing.T, in *Inputs) { in.TestSize = "small" }},
+		{name: "test size medium", change: func(t *testing.T, in *Inputs) { in.TestSize = "medium" }},
+		{name: "test size cleared", change: func(t *testing.T, in *Inputs) { in.TestSize = "" }},
 	}
 	for _, step := range steps {
 		t.Run(step.name, func(t *testing.T) {

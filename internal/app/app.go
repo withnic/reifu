@@ -29,6 +29,7 @@ type CLI struct {
 	CacheDir string
 	updates  *updateOptions
 	verify   *verifyOptions
+	psWatch  *psWatchOptions
 }
 
 const usage = `Usage: reifu <command> [options]
@@ -49,8 +50,8 @@ Commands:
   subagent       Configure opt-in Antigravity subagent and delegation rules in CORE.md (AGENTS.md in older projects) (init [dir])
   hook           Run cross-platform agent hooks (verify)
   scan [dir]     Check changes or unpushed commits for secrets and personal information
-  run [dir]      Execute and review phases (--on-finish, REIFU_ON_FINISH)
-  ps [dir]       List currently running reifu processes (--json)
+  run [dir]      Execute and review phases (summary by default; --verbose, --json, --stream-json, --on-finish)
+  ps [dir]       List currently running reifu processes (--watch, --interval, --json)
   cancel [id]    Cancel a running reifu process ([id|pid|dir], --all, --force, --wait)
   feature        Design a feature, review its spec, and create implementation phases
   spec           Review specifications and designs for pending phases (review [dir])

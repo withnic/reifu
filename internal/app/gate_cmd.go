@@ -116,17 +116,31 @@ func printGate(w io.Writer, report GateReport) error {
 	if _, err := fmt.Fprintf(w, "gate: %s, retries %d, timeout %s\n", state, report.Gate.Retries, report.Gate.Timeout); err != nil {
 		return err
 	}
-	for _, step := range report.Gate.Steps {
-		if _, err := fmt.Fprintf(w, "  %s\n", model.CommandLine(step)); err != nil {
-			return err
-		}
+	if err := printGateCommands(w, report.Gate); err != nil {
+		return err
 	}
 	if !report.IsApproved && report.Approved != nil && !report.Approved.Empty() {
 		if _, err := fmt.Fprintf(w, "approved: retries %d, timeout %s\n", report.Approved.Retries, report.Approved.Timeout); err != nil {
 			return err
 		}
-		for _, step := range report.Approved.Steps {
-			if _, err := fmt.Fprintf(w, "  %s\n", model.CommandLine(step)); err != nil {
+		if err := printGateCommands(w, *report.Approved); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// printGateCommands lists gate_steps, then gate_test_sizes by size as
+// "  (<size>) <command>" (spec 043 §2.7).
+func printGateCommands(w io.Writer, g model.Gate) error {
+	for _, step := range g.Steps {
+		if _, err := fmt.Fprintf(w, "  %s\n", model.CommandLine(step)); err != nil {
+			return err
+		}
+	}
+	for _, size := range g.TestSizes.Names() {
+		for _, step := range g.TestSizes[size] {
+			if _, err := fmt.Fprintf(w, "  (%s) %s\n", size, model.CommandLine(step)); err != nil {
 				return err
 			}
 		}

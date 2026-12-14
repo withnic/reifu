@@ -99,6 +99,7 @@ func testUpdateCLI(t *testing.T, server *httptest.Server, version string) (CLI, 
 }
 
 func TestUpdateCommand(t *testing.T) {
+	skipMedium(t) // builds and starts reifu
 	name, extension := "reifu", ".tar.gz"
 	if runtime.GOOS == "windows" {
 		name, extension = "reifu.exe", ".zip"
@@ -353,6 +354,7 @@ func testArchive(t *testing.T, extension, name string, binary []byte) []byte {
 }
 
 func TestUpdateNotice(t *testing.T) {
+	skipMedium(t) // hook verify starts Git
 	t.Setenv("CODEX_HOME", t.TempDir())
 	var requests atomic.Int32
 	var fail atomic.Bool

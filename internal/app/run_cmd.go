@@ -9,6 +9,8 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -70,7 +72,12 @@ func (n *notifyFlag) Set(value string) error {
 
 func (c CLI) runPhases(args []string) (runErr error) {
 	f := c.flags("run", "[dir]")
-	opts := runner.Options{Progress: c.Stderr, Diagnostics: c.Stderr, ScanIdentity: c.scanIdentity()}
+	opts := runner.Options{
+		Progress:     io.Discard,
+		Diagnostics:  c.Stderr,
+		ScanIdentity: c.scanIdentity(),
+		Notifier:     func(n sysenv.Notification) { sysenv.Notify(n, c.Stderr) },
+	}
 	if dir, err := c.limitsDir(); err == nil {
 		opts.LimitsDir = dir
 	} else {
@@ -92,11 +99,16 @@ func (c CLI) runPhases(args []string) (runErr error) {
 	f.DurationVar(&opts.Timeout, "timeout", runner.DefaultTimeout, "timeout per agent step (0 for unlimited; default: workflow.step_timeout, else 30m)")
 	f.BoolVar(&opts.DryRun, "dry-run", false, "show the plan without running agents or writing files")
 	f.Var((*notifyFlag)(&opts.Notify), "notify", "notify on completion or stop (off, end, phase; bare flag means end)")
-	onFinish := f.String("on-finish", "", "execute a command after the run (defaults to REIFU_ON_FINISH; empty disables it)")
-	asJSON := f.Bool("json", false, "emit the plan or final run state as JSON")
-	streamJSON := f.Bool("stream-json", false, "emit realtime run events as NDJSON")
+	onFinish := f.String("on-finish", "", "execute a command after the run (output saved to on_finish.log; defaults to REIFU_ON_FINISH; empty disables it)")
+	verbose := f.Bool("verbose", false, "emit live progress, child output, and full error details to stderr")
+	asJSON := f.Bool("json", false, "emit the plan or final run state as JSON (stderr matches default output unless --verbose)")
+	streamJSON := f.Bool("stream-json", false, "emit realtime run events (including logs) as NDJSON")
 	cancelOnStdinEOF := f.Bool("cancel-on-stdin-eof", false, "cancel the run when stdin closes")
 	root, err := c.projectRoot(f, "run", args)
+	if errors.Is(err, flag.ErrHelp) {
+		fmt.Fprintln(c.Stdout, "\nDefault output prints only the final summary and save directory on stdout (warnings and short error reasons on stderr). Use --verbose for live progress and child output. Inspect logs after a stop with `reifu logs --run <id> --phase <name>` (add `--review` for reviews).")
+		return err
+	}
 	if err != nil {
 		return err
 	}
@@ -109,6 +121,12 @@ func (c CLI) runPhases(args []string) (runErr error) {
 	opts.ReviewRetriesSet = specified["review-retries"]
 	if *streamJSON && *asJSON {
 		return errors.New("--stream-json and --json are mutually exclusive")
+	}
+	if *verbose && *streamJSON {
+		return errors.New("--verbose and --stream-json are mutually exclusive")
+	}
+	if *verbose {
+		opts.Progress = c.Stderr
 	}
 	defer c.updateNotice(*asJSON || *streamJSON)
 	var result runner.Result
@@ -233,13 +251,21 @@ func (c CLI) runPhases(args []string) (runErr error) {
 	defer procHandle.Close()
 	opts.OnProgress = procHandle.UpdateProgress
 	result, err = runner.Run(ctx, opts)
+	displayErr := err
+	if !*verbose && !*streamJSON {
+		displayErr = runner.ShortError(err)
+	}
 	switch {
 	case *streamJSON:
 		return err
 	case result.Plan != nil && *asJSON:
-		return errors.Join(err, writeJSON(c.Stdout, result.Plan))
+		return errors.Join(displayErr, writeJSON(c.Stdout, result.Plan))
 	case result.State != nil && *asJSON:
-		return errors.Join(err, writeJSON(c.Stdout, result.State))
+		state := *result.State
+		if !*verbose {
+			state = runner.SanitizeStateForDisplay(state, err)
+		}
+		return errors.Join(displayErr, writeJSON(c.Stdout, state))
 	case result.Plan != nil:
 		plan := result.Plan
 		if plan.Agent.Name != "" {
@@ -265,12 +291,168 @@ func (c CLI) runPhases(args []string) (runErr error) {
 					return err
 				}
 			}
+			for _, size := range plan.Gate.TestSizes.Names() {
+				for _, step := range plan.Gate.TestSizes[size] {
+					if _, err := fmt.Fprintf(c.Stdout, "Gate (%s): %s\n", size, model.CommandLine(step)); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		if err := printTestSizes(c.Stdout, opts.Config.Workflow, plan.State.Phases); err != nil {
+			return err
 		}
 		return errors.Join(c.printRunState(root, plan.State), printSkippedPhases(c.Stdout, result.Skipped))
 	case result.State != nil:
-		return errors.Join(err, c.printRunState(root, *result.State), printSkippedPhases(c.Stdout, result.Skipped))
+		return errors.Join(displayErr, c.printRunSummary(root, *result.State, err), printSkippedPhases(c.Stdout, result.Skipped))
 	}
+	return displayErr
+}
+
+func (c CLI) printRunSummary(root string, run model.RunState, runErr error) error {
+	summary := run.Summary()
+	header := fmt.Sprintf("Run %s: %s (%d/%d completed)", run.RunID, summary.Status, summary.Completed, summary.Total)
+	stoppedPhase, stoppedIndex := stoppedRunPhase(run)
+	if stoppedPhase != nil {
+		header = fmt.Sprintf("Run %s: %s [%d/%d: %s] (%d/%d completed)",
+			run.RunID, summary.Status, stoppedIndex+1, summary.Total, stoppedPhase.Name, summary.Completed, summary.Total)
+	} else if run.FinalReview && summary.Total > 0 && run.FinalReviewVerdict != "" && run.FinalReviewVerdict != runner.VerdictPass {
+		header = fmt.Sprintf("Run %s: %s [final_review] (%d/%d completed)",
+			run.RunID, summary.Status, summary.Completed, summary.Total)
+	}
+	if _, err := fmt.Fprintln(c.Stdout, header); err != nil {
+		return err
+	}
+	if run.RunDir != "" {
+		if _, err := fmt.Fprintf(c.Stdout, "Run dir: %s\n", run.RunDir); err != nil {
+			return err
+		}
+	}
+	if runErr != nil || summary.Status == model.PhaseFailed || summary.Status == model.PhaseBlocked {
+		if step, detailPath, logCmd := describeRunStop(run, stoppedPhase, runErr); step != "" {
+			if stoppedPhase != nil {
+				if _, err := fmt.Fprintf(c.Stdout, "Stopped at: %s (step: %s)\n", stoppedPhase.Name, step); err != nil {
+					return err
+				}
+			} else {
+				if _, err := fmt.Fprintf(c.Stdout, "Stopped at: %s\n", step); err != nil {
+					return err
+				}
+			}
+			if detailPath != "" {
+				if logCmd != "" {
+					if _, err := fmt.Fprintf(c.Stdout, "Details: %s (%s)\n", detailPath, logCmd); err != nil {
+						return err
+					}
+				} else {
+					if _, err := fmt.Fprintf(c.Stdout, "Details: %s\n", detailPath); err != nil {
+						return err
+					}
+				}
+			}
+		}
+	}
+	if len(run.Phases) > 0 {
+		if err := c.printPhaseTable(run.Phases); err != nil {
+			return err
+		}
+	}
+	if run.FinalReviewVerdict != "" {
+		if _, err := fmt.Fprintf(c.Stdout, "Final review: %s (%s/final/final_review.md)\n", run.FinalReviewVerdict, run.RunDir); err != nil {
+			return err
+		}
+	}
+	denials, err := runner.DenialSummary(root, run)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprint(c.Stdout, denials)
 	return err
+}
+
+func stoppedRunPhase(run model.RunState) (*model.PhaseRunRecord, int) {
+	for i := range run.Phases {
+		if run.Phases[i].Status == model.PhaseFailed || run.Phases[i].Status == model.PhaseBlocked {
+			return &run.Phases[i], i
+		}
+	}
+	for i := range run.Phases {
+		if run.Phases[i].Status != model.PhaseCompleted {
+			return &run.Phases[i], i
+		}
+	}
+	return nil, -1
+}
+
+func describeRunStop(run model.RunState, phase *model.PhaseRunRecord, runErr error) (step, detailPath, logCmd string) {
+	if phase == nil {
+		if run.FinalReview && run.FinalReviewVerdict != runner.VerdictPass {
+			return "final_review", run.RunDir + "/final/final_review.md", ""
+		}
+		return "", "", ""
+	}
+	var reviewErr *runner.ReviewFailedError
+	if errors.As(runErr, &reviewErr) {
+		report := reviewErr.Report
+		if report == "" {
+			report = phase.ReviewReport
+		}
+		return "review", report, fmt.Sprintf("reifu logs --run %s --phase %s --review", run.RunID, phase.Name)
+	}
+	var incompleteErr *runner.ImplementIncompleteError
+	if errors.As(runErr, &incompleteErr) {
+		step = "implement"
+		if phase.ResumeStep == "review" {
+			step = "review_fix"
+		}
+		log := incompleteErr.Log
+		if log == "" {
+			log = phase.ImplementLog
+		}
+		return step, log, fmt.Sprintf("reifu logs --run %s --phase %s", run.RunID, phase.Name)
+	}
+	var gateErr *runner.GateFailedError
+	if errors.As(runErr, &gateErr) {
+		step = "gate"
+		if phase.ResumeStep != "" {
+			step = phase.ResumeStep + " / gate"
+		}
+		return step, phase.ImplementLog, fmt.Sprintf("reifu logs --run %s --phase %s", run.RunID, phase.Name)
+	}
+	step = phase.ResumeStep
+	if step == "" {
+		step = "implement"
+	}
+	switch step {
+	case "review":
+		if runErr != nil && strings.Contains(runErr.Error(), "review_fix with ") {
+			return "review_fix", phase.ImplementLog, fmt.Sprintf("reifu logs --run %s --phase %s", run.RunID, phase.Name)
+		}
+		return "review", phase.ReviewReport, fmt.Sprintf("reifu logs --run %s --phase %s --review", run.RunID, phase.Name)
+	case "review_commit":
+		return step, phase.ReviewReport, fmt.Sprintf("reifu logs --run %s --phase %s --review", run.RunID, phase.Name)
+	default:
+		return step, phase.ImplementLog, fmt.Sprintf("reifu logs --run %s --phase %s", run.RunID, phase.Name)
+	}
+}
+
+// printTestSizes writes each selected phase's test size for --dry-run (spec
+// 043 §2.6), only when test sizes are configured or a phase declares one.
+func printTestSizes(w io.Writer, workflow model.WorkflowModel, phases []model.PhaseRunRecord) error {
+	declared := slices.ContainsFunc(phases, func(p model.PhaseRunRecord) bool { return p.TestSize != "" })
+	if len(workflow.TestSizes) == 0 && len(workflow.GateTestSizes) == 0 && !declared {
+		return nil
+	}
+	for _, p := range phases {
+		size := p.EffectiveTestSize()
+		if p.TestSizeFinal {
+			size += " (last phase)"
+		}
+		if _, err := fmt.Fprintf(w, "Test size: %s: %s\n", p.Name, size); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func printSkippedPhases(w io.Writer, skipped []string) error {

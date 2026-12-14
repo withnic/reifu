@@ -83,9 +83,14 @@
     ],
     "verify_steps": [
       ["cargo", "fmt", "--check"],
-      ["cargo", "clippy", "--all-targets"],
-      ["cargo", "test"]
+      ["cargo", "clippy", "--all-targets"]
     ],
+    // hook verify が verify_steps のあとに回すテスト（大きさごとに、その大きさ以下を全部回すコマンド。仕様 043）
+    "test_sizes": {
+      "small": [["cargo", "test", "--", "--skip", "medium_"]],
+      "medium": [["cargo", "test"]],
+      "large": [["cargo", "test", "--", "--include-ignored"]]
+    },
     "gitignore": [
       "target/",
       "*.pdb"

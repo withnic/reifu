@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -16,6 +18,7 @@ import (
 )
 
 const onFinishEnv = "REIFU_ON_FINISH"
+const onFinishLogName = "on_finish.log"
 const defaultOnFinishTimeout = 60 * time.Second
 
 // ResolveOnFinish resolves the user's command before the run starts.
@@ -129,14 +132,34 @@ func (e *execution) finishCommand(ctx context.Context, runErr error, exitCode mo
 			Name: p.Name, Status: p.Status, ImplementCommit: p.ImplementCommit, ReviewCommit: p.ReviewCommit,
 		})
 	}
-	if err := e.runFinishCommand(ctx, payload); err != nil {
-		fmt.Fprintf(e.Diagnostics, "warning: on-finish: %s\n", strings.NewReplacer("\r", " ", "\n", " ").Replace(err.Error()))
+	logRel := e.run.RunDir + "/" + onFinishLogName
+	if err := e.runFinishCommand(ctx, payload, logRel); err != nil {
+		fmt.Fprintf(e.Diagnostics, "warning: on-finish: %s (see %s)\n", strings.NewReplacer("\r", " ", "\n", " ").Replace(err.Error()), logRel)
 	}
 }
 
-func (e *execution) runFinishCommand(ctx context.Context, payload finishedRun) error {
+func (e *execution) openRunLog(rel string) (*os.File, error) {
+	path, err := projectPath(e.Root, rel)
+	if err != nil {
+		return nil, err
+	}
+	if info, err := os.Lstat(path); err == nil {
+		if !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("append log %q: target must be a regular file", path)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	return os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
+}
+
+func (e *execution) runFinishCommand(ctx context.Context, payload finishedRun, logRel string) error {
 	var input bytes.Buffer
 	if err := json.NewEncoder(&input).Encode(payload); err != nil {
+		return err
+	}
+	logFile, err := e.openRunLog(logRel)
+	if err != nil {
 		return err
 	}
 	timeout := e.OnFinishTimeout
@@ -157,14 +180,22 @@ func (e *execution) runFinishCommand(ctx context.Context, payload finishedRun) e
 		"REIFU_EXIT_CODE="+strconv.Itoa(int(payload.ExitCode)),
 	)
 	cmd.Stdin = &input
-	cmd.Stdout, cmd.Stderr = e.Diagnostics, e.Diagnostics
+	var out io.Writer = logFile
+	if e.EventSink != nil {
+		out = io.MultiWriter(logFile, e.Diagnostics)
+	} else if e.Progress != nil && e.Progress != io.Discard {
+		out = io.MultiWriter(logFile, e.Progress)
+	}
+	cmd.Stdout, cmd.Stderr = out, out
 	cmd.WaitDelay = 2 * time.Second
 	sysenv.KillTreeOnCancel(cmd)
-	if err := cmd.Run(); err != nil {
+	runErr := cmd.Run()
+	closeErr := logFile.Close()
+	if runErr != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return err
+		return runErr
 	}
-	return nil
+	return closeErr
 }

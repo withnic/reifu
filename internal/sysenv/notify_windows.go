@@ -8,12 +8,7 @@ import (
 	"syscall"
 )
 
-const enableVirtualTerminalProcessing = 0x0004
-
-var (
-	messageBeep    = syscall.NewLazyDLL("user32.dll").NewProc("MessageBeep")
-	setConsoleMode = syscall.NewLazyDLL("kernel32.dll").NewProc("SetConsoleMode")
-)
+var messageBeep = syscall.NewLazyDLL("user32.dll").NewProc("MessageBeep")
 
 func notifyPlatform(n Notification, tty io.Writer) {
 	if messageBeep.Find() == nil {

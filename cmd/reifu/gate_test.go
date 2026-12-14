@@ -17,17 +17,19 @@ func TestGateCLI(t *testing.T) {
 	s.run(0, "new", root, "--preset", "ts-electron", "--agents", "codex,claude")
 	s.workDir = root
 
-	// The preset's gate is approved by choosing the preset.
+	// The preset's gate is approved by choosing the preset. Its E2E runs as
+	// gate_test_sizes.medium (spec 043 §2.10).
 	var report model.GateStatus
 	out, _ := s.run(0, "gate", "--json")
 	parseCLIJSON(t, out, &report)
-	if !report.IsApproved || len(report.Gate.Steps) != 1 || model.CommandLine(report.Gate.Steps[0]) != "npm run test:e2e" ||
+	if !report.IsApproved || len(report.Gate.Steps) != 0 || len(report.Gate.TestSizes["medium"]) != 1 ||
+		model.CommandLine(report.Gate.TestSizes["medium"][0]) != "npm run test:e2e" ||
 		report.Gate.Retries != 9 || report.Gate.Timeout != "15m0s" || report.Approved == nil || report.ApprovedAt == nil {
 		t.Fatalf("gate = %s", out)
 	}
 	out, _ = s.run(0, "gate")
 	contains(t, out, "gate: approved, retries 9, timeout 15m0s")
-	contains(t, out, "  npm run test:e2e")
+	contains(t, out, "  (medium) npm run test:e2e")
 	master := s.read(".reifu.jsonc")
 	contains(t, master, `"reifu gate approve*"`)
 	contains(t, master, `"step_timeout":"60m"`)
@@ -36,8 +38,8 @@ func TestGateCLI(t *testing.T) {
 	s.write(".reifu.jsonc", strings.Replace(master, `"test:e2e"`, `"test:e2e","--headed"`, 1))
 	out, _ = s.run(0, "gate")
 	contains(t, out, `gate: not approved (run "reifu gate approve")`)
-	contains(t, out, "  npm run test:e2e --headed")
-	contains(t, out, "approved: retries 9, timeout 15m0s\n  npm run test:e2e\n")
+	contains(t, out, "  (medium) npm run test:e2e --headed")
+	contains(t, out, "approved: retries 9, timeout 15m0s\n  (medium) npm run test:e2e\n")
 	out, _ = s.run(0, "status", "--json")
 	var status model.StatusReport
 	parseCLIJSON(t, out, &status)
@@ -47,7 +49,7 @@ func TestGateCLI(t *testing.T) {
 	s.write("prompts/phases/01_alpha.md", "01_alpha\n")
 	out, stderr := s.run(0, "run", "--dry-run", "--implementer", "codex", "--no-review")
 	contains(t, out, "Step timeout: 1h0m0s")
-	contains(t, out, "Gate: npm run test:e2e --headed")
+	contains(t, out, "Gate (medium): npm run test:e2e --headed")
 	contains(t, stderr, "the gate commands are not approved")
 	out, _ = s.run(0, "run", "--dry-run", "--implementer", "codex", "--no-review", "--timeout", "90m")
 	contains(t, out, "Step timeout: 1h30m0s")
@@ -64,11 +66,32 @@ func TestGateCLI(t *testing.T) {
 
 	out, _ = s.run(0, "gate", "approve", "--json")
 	parseCLIJSON(t, out, &report)
-	if !report.IsApproved || model.CommandLine(report.Gate.Steps[0]) != "npm run test:e2e --headed" {
+	if !report.IsApproved || model.CommandLine(report.Gate.TestSizes["medium"][0]) != "npm run test:e2e --headed" {
 		t.Fatalf("approve = %s", out)
 	}
 	out, _ = s.run(0, "status")
 	contains(t, out, "gate: approved")
+
+	// gate_test_sizes are part of the gate: shown, reported and approved.
+	master = s.read(".reifu.jsonc")
+	if !strings.Contains(master, `"gate_test_sizes":{"medium"`) {
+		t.Fatalf("master lacks the preset's gate_test_sizes: %s", master)
+	}
+	s.write(".reifu.jsonc", strings.Replace(master, `"gate_test_sizes":{`, `"gate_test_sizes":{"large":[["npm","run","test:large"]],`, 1))
+	out, _ = s.run(0, "gate", "--json")
+	contains(t, out, `"gate_test_sizes"`)
+	report = model.GateStatus{}
+	parseCLIJSON(t, out, &report)
+	if report.IsApproved || len(report.Gate.TestSizes["large"]) != 1 || model.CommandLine(report.Gate.TestSizes["large"][0]) != "npm run test:large" ||
+		report.Approved == nil || report.Approved.TestSizes["large"] != nil {
+		t.Fatalf("gate with sizes = %s", out)
+	}
+	out, _ = s.run(0, "gate")
+	contains(t, out, `gate: not approved (run "reifu gate approve")`)
+	contains(t, out, "  (medium) npm run test:e2e --headed\n  (large) npm run test:large\n")
+	out, _ = s.run(0, "gate", "approve")
+	contains(t, out, "gate: approved")
+	contains(t, out, "  (large) npm run test:large")
 }
 
 func TestGateCLIPresetsWithoutGate(t *testing.T) {
@@ -93,5 +116,5 @@ func TestGateCLIPresetsWithoutGate(t *testing.T) {
 	s.run(0, "preset", "apply", "ts-electron")
 	out, _ = s.run(0, "gate")
 	contains(t, out, "gate: approved")
-	contains(t, out, "npm run test:e2e")
+	contains(t, out, "(medium) npm run test:e2e")
 }

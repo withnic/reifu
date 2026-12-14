@@ -35,7 +35,7 @@ const (
 	// DefaultUntrackedLimit bounds the bytes read from untracked files.
 	DefaultUntrackedLimit int64 = 64 << 20
 
-	formatName = "reifu-verify-state/1"
+	formatName = "reifu-verify-state/2"
 	readChunk  = 32 << 10
 )
 
@@ -53,6 +53,9 @@ type Inputs struct {
 	Executable string
 	// Identity is the user identity used by the secret scan.
 	Identity scan.Identity
+	// TestSize is the resolved test size name ("" when workflow.test_sizes
+	// is empty or not resolved; spec 043 §2.5).
+	TestSize string
 }
 
 // GitRunner runs git with args in dir and streams its standard output to
@@ -122,6 +125,9 @@ func (f *fingerprinter) run(ctx context.Context, in Inputs) error {
 		return err
 	}
 	if err := f.bytesField("identity", encodeIdentity(in.Identity)); err != nil {
+		return err
+	}
+	if err := f.bytesField("test-size", []byte(in.TestSize)); err != nil {
 		return err
 	}
 	head, err := f.head(ctx)

@@ -280,9 +280,11 @@ func ledgerCommitFiles(t *testing.T, root, sha string) []string {
 }
 
 func TestRunWritesLedger(t *testing.T) {
+	t.Parallel()
 	t.Run("review commit carries the ledger even without review changes", func(t *testing.T) {
+		t.Parallel()
 		opts, progress := fixture(t, true)
-		t.Setenv("REIFU_HELPER_MODE", "review-noop")
+		setAgentsEnv(&opts.Config, "REIFU_HELPER_MODE", "review-noop")
 		res, err := Run(context.Background(), opts)
 		if err != nil {
 			t.Fatalf("%v\n%s", err, progress)
@@ -313,6 +315,7 @@ func TestRunWritesLedger(t *testing.T) {
 	})
 
 	t.Run("--no-review puts the ledger in the implementation commit", func(t *testing.T) {
+		t.Parallel()
 		opts, progress := fixture(t, true)
 		opts.NoReview = true
 		res, err := Run(context.Background(), opts)
@@ -331,6 +334,7 @@ func TestRunWritesLedger(t *testing.T) {
 	})
 
 	t.Run("--no-commit writes without committing; --dry-run does not write", func(t *testing.T) {
+		t.Parallel()
 		opts, progress := fixture(t, true)
 		head := gitOK(t, opts.Root, "rev-parse", "HEAD")
 		dry := opts
@@ -357,8 +361,9 @@ func TestRunWritesLedger(t *testing.T) {
 	})
 
 	t.Run("skipped and previously completed phases are not rewritten", func(t *testing.T) {
+		t.Parallel()
 		opts, progress := fixture(t, true)
-		t.Setenv("REIFU_HELPER_MODE", "fail-review")
+		setAgentsEnv(&opts.Config, "REIFU_HELPER_MODE", "fail-review")
 		first, err := Run(context.Background(), opts)
 		if err == nil {
 			t.Fatal("review should fail")
@@ -367,7 +372,7 @@ func TestRunWritesLedger(t *testing.T) {
 		if _, err := os.Lstat(filepath.Join(opts.Root, filepath.FromSlash(ledgerPath))); !os.IsNotExist(err) {
 			t.Fatalf("failed phase wrote the ledger: %v", err)
 		}
-		t.Setenv("REIFU_HELPER_MODE", "")
+		setAgentsEnv(&opts.Config, "REIFU_HELPER_MODE", "")
 		resume := opts
 		resume.Resume, resume.AllowDirty = true, true
 		if _, err := Run(context.Background(), resume); err != nil {
@@ -396,6 +401,7 @@ func TestRunWritesLedger(t *testing.T) {
 	})
 
 	t.Run("default run omits ledger-only phases", func(t *testing.T) {
+		t.Parallel()
 		opts, progress := fixture(t, true)
 		writeLedgerFixture(t, opts.Root, `{"version":1,"phases":{"01_ALPHA":{"status":"completed","at":"2026-11-29T01:00:00Z","source":"manual"}}}`+"\n")
 		gitOK(t, opts.Root, "add", ledgerPath)
@@ -435,15 +441,16 @@ func TestRunWritesLedger(t *testing.T) {
 	})
 
 	t.Run("--resume succeeds after default run skipped a ledger-only phase", func(t *testing.T) {
+		t.Parallel()
 		opts, progress := fixture(t, true)
 		writeLedgerFixture(t, opts.Root, `{"version":1,"phases":{"01_alpha":{"status":"completed","at":"2026-11-29T01:00:00Z","source":"manual"}}}`+"\n")
 		gitOK(t, opts.Root, "add", ledgerPath)
 		gitOK(t, opts.Root, "commit", "-m", "ledger")
-		t.Setenv("REIFU_HELPER_MODE", "fail-review")
+		setAgentsEnv(&opts.Config, "REIFU_HELPER_MODE", "fail-review")
 		if _, err := Run(context.Background(), opts); err == nil {
 			t.Fatal("expected 02_beta review to fail")
 		}
-		t.Setenv("REIFU_HELPER_MODE", "")
+		setAgentsEnv(&opts.Config, "REIFU_HELPER_MODE", "")
 		resume := opts
 		resume.Resume, resume.AllowDirty = true, true
 		res, err := Run(context.Background(), resume)
@@ -463,6 +470,7 @@ func TestRunWritesLedger(t *testing.T) {
 	})
 
 	t.Run("first write imports completed phases from run history", func(t *testing.T) {
+		t.Parallel()
 		opts, progress := fixture(t, true)
 		t0 := time.Date(2026, 11, 28, 18, 49, 27, 500, time.UTC)
 		old := makeRunFixture("20261128T184927Z-b0d10cdc2607e79a", t0,
@@ -567,12 +575,11 @@ func TestPhaseMarkAndListEdgeCases(t *testing.T) {
 
 	t.Run("unborn git repo commits only the ledger and preserves other staged files", func(t *testing.T) {
 		root := t.TempDir()
-		t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-		t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(root, "absent-git-config"))
+		t.Cleanup(func() { makeWritable(filepath.Join(root, ".git")) })
+		copyGitTemplate(t, "runner-empty", root, func(dir string) error {
+			return initEmptyGitTemplate(dir, "Runner Test", "runner@example.invalid")
+		})
 		writePhaseFiles(t, root, "01_alpha")
-		gitOK(t, root, "init")
-		gitOK(t, root, "config", "user.name", "Runner Test")
-		gitOK(t, root, "config", "user.email", "runner@example.invalid")
 		put(t, root, "staged.txt", "staged\n")
 		gitOK(t, root, "add", "staged.txt")
 
@@ -603,6 +610,7 @@ func TestPhaseMarkAndListEdgeCases(t *testing.T) {
 			if runtime.GOOS != "windows" || !errors.Is(err, syscall.Errno(1314)) {
 				t.Fatal(err)
 			}
+			skipMedium(t) // a junction starts cmd.exe
 			cmd := exec.Command("cmd.exe", "/d", "/c", "mklink", "/J", link, outside)
 			if out, jErr := cmd.CombinedOutput(); jErr != nil {
 				t.Fatalf("create junction: %v (%s)", jErr, out)

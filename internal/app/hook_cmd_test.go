@@ -28,6 +28,15 @@ func writeVerifyFile(t *testing.T, path, content string, mode os.FileMode) {
 	}
 }
 
+// skipMedium skips a Medium test (spec 043 §2.12): one that starts a child
+// process (Git, a shell, a built binary).
+func skipMedium(t *testing.T) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("medium: starts processes")
+	}
+}
+
 func makeOutsideRedirect(t *testing.T, targetDir, targetFile, linkPath string) {
 	t.Helper()
 	err := os.Symlink(targetFile, linkPath)
@@ -37,6 +46,7 @@ func makeOutsideRedirect(t *testing.T, targetDir, targetFile, linkPath string) {
 	if runtime.GOOS != "windows" || !errors.Is(err, syscall.Errno(1314)) {
 		t.Fatal(err)
 	}
+	skipMedium(t) // a junction starts cmd.exe
 	cmd := exec.Command("cmd.exe", "/d", "/c", "mklink", "/J", linkPath, targetDir)
 	if out, jerr := cmd.CombinedOutput(); jerr != nil {
 		t.Fatalf("create junction: %v (%s)", jerr, out)
@@ -169,6 +179,7 @@ func TestResolveVerifyCommand(t *testing.T) {
 }
 
 func TestHookVerifyRelativeWrapperExecution(t *testing.T) {
+	skipMedium(t)
 	t.Run("executes project wrapper from another working directory", func(t *testing.T) {
 		root := t.TempDir()
 		otherDir := t.TempDir()
@@ -312,9 +323,11 @@ type skipProject struct {
 // committed repository whose tracked.txt says "orig".
 func newSkipProject(t *testing.T, git bool, config func(*model.ReifuConfig)) *skipProject {
 	t.Helper()
+	skipMedium(t)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv(verifyForceEnv, "")
+	t.Setenv(model.TestSizeEnv, "")
 	t.Setenv(skipFailEnv, "")
 	root := t.TempDir()
 	if runtime.GOOS == "windows" {
@@ -554,7 +567,7 @@ func TestHookVerifyForce(t *testing.T) {
 
 	var stdout, stderr bytes.Buffer
 	if code := (CLI{Stdout: &stdout, Stderr: &stderr}).Run([]string{"hook", "--help"}); code != model.ExitOK ||
-		!strings.Contains(stdout.String(), "Usage: reifu hook <verify> [--force] [dir]") {
+		!strings.Contains(stdout.String(), "Usage: reifu hook <verify> [--force] [--size <small|medium|large|full>] [dir]") {
 		t.Fatalf("hook --help: exit %d, stdout=%q", code, stdout.String())
 	}
 }
@@ -631,4 +644,210 @@ func TestHookVerifyExistingSkipsFirst(t *testing.T) {
 			}
 		}
 	})
+}
+
+// The tests below cover spec 043 T4-T5: hook verify runs the resolved
+// workflow.test_sizes commands after verify_steps.
+
+const sizeOrderPath = ".reifu/order"
+
+type sizeProject struct {
+	t    *testing.T
+	root string
+}
+
+// newSizeProject writes ./step, which appends its argument to .reifu/order,
+// and a configuration whose steps call it.
+func newSizeProject(t *testing.T, config func(*model.ReifuConfig)) *sizeProject {
+	t.Helper()
+	skipMedium(t)
+	t.Setenv(model.TestSizeEnv, "")
+	t.Setenv(verifyForceEnv, "")
+	t.Setenv("UV_NO_SYNC", "")
+	root := t.TempDir()
+	if runtime.GOOS == "windows" {
+		writeVerifyFile(t, filepath.Join(root, "step.bat"), "@echo off\r\n"+
+			"if not exist .reifu mkdir .reifu\r\n"+
+			"echo %~1>> .reifu\\order\r\n", 0644)
+	} else {
+		writeVerifyFile(t, filepath.Join(root, "step"), "#!/bin/sh\n"+
+			"mkdir -p .reifu\n"+
+			"echo \"$1\" >> .reifu/order\n", 0755)
+	}
+	cfg := model.ReifuConfig{
+		Version: 1,
+		Project: model.ProjectMeta{Preset: "kotlin-android"},
+		Workflow: model.WorkflowModel{
+			VerifySteps: [][]string{{"./step", "verify"}},
+			TestSizes: model.TestSizes{
+				"small":  {{"./step", "small"}},
+				"medium": {{"./step", "medium"}},
+			},
+		},
+	}
+	if config != nil {
+		config(&cfg)
+	}
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeVerifyFile(t, filepath.Join(root, ".reifu.jsonc"), string(raw)+"\n", 0644)
+	return &sizeProject{t: t, root: root}
+}
+
+// run runs hook verify and returns the exit code, stderr and the steps that
+// ran (the order file is removed first). stdout must stay empty.
+func (p *sizeProject) run(args ...string) (model.ExitCode, string, string) {
+	p.t.Helper()
+	order := filepath.Join(p.root, filepath.FromSlash(sizeOrderPath))
+	if err := os.Remove(order); err != nil && !os.IsNotExist(err) {
+		p.t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	cli := CLI{Stdout: &stdout, Stderr: &stderr, WorkDir: p.root, HomeDir: p.root, verify: &verifyOptions{
+		fingerprint: verifycache.Options{Git: func(context.Context, string, []string, io.Writer) error {
+			return errors.New("no fingerprint in this test")
+		}},
+	}}
+	code := cli.Run(append([]string{"hook", "verify"}, args...))
+	if stdout.Len() != 0 {
+		p.t.Fatalf("hook verify wrote stdout: %q", stdout.String())
+	}
+	data, err := os.ReadFile(order)
+	if err != nil && !os.IsNotExist(err) {
+		p.t.Fatal(err)
+	}
+	return code, stderr.String(), strings.Join(strings.Fields(string(data)), ",")
+}
+
+func (p *sizeProject) expect(wantCode model.ExitCode, wantSteps string, args ...string) string {
+	p.t.Helper()
+	code, stderr, steps := p.run(args...)
+	if code != wantCode || steps != wantSteps {
+		p.t.Fatalf("hook verify %v: exit %d steps %q, want %d %q; stderr=%s", args, code, steps, wantCode, wantSteps, stderr)
+	}
+	return stderr
+}
+
+func TestHookVerifyTestSizes(t *testing.T) {
+	sizeLine := "reifu hook verify: test size small (run with --size full for the full tests)"
+	t.Run("full by default", func(t *testing.T) {
+		p := newSizeProject(t, nil)
+		if stderr := p.expect(model.ExitOK, "verify,medium"); strings.Contains(stderr, "test size") || strings.Contains(stderr, "warning") {
+			t.Fatalf("stderr=%q", stderr)
+		}
+		p.expect(model.ExitOK, "verify,medium", "--size", "full")
+		p.expect(model.ExitOK, "verify,medium", "--size", "medium")
+	})
+	t.Run("REIFU_TEST_SIZE small", func(t *testing.T) {
+		p := newSizeProject(t, nil)
+		t.Setenv(model.TestSizeEnv, "small")
+		stderr := p.expect(model.ExitOK, "verify,small")
+		if strings.Count(stderr, sizeLine) != 1 {
+			t.Fatalf("size line missing: %q", stderr)
+		}
+		// --size wins over the environment.
+		if stderr := p.expect(model.ExitOK, "verify,medium", "--size", "full"); strings.Contains(stderr, "test size") {
+			t.Fatalf("size line for full: %q", stderr)
+		}
+		t.Setenv(model.TestSizeEnv, "medium")
+		p.expect(model.ExitOK, "verify,small", "--size", "small")
+		p.expect(model.ExitOK, "verify,medium")
+	})
+	t.Run("invalid REIFU_TEST_SIZE falls back to full", func(t *testing.T) {
+		p := newSizeProject(t, nil)
+		for _, value := range []string{"large", " small", " ", "Secret-Value-42"} {
+			t.Setenv(model.TestSizeEnv, value)
+			stderr := p.expect(model.ExitOK, "verify,medium")
+			// The warning is the only output and never shows the value.
+			if stderr != invalidTestSizeEnvLine+"\n" || strings.Contains(stderr, "Secret") {
+				t.Fatalf("%q: stderr=%q", value, stderr)
+			}
+		}
+		t.Setenv(model.TestSizeEnv, "")
+		if stderr := p.expect(model.ExitOK, "verify,medium"); strings.Contains(stderr, "warning") {
+			t.Fatalf("empty value warned: %q", stderr)
+		}
+	})
+	t.Run("invalid --size", func(t *testing.T) {
+		p := newSizeProject(t, nil)
+		for _, value := range []string{"huge", "", "Small"} {
+			stderr := p.expect(model.ExitGeneral, "", "--size", value)
+			if !strings.Contains(stderr, "--size") {
+				t.Fatalf("%q: stderr=%q", value, stderr)
+			}
+		}
+	})
+	t.Run("large", func(t *testing.T) {
+		p := newSizeProject(t, nil)
+		if stderr := p.expect(model.ExitGeneral, "", "--size", "large"); !strings.Contains(stderr, "workflow.test_sizes.large is not set") {
+			t.Fatalf("stderr=%q", stderr)
+		}
+		// The environment never asks for large.
+		p = newSizeProject(t, func(cfg *model.ReifuConfig) {
+			cfg.Workflow.TestSizes["large"] = [][]string{{"./step", "large"}}
+		})
+		p.expect(model.ExitOK, "verify,large", "--size", "large")
+		t.Setenv(model.TestSizeEnv, "large")
+		p.expect(model.ExitOK, "verify,medium")
+	})
+	t.Run("a load error wins over the size", func(t *testing.T) {
+		p := newSizeProject(t, nil)
+		writeVerifyFile(t, filepath.Join(p.root, ".reifu.jsonc"), `{"version": 1, "workflow": {"test_sizes": {"small": "go test"}}}`+"\n", 0644)
+		stderr := p.expect(model.ExitGeneral, "", "--size", "large")
+		if strings.Contains(stderr, "is not set") || !strings.Contains(stderr, "parse .reifu.jsonc") {
+			t.Fatalf("stderr=%q", stderr)
+		}
+		writeVerifyFile(t, filepath.Join(p.root, ".reifu.jsonc"), "{broken\n", 0644)
+		stderr = p.expect(model.ExitGeneral, "", "--size", "large")
+		if strings.Contains(stderr, "is not set") || !strings.Contains(stderr, "parse .reifu.jsonc") {
+			t.Fatalf("stderr=%q", stderr)
+		}
+	})
+	t.Run("no test sizes", func(t *testing.T) {
+		for _, sizes := range []model.TestSizes{nil, {}} {
+			p := newSizeProject(t, func(cfg *model.ReifuConfig) { cfg.Workflow.TestSizes = sizes })
+			t.Setenv(model.TestSizeEnv, "small")
+			if stderr := p.expect(model.ExitOK, "verify"); strings.Contains(stderr, "test size") {
+				t.Fatalf("size line without sizes: %q", stderr)
+			}
+			p.expect(model.ExitOK, "verify", "--size", "medium")
+		}
+	})
+	t.Run("undefined npm scripts are skipped", func(t *testing.T) {
+		p := newSizeProject(t, func(cfg *model.ReifuConfig) {
+			cfg.Workflow.TestSizes["small"] = [][]string{{"npm", "run", "test:small"}, {"./step", "small"}}
+		})
+		writeVerifyFile(t, filepath.Join(p.root, "package.json"), `{"scripts": {"build": "tsc"}}`+"\n", 0644)
+		p.expect(model.ExitOK, "verify,small", "--size", "small")
+	})
+	t.Run("UV_NO_SYNC checks only the resolved size", func(t *testing.T) {
+		p := newSizeProject(t, func(cfg *model.ReifuConfig) {
+			cfg.Project.Preset = "python-uv"
+			cfg.Workflow.TestSizes["medium"] = [][]string{{"uv", "run", "--locked", "pytest"}}
+		})
+		t.Setenv("UV_NO_SYNC", "1")
+		p.expect(model.ExitOK, "verify,small", "--size", "small")
+		if stderr := p.expect(model.ExitDrift, ""); !strings.Contains(stderr, "UV_NO_SYNC is set") {
+			t.Fatalf("stderr=%q", stderr)
+		}
+	})
+}
+
+func TestHookVerifySkipPerTestSize(t *testing.T) {
+	p := newSkipProject(t, true, func(cfg *model.ReifuConfig) {
+		cfg.Workflow.TestSizes = model.TestSizes{"small": {{"./count"}}, "medium": {{"./count"}}}
+	})
+	t.Setenv(model.TestSizeEnv, "small")
+	p.expect(model.ExitOK, true)
+	p.requireSaved(true)
+	p.expect(model.ExitOK, false)
+	// A small pass does not skip the full verification of the same state.
+	t.Setenv(model.TestSizeEnv, "")
+	p.expect(model.ExitOK, true)
+	p.expect(model.ExitOK, false)
+	p.expect(model.ExitOK, false, "--size", "full")
+	p.expect(model.ExitOK, true, "--size", "small")
+	p.expect(model.ExitOK, false, "--size", "small")
 }

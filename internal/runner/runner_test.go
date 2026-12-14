@@ -3,6 +3,7 @@ package runner
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -23,43 +24,41 @@ import (
 )
 
 func TestHelperAgentProcess(t *testing.T) {
-	if os.Getenv("REIFU_HELPER_AGENT") != "1" {
+	env, pos := parseHelperArgs()
+	if helperEnv(env, "REIFU_HELPER_AGENT") != "1" {
 		return
 	}
-	appendEnvLog(t, "agent")
-	if os.Getenv("REIFU_HELPER_MODE") == "grandchild" {
+	appendEnvLog(t, env, "agent")
+	mode := helperEnv(env, "REIFU_HELPER_MODE")
+	if mode == "grandchild" {
 		put(t, ".", "grandchild-started.txt", "started\n")
 		time.Sleep(1500 * time.Millisecond)
 		put(t, ".", "orphan.txt", "survived the timeout\n")
 		os.Exit(0)
 	}
-	if os.Getenv("REIFU_HELPER_MODE") == "tree" {
-		child := exec.Command(os.Args[0], "-test.run=^TestHelperAgentProcess$", "--", "grandchild")
-		child.Env = append(os.Environ(), "REIFU_HELPER_MODE=grandchild")
+	if mode == "tree" {
+		child := exec.Command(os.Args[0], "-test.run=^TestHelperAgentProcess$", "--", "--env", "REIFU_HELPER_AGENT=1", "--env", "REIFU_HELPER_MODE=grandchild", "grandchild")
 		if err := child.Start(); err != nil {
 			t.Fatal(err)
 		}
 		time.Sleep(10 * time.Second)
 		os.Exit(0)
 	}
-	if os.Getenv("REIFU_HELPER_MODE") == "silent-noop" {
-		if os.Getenv("REIFU_NOOP_TEXT") != "" {
-			fmt.Fprintln(os.Stdout, os.Getenv("REIFU_NOOP_TEXT"))
+	if mode == "silent-noop" {
+		if text := helperEnv(env, "REIFU_NOOP_TEXT"); text != "" {
+			fmt.Fprintln(os.Stdout, text)
 		}
 		os.Exit(0)
 	}
-	if os.Getenv("REIFU_HELPER_MODE") == "agy-stream" {
+	if mode == "agy-stream" {
 		role := "implement"
-		for i, arg := range os.Args {
-			if arg == "--" && i+1 < len(os.Args) {
-				role = os.Args[i+1]
-				break
-			}
+		if len(pos) > 0 {
+			role = pos[0]
 		}
-		scenario := os.Getenv("REIFU_AGY_SCENARIO")
+		scenario := helperEnv(env, "REIFU_AGY_SCENARIO")
 		verdict := ""
 		// One command serves both roles here; the review prompt carries the verdict instruction.
-		if slices.ContainsFunc(os.Args, func(arg string) bool { return strings.Contains(arg, "REIFU_REVIEW: pass") }) {
+		if slices.ContainsFunc(pos, func(arg string) bool { return strings.Contains(arg, "REIFU_REVIEW: pass") }) {
 			verdict = `\nREIFU_REVIEW: pass\n`
 		}
 		switch scenario {
@@ -81,7 +80,7 @@ func TestHelperAgentProcess(t *testing.T) {
 			if role != "spec" {
 				put(t, ".", "gate-ok", "ready\n")
 			}
-			report := os.Getenv("REIFU_TEST_REPORT")
+			report := helperEnv(env, "REIFU_TEST_REPORT")
 			input, err := io.ReadAll(os.Stdin)
 			if err != nil {
 				t.Fatal(err)
@@ -89,7 +88,7 @@ func TestHelperAgentProcess(t *testing.T) {
 			if role != "spec" && strings.Contains(string(input), "REIFU_REVIEW: pass") {
 				report = "REIFU_REVIEW: pass"
 			}
-			fmt.Fprintf(os.Stdout, `{"event":"result","result":{"status":%q,"response":%q,"denied_actions":[{"action":"command","display_name":"git status"}]}}`+"\n", os.Getenv("REIFU_TEST_STATUS"), report)
+			fmt.Fprintf(os.Stdout, `{"event":"result","result":{"status":%q,"response":%q,"denied_actions":[{"action":"command","display_name":"git status"}]}}`+"\n", helperEnv(env, "REIFU_TEST_STATUS"), report)
 		case "empty-response":
 			fmt.Fprintln(os.Stdout, `{"event":"init","conversation_id":"c3","init":{"cwd":"."}}`)
 			fmt.Fprintln(os.Stdout, `{"event":"result","result":{"conversation_id":"c3","status":"SUCCESS","response":"   \n","num_turns":1}}`)
@@ -117,7 +116,7 @@ func TestHelperAgentProcess(t *testing.T) {
 		}
 		os.Exit(0)
 	}
-	if os.Getenv("REIFU_HELPER_MODE") == "claude-stream" {
+	if mode == "claude-stream" {
 		input, err := io.ReadAll(os.Stdin)
 		if err != nil {
 			t.Fatal(err)
@@ -127,7 +126,7 @@ func TestHelperAgentProcess(t *testing.T) {
 			role, text = "review", `Reviewed.\nREIFU_REVIEW: pass`
 		}
 		fmt.Fprintln(os.Stdout, claudeInit)
-		switch os.Getenv("REIFU_CLAUDE_SCENARIO") {
+		switch helperEnv(env, "REIFU_CLAUDE_SCENARIO") {
 		case "mixed-denials":
 			fmt.Fprintln(os.Stdout, `{"type":"result","subtype":"success","result":"done","permission_denials":[{"tool_name":"Monitor"},{"tool_name":"Bash","tool_input":{"command":"npm test"}},{"tool_name":"Read"},{"tool_name":"mcp__x__y"}]}`)
 			os.Exit(0)
@@ -147,7 +146,7 @@ func TestHelperAgentProcess(t *testing.T) {
 		fmt.Fprintln(os.Stdout, `{"type":"result","subtype":"success","is_error":false,"result":"`+text+`","permission_denials":[]}`)
 		os.Exit(0)
 	}
-	if os.Getenv("REIFU_HELPER_MODE") == "prompt-arg" {
+	if mode == "prompt-arg" {
 		input, err := io.ReadAll(os.Stdin)
 		if err != nil {
 			t.Fatal(err)
@@ -157,16 +156,13 @@ func TestHelperAgentProcess(t *testing.T) {
 			os.Exit(4)
 		}
 		var role, prompt string
-		for i, arg := range os.Args {
-			if arg == "--" && i+2 < len(os.Args) {
-				role = os.Args[i+1]
-				raw := os.Args[i+2]
-				if after, ok := strings.CutPrefix(raw, "--print="); ok {
-					prompt = after
-				} else {
-					prompt = raw
-				}
-				break
+		if len(pos) >= 2 {
+			role = pos[0]
+			raw := pos[1]
+			if after, ok := strings.CutPrefix(raw, "--print="); ok {
+				prompt = after
+			} else {
+				prompt = raw
 			}
 		}
 		put(t, ".", "captured-"+role+".txt", prompt)
@@ -180,9 +176,17 @@ func TestHelperAgentProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	role := os.Args[len(os.Args)-1]
+	role := ""
+	if len(pos) > 0 {
+		role = pos[len(pos)-1]
+	} else {
+		role = os.Args[len(os.Args)-1]
+	}
 	text := string(input)
-	if os.Getenv("REIFU_HELPER_MODE") == "review-loop" {
+	if path := helperEnv(env, "REIFU_HELPER_PROMPT_LOG"); path != "" {
+		appendPromptLog(t, path, text)
+	}
+	if mode == "review-loop" {
 		switch {
 		case role == "review":
 			if !strings.Contains(text, "ファイルの作成・編集・削除は一切行わず") {
@@ -192,11 +196,11 @@ func TestHelperAgentProcess(t *testing.T) {
 			if err == nil && (!strings.Contains(text, "## Review fix diff stat") || !strings.Contains(text, "review-fixed.txt")) {
 				t.Fatal("the next review does not show the uncommitted fixes")
 			}
-			if err != nil && os.Getenv("REIFU_HELPER_VERDICT") == "none" {
+			if err != nil && helperEnv(env, "REIFU_HELPER_VERDICT") == "none" {
 				fmt.Fprintln(os.Stdout, "fix the review issue")
 				os.Exit(0)
 			}
-			if err == nil && os.Getenv("REIFU_HELPER_KEEP_FAILING") == "" {
+			if err == nil && helperEnv(env, "REIFU_HELPER_KEEP_FAILING") == "" {
 				fmt.Fprintln(os.Stdout, "REIFU_REVIEW: pass")
 			} else {
 				fmt.Fprintln(os.Stdout, strings.Repeat("x", 17<<10))
@@ -211,7 +215,7 @@ func TestHelperAgentProcess(t *testing.T) {
 				t.Fatal("incorrect review fix prompt")
 			}
 			put(t, ".", "review-fixed.txt", "fixed\n")
-			switch os.Getenv("REIFU_HELPER_FIX") {
+			switch helperEnv(env, "REIFU_HELPER_FIX") {
 			case "incomplete":
 				fmt.Fprintln(os.Stdout, "half done\nREIFU_IMPLEMENT: incomplete")
 			case "blocked":
@@ -226,7 +230,7 @@ func TestHelperAgentProcess(t *testing.T) {
 		// mode says the agent cannot fix it, make the gate pass.
 		prev, _ := os.ReadFile("gate-fix-prompts.txt")
 		put(t, ".", "gate-fix-prompts.txt", string(prev)+role+"\n"+text+"\n")
-		switch os.Getenv("REIFU_HELPER_MODE") {
+		switch mode {
 		case "gate-never":
 		case "gate-escalate", "gate-escalate-stop":
 			switch {
@@ -235,7 +239,7 @@ func TestHelperAgentProcess(t *testing.T) {
 			case strings.Contains(text, "回目・Level 2"):
 				fmt.Fprintln(os.Stdout, "FAIL_REASON: widened interface | shared state conflict")
 			case strings.Contains(text, "回目・Level 3"):
-				if os.Getenv("REIFU_HELPER_MODE") == "gate-escalate-stop" {
+				if mode == "gate-escalate-stop" {
 					fmt.Fprintln(os.Stdout, "FAIL_REASON: simple pivot | missing external dependency")
 				} else {
 					put(t, ".", "gate-ok", "pivoted by "+role+"\n")
@@ -250,7 +254,7 @@ func TestHelperAgentProcess(t *testing.T) {
 	phase := strings.TrimSpace(strings.SplitN(strings.TrimSpace(text), "\n", 2)[0])
 	if role == "review" {
 		if strings.Contains(text, "Review the combined changes between Git commits ") {
-			fmt.Fprintln(os.Stdout, os.Getenv("REIFU_HELPER_VERDICT"))
+			fmt.Fprintln(os.Stdout, helperEnv(env, "REIFU_HELPER_VERDICT"))
 			os.Exit(0)
 		}
 		phase = strings.TrimPrefix(strings.SplitN(text, "\n", 2)[0], "# Phase ")
@@ -258,30 +262,32 @@ func TestHelperAgentProcess(t *testing.T) {
 			t.Fatal("missing review prompt context")
 		}
 	}
-	if os.Getenv("REIFU_HELPER_MODE") == "timeout" {
+	if mode == "timeout" {
 		time.Sleep(10 * time.Second)
 	}
-	if os.Getenv("REIFU_HELPER_MODE") == "block" {
+	if mode == "block" {
 		put(t, ".", blockedReport, "blocked\n")
 		os.Exit(0)
 	}
 	fmt.Fprintf(os.Stdout, "%s %s\r\n", role, phase)
 	if role == "review" {
-		verdict := os.Getenv("REIFU_HELPER_VERDICT")
+		verdict := helperEnv(env, "REIFU_HELPER_VERDICT")
 		if verdict == "" {
 			verdict = "REIFU_REVIEW: pass"
 		}
 		fmt.Fprintf(os.Stdout, "%s\r\n", verdict)
 	}
-	if role == "implement" && os.Getenv("REIFU_HELPER_IMPLEMENT_REPORT") != "" {
-		fmt.Fprintln(os.Stdout, os.Getenv("REIFU_HELPER_IMPLEMENT_REPORT"))
+	if role == "implement" {
+		if report := helperEnv(env, "REIFU_HELPER_IMPLEMENT_REPORT"); report != "" {
+			fmt.Fprintln(os.Stdout, report)
+		}
 	}
 	fmt.Fprint(os.Stderr, "stderr output\r\n")
-	if os.Getenv("REIFU_HELPER_MODE") == "heartbeat" {
+	if mode == "heartbeat" {
 		time.Sleep(100 * time.Millisecond)
 		fmt.Fprintln(os.Stdout, "after heartbeat")
 	}
-	if os.Getenv("REIFU_HELPER_MODE") == "follow" {
+	if mode == "follow" {
 		limit := time.Now().Add(10 * time.Second)
 		for {
 			if _, err := os.Stat("proceed"); err == nil {
@@ -294,14 +300,14 @@ func TestHelperAgentProcess(t *testing.T) {
 		}
 		fmt.Fprintln(os.Stdout, "final output")
 	}
-	if role == "review" && os.Getenv("REIFU_HELPER_MODE") == "fail-review" {
+	if role == "review" && mode == "fail-review" {
 		os.Exit(3)
 	}
-	if role == "review" && os.Getenv("REIFU_HELPER_MODE") == "review-noop" {
+	if role == "review" && mode == "review-noop" {
 		os.Exit(0) // The review finds nothing to fix.
 	}
 	put(t, ".", phase+"-"+role+".txt", role+" "+phase+"\n")
-	if os.Getenv("REIFU_HELPER_MODE") == "self-commit" {
+	if mode == "self-commit" {
 		gitOK(t, ".", "add", phase+"-"+role+".txt")
 		gitOK(t, ".", "commit", "-m", "agent "+role+" "+phase)
 	}
@@ -319,26 +325,45 @@ func put(t *testing.T, root, name, body string) {
 	}
 }
 
-func fixture(t *testing.T, withGit bool) (Options, *bytes.Buffer) {
-	t.Setenv("CODEX_HOME", t.TempDir())
+// skipMedium skips a Medium test (spec 043 §2.12): one that starts a child
+// process (Git, the helper agent built from this test binary, a shell).
+func skipMedium(t *testing.T) {
 	t.Helper()
-	t.Setenv("REIFU_HELPER_AGENT", "1")
-	t.Setenv("REIFU_HELPER_MODE", "")
-	root := t.TempDir()
-	put(t, root, "prompts/phases/02_beta.md", "02_beta\n")
-	put(t, root, "prompts/phases/01_alpha.md", "01_alpha\n")
-	put(t, root, reviewPrompt, "review instructions\n")
-	if withGit {
-		t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-		t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(root, "absent-git-config"))
-		gitOK(t, root, "init")
-		gitOK(t, root, "config", "user.name", "Runner Test")
-		gitOK(t, root, "config", "user.email", "runner@example.invalid")
-		gitOK(t, root, "config", "core.autocrlf", "false")
-		put(t, root, ".gitignore", "")
-		gitOK(t, root, "add", ".")
-		gitOK(t, root, "commit", "-m", "initial")
+	if testing.Short() {
+		t.Skip("medium: starts processes")
 	}
+}
+
+// fixture prepares the helper agents (this test binary), so every test that
+// uses it is Medium.
+func fixture(t *testing.T, withGit bool) (Options, *bytes.Buffer) {
+	t.Helper()
+	if !withGit {
+		skipMedium(t)
+		root := t.TempDir()
+		put(t, root, "prompts/phases/02_beta.md", "02_beta\n")
+		put(t, root, "prompts/phases/01_alpha.md", "01_alpha\n")
+		put(t, root, reviewPrompt, "review instructions\n")
+		return fixtureOptions(t, root, false)
+	}
+	return fixtureFromTemplate(t, "fixture", nil)
+}
+
+func fixtureFromTemplate(t *testing.T, templateKey string, derive func(dir string) error) (Options, *bytes.Buffer) {
+	t.Helper()
+	skipMedium(t)
+	root := t.TempDir()
+	t.Cleanup(func() { makeWritable(filepath.Join(root, ".git")) })
+	if derive == nil {
+		copyGitTemplate(t, templateKey, root, initBaseFixtureTemplate)
+	} else {
+		copyBaseDerivedGitTemplate(t, templateKey, root, derive)
+	}
+	return fixtureOptions(t, root, true)
+}
+
+func fixtureOptions(t *testing.T, root string, withGit bool) (Options, *bytes.Buffer) {
+	t.Helper()
 	exe, err := filepath.Abs(os.Args[0])
 	if err != nil {
 		t.Fatal(err)
@@ -347,8 +372,8 @@ func fixture(t *testing.T, withGit bool) (Options, *bytes.Buffer) {
 	return Options{Root: root, Timeout: 5 * time.Second, Progress: &progress, NoCommit: !withGit,
 		Config: model.ReifuConfig{Runner: model.RunnerConfig{
 			Implementer: "builder", Reviewer: "critic", Agents: map[string][]string{
-				"builder": {exe, "-test.run=^TestHelperAgentProcess$", "--", "implement"},
-				"critic":  {exe, "-test.run=^TestHelperAgentProcess$", "--", "review"},
+				"builder": {exe, "-test.run=^TestHelperAgentProcess$", "--", "--env", "REIFU_HELPER_AGENT=1", "implement"},
+				"critic":  {exe, "-test.run=^TestHelperAgentProcess$", "--", "--env", "REIFU_HELPER_AGENT=1", "review"},
 			},
 		}},
 	}, &progress
@@ -356,6 +381,7 @@ func fixture(t *testing.T, withGit bool) (Options, *bytes.Buffer) {
 
 func gitOK(t *testing.T, root string, args ...string) string {
 	t.Helper()
+	skipMedium(t)
 	out, err := git(context.Background(), root, args...)
 	if err != nil {
 		t.Fatal(err)
@@ -391,6 +417,7 @@ func TestInspectStatusEmpty(t *testing.T) {
 }
 
 func TestInspectStatusProject(t *testing.T) {
+	t.Parallel()
 	options, _ := fixture(t, true)
 	ctx := context.Background()
 	result, err := Run(ctx, options)
@@ -612,6 +639,7 @@ func TestResolveReviewer(t *testing.T) {
 }
 
 func TestRunFullLoopAndHistory(t *testing.T) {
+	t.Parallel()
 	opts, progress := fixture(t, true)
 	put(t, opts.Root, ".reifu.state.json", "{}\n")
 	put(t, opts.Root, ".REIFU.TMP.spare", "temporary\n")
@@ -679,9 +707,10 @@ func TestRunFullLoopAndHistory(t *testing.T) {
 }
 
 func TestRunEvents(t *testing.T) {
+	t.Parallel()
 	opts, progress := fixture(t, true)
 	opts.HeartbeatInterval = 10 * time.Millisecond
-	t.Setenv("REIFU_HELPER_MODE", "heartbeat")
+	setAgentsEnv(&opts.Config, "REIFU_HELPER_MODE", "heartbeat")
 	var events []model.RunEvent
 	opts.EventSink = func(event model.RunEvent) { events = append(events, event) }
 	result, err := Run(context.Background(), opts)
@@ -768,10 +797,12 @@ func TestRunEvents(t *testing.T) {
 }
 
 func TestRunFailureEvents(t *testing.T) {
+	t.Parallel()
 	for mode, status := range map[string]model.PhaseStatus{"fail-review": model.PhaseFailed, "block": model.PhaseBlocked, "timeout": model.PhaseFailed} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
 			opts, _ := fixture(t, false)
-			t.Setenv("REIFU_HELPER_MODE", mode)
+			setAgentsEnv(&opts.Config, "REIFU_HELPER_MODE", mode)
 			if mode == "timeout" {
 				opts.Timeout = 300 * time.Millisecond
 			}
@@ -796,6 +827,7 @@ func TestRunFailureEvents(t *testing.T) {
 }
 
 func TestRunPlanEvent(t *testing.T) {
+	t.Parallel()
 	opts, _ := fixture(t, false)
 	opts.DryRun = true
 	var events []model.RunEvent
@@ -813,16 +845,17 @@ func TestRunPlanEvent(t *testing.T) {
 }
 
 func TestResumeReview(t *testing.T) {
+	t.Parallel()
 	opts, progress := fixture(t, true)
 	opts.Config.Runner.ReviewFix = true
 	opts.Phase = "01_alpha"
-	t.Setenv("REIFU_HELPER_MODE", "fail-review")
+	setAgentsEnv(&opts.Config, "REIFU_HELPER_MODE", "fail-review")
 	first, err := Run(context.Background(), opts)
 	if model.ExitCodeOf(err) != model.ExitDrift || first.State == nil || first.State.Phases[0].ResumeStep != reviewStep || first.State.Phases[0].Status != model.PhaseFailed {
 		t.Fatalf("failed review: %+v (%v)", first.State, err)
 	}
 	put(t, opts.Root, "unfinished-review.txt", "left by review\n")
-	t.Setenv("REIFU_HELPER_MODE", "")
+	setAgentsEnv(&opts.Config, "REIFU_HELPER_MODE", "")
 	progress.Reset()
 	opts.Phase, opts.Resume = "", true
 	if _, err := Run(context.Background(), opts); model.ExitCodeOf(err) != model.ExitGeneral || !strings.Contains(err.Error(), "--resume --allow-dirty") {
@@ -849,18 +882,18 @@ func TestResumeReview(t *testing.T) {
 }
 
 func TestFinalReviewKeepsStartCommitAcrossResume(t *testing.T) {
+	t.Parallel()
 	opts, _ := fixture(t, true)
 	opts.Phase, opts.NoReview, opts.FinalReview = "01_alpha", true, true
 	base := gitOK(t, opts.Root, "rev-parse", "HEAD")
-	t.Setenv("REIFU_HELPER_MODE", "review-noop")
-	t.Setenv("REIFU_HELPER_VERDICT", "REIFU_REVIEW: fail")
+	setAgentsEnv(&opts.Config, "REIFU_HELPER_MODE", "review-noop", "REIFU_HELPER_VERDICT", "REIFU_REVIEW: fail")
 	failed, err := Run(context.Background(), opts)
 	if err == nil || failed.State == nil || failed.State.FinalReviewBase != base || failed.State.FinalReviewVerdict != VerdictFail ||
 		failed.State.Phases[0].Status != model.PhaseCompleted {
 		t.Fatalf("failed final review: %+v (%v)", failed.State, err)
 	}
 	head := gitOK(t, opts.Root, "rev-parse", "HEAD")
-	t.Setenv("REIFU_HELPER_VERDICT", "REIFU_REVIEW: pass")
+	setAgentsEnv(&opts.Config, "REIFU_HELPER_VERDICT", "REIFU_REVIEW: pass")
 	opts.Phase, opts.NoReview, opts.FinalReview, opts.Resume = "", false, false, true
 	resumed, err := Run(context.Background(), opts)
 	if err != nil || resumed.State.FinalReviewBase != base || resumed.State.FinalReviewVerdict != VerdictPass ||
@@ -1058,6 +1091,7 @@ func directoryLink(t *testing.T, target, path string) {
 		if runtime.GOOS != "windows" || !errors.Is(err, syscall.Errno(1314)) {
 			t.Fatal(err)
 		}
+		skipMedium(t) // a junction starts cmd.exe
 		output, err := exec.Command("cmd.exe", "/d", "/c", "mklink", "/J", path, target).CombinedOutput()
 		if err != nil {
 			t.Fatalf("create junction: %v (%s)", err, output)
@@ -1126,6 +1160,7 @@ func TestResumeAfterCommitBeforeCheckpoint(t *testing.T) {
 }
 
 func TestRunNotifications(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name         string
 		mode         model.NotifyMode
@@ -1145,8 +1180,9 @@ func TestRunNotifications(t *testing.T) {
 		{name: "dry-run", mode: model.NotifyPhase, dryRun: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			opts, _ := fixture(t, false)
-			t.Setenv("REIFU_HELPER_MODE", tc.agentMode)
+			setAgentsEnv(&opts.Config, "REIFU_HELPER_MODE", tc.agentMode)
 			if tc.agentMode == "timeout" {
 				opts.Timeout = 100 * time.Millisecond
 			}
@@ -1172,18 +1208,20 @@ func TestRunNotifications(t *testing.T) {
 }
 
 func TestResumeNotifications(t *testing.T) {
+	t.Parallel()
 	for _, override := range []model.NotifyMode{"", model.NotifyOff} {
 		t.Run(string(override), func(t *testing.T) {
+			t.Parallel()
 			opts, _ := fixture(t, false)
 			opts.Notify = model.NotifyPhase
 			opts.Notifier = func(sysenv.Notification) {}
-			t.Setenv("REIFU_HELPER_MODE", "fail-review")
+			setAgentsEnv(&opts.Config, "REIFU_HELPER_MODE", "fail-review")
 			result, err := Run(context.Background(), opts)
 			if err == nil || result.State == nil || result.State.Notify != model.NotifyPhase {
 				t.Fatalf("initial run = %+v, %v", result, err)
 			}
 
-			t.Setenv("REIFU_HELPER_MODE", "")
+			setAgentsEnv(&opts.Config, "REIFU_HELPER_MODE", "")
 			opts.Resume, opts.NoCommit = true, false
 			opts.Notify = override
 			opts.Config.Runner.Notify = model.NotifyEnd
@@ -1210,6 +1248,7 @@ func TestResumeNotifications(t *testing.T) {
 }
 
 func TestRunNotificationOnCancellation(t *testing.T) {
+	t.Parallel()
 	opts, _ := fixture(t, false)
 	opts.Notify = model.NotifyPhase
 	ctx, cancel := context.WithCancel(context.Background())
@@ -1229,6 +1268,7 @@ func TestRunNotificationOnCancellation(t *testing.T) {
 }
 
 func TestPromptArgAndSpecialChars(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		arg  string
@@ -1237,15 +1277,15 @@ func TestPromptArgAndSpecialChars(t *testing.T) {
 		{"standalone", "{prompt}"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			opts, progress := fixture(t, false)
-			t.Setenv("REIFU_HELPER_MODE", "prompt-arg")
 			exe, err := filepath.Abs(os.Args[0])
 			if err != nil {
 				t.Fatal(err)
 			}
 			opts.Phase = "01_alpha"
-			opts.Config.Runner.Agents["builder"] = []string{exe, "-test.run=^TestHelperAgentProcess$", "--", "implement", tc.arg}
-			opts.Config.Runner.Agents["critic"] = []string{exe, "-test.run=^TestHelperAgentProcess$", "--", "review", tc.arg}
+			opts.Config.Runner.Agents["builder"] = []string{exe, "-test.run=^TestHelperAgentProcess$", "--", "--env", "REIFU_HELPER_AGENT=1", "--env", "REIFU_HELPER_MODE=prompt-arg", "implement", tc.arg}
+			opts.Config.Runner.Agents["critic"] = []string{exe, "-test.run=^TestHelperAgentProcess$", "--", "--env", "REIFU_HELPER_AGENT=1", "--env", "REIFU_HELPER_MODE=prompt-arg", "review", tc.arg}
 			special := "\xef\xbb\xbf---\r\n# 日本語テスト\r\nline with \"quotes\" and 'single'; semi & \\back\\slash\\\r\nlast line\n"
 			wantImpl := "---\n# 日本語テスト\nline with \"quotes\" and 'single'; semi & \\back\\slash\\\nlast line" +
 				reviewModeInstruction("", false, true, model.DefaultReviewDowngradeMaxLines) + implementReportInstruction
@@ -1273,15 +1313,15 @@ func TestPromptArgAndSpecialChars(t *testing.T) {
 }
 
 func TestPromptArgSpillLongPrompt(t *testing.T) {
+	t.Parallel()
 	opts, progress := fixture(t, true)
-	t.Setenv("REIFU_HELPER_MODE", "prompt-arg")
 	exe, err := filepath.Abs(os.Args[0])
 	if err != nil {
 		t.Fatal(err)
 	}
 	opts.Phase = "01_alpha"
-	opts.Config.Runner.Agents["builder"] = []string{exe, "-test.run=^TestHelperAgentProcess$", "--", "implement", "--print={prompt}"}
-	opts.Config.Runner.Agents["critic"] = []string{exe, "-test.run=^TestHelperAgentProcess$", "--", "review", "--print={prompt}"}
+	opts.Config.Runner.Agents["builder"] = []string{exe, "-test.run=^TestHelperAgentProcess$", "--", "--env", "REIFU_HELPER_AGENT=1", "--env", "REIFU_HELPER_MODE=prompt-arg", "implement", "--print={prompt}"}
+	opts.Config.Runner.Agents["critic"] = []string{exe, "-test.run=^TestHelperAgentProcess$", "--", "--env", "REIFU_HELPER_AGENT=1", "--env", "REIFU_HELPER_MODE=prompt-arg", "review", "--print={prompt}"}
 
 	// Exceeds Windows' 32,767-char command-line limit on both implement and review.
 	longImpl := "# Long Phase\n" + strings.Repeat("日本語と\"引用\";テスト行\n", 2500)
@@ -1392,7 +1432,6 @@ func TestAgySettingsAttachment(t *testing.T) {
 
 	t.Run("execute writes agy-settings.json before invoking agent", func(t *testing.T) {
 		opts, _ := fixture(t, true)
-		t.Setenv("REIFU_HELPER_MODE", "prompt-arg")
 		opts.NoReview = true
 		opts.Phase = "01_alpha"
 		opts.Implementer = "agy"
@@ -1414,7 +1453,7 @@ func TestAgySettingsAttachment(t *testing.T) {
 		}
 		// Keep the generated --settings and --print={prompt} flags, redirecting only the executable to the test helper.
 		e.implementPath = exe
-		e.implementer.Argv = []string{exe, "-test.run=^TestHelperAgentProcess$", "--", "implement", "--print={prompt}"}
+		e.implementer.Argv = []string{exe, "-test.run=^TestHelperAgentProcess$", "--", "--env", "REIFU_HELPER_AGENT=1", "--env", "REIFU_HELPER_MODE=prompt-arg", "implement", "--print={prompt}"}
 		e.gitRepo = true
 		if err := e.execute(context.Background()); err != nil {
 			t.Fatal(err)
@@ -1457,6 +1496,7 @@ func TestCommandLineUTF16Len(t *testing.T) {
 }
 
 func TestAgyPermissionDenialWithGate(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, status, report string
 		gate, fixReview      bool
@@ -1470,21 +1510,27 @@ func TestAgyPermissionDenialWithGate(t *testing.T) {
 		{"failed status", "ERROR", "REIFU_IMPLEMENT: complete", true, false, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			opts, _ := gateFixture(t, 0)
 			opts.NoReview, opts.ReviewFix = !tc.fixReview, tc.fixReview
 			opts.Implementer, opts.Reviewer = "agy", "agy"
 			if !tc.gate {
 				opts.Config.Workflow.GateSteps = nil
 			}
-			opts.Config.Runner.Agents["agy"] = append(opts.Config.Runner.Agents["builder"], "--output-format", "stream-json")
-			t.Setenv("REIFU_HELPER_MODE", "agy-stream")
-			t.Setenv("REIFU_AGY_SCENARIO", "denied-report")
-			t.Setenv("REIFU_TEST_STATUS", tc.status)
-			t.Setenv("REIFU_TEST_REPORT", tc.report)
+			trace := filepath.Join(t.TempDir(), "gate.log")
+			opts.Config.Runner.Agents["agy"] = withArgEnv(
+				append(slices.Clone(opts.Config.Runner.Agents["builder"]), "--output-format", "stream-json"),
+				"REIFU_HELPER_MODE", "agy-stream",
+				"REIFU_AGY_SCENARIO", "denied-report",
+				"REIFU_TEST_STATUS", tc.status,
+				"REIFU_TEST_REPORT", tc.report,
+				"REIFU_HELPER_ENV_LOG", trace,
+			)
+			setGateEnv(&opts.Config, "REIFU_HELPER_ENV_LOG", trace)
+			g := opts.Config.Gate()
+			opts.GateApproved = func() (model.Gate, bool, error) { return g, true, nil }
 			var diag bytes.Buffer
 			opts.Diagnostics = &diag
-			trace := filepath.Join(t.TempDir(), "gate.log")
-			t.Setenv("REIFU_HELPER_ENV_LOG", trace)
 			_, err := Run(context.Background(), opts)
 			if (err == nil) != (tc.wantGates > 0) {
 				t.Fatalf("err=%v diagnostics=%q", err, diag.String())
@@ -1507,14 +1553,19 @@ func TestAgyPermissionDenialWithGate(t *testing.T) {
 	}
 	for _, agent := range []string{"agy", "claude"} {
 		t.Run("spec review "+agent, func(t *testing.T) {
+			t.Parallel()
 			opts := specReviewFixture(t)
 			opts.Specs, opts.Reviewer = []string{specReviewAlpha}, agent
-			opts.Config.Runner.Agents[agent] = []string{opts.Config.Runner.Agents["critic"][0], "-test.run=^TestHelperAgentProcess$", "--", "spec", "--output-format", "stream-json"}
-			t.Setenv("REIFU_HELPER_MODE", agent+"-stream")
-			t.Setenv("REIFU_CLAUDE_SCENARIO", "spec-denied")
-			t.Setenv("REIFU_AGY_SCENARIO", "denied-report")
-			t.Setenv("REIFU_TEST_STATUS", "SUCCESS")
-			t.Setenv("REIFU_TEST_REPORT", "REIFU_REVIEW: pass")
+			opts.Config.Runner.Agents[agent] = []string{
+				opts.Config.Runner.Agents["critic"][0], "-test.run=^TestHelperAgentProcess$", "--",
+				"--env", "REIFU_HELPER_AGENT=1",
+				"--env", "REIFU_HELPER_MODE=" + agent + "-stream",
+				"--env", "REIFU_CLAUDE_SCENARIO=spec-denied",
+				"--env", "REIFU_AGY_SCENARIO=denied-report",
+				"--env", "REIFU_TEST_STATUS=SUCCESS",
+				"--env", "REIFU_TEST_REPORT=REIFU_REVIEW: pass",
+				"spec", "--output-format", "stream-json",
+			}
 			var diag bytes.Buffer
 			opts.Diagnostics = &diag
 			_, err := RunSpecReview(context.Background(), opts)
@@ -1545,6 +1596,7 @@ func TestAgyToolDenialAdvice(t *testing.T) {
 }
 
 func TestAgyStreamAndJSONOutcomes(t *testing.T) {
+	t.Parallel()
 	exe, err := filepath.Abs(os.Args[0])
 	if err != nil {
 		t.Fatal(err)
@@ -1552,14 +1604,16 @@ func TestAgyStreamAndJSONOutcomes(t *testing.T) {
 	setup := func(t *testing.T, format, scenario string, noReview bool) (Options, *[]model.RunEvent) {
 		t.Helper()
 		opts, _ := fixture(t, true)
-		t.Setenv("REIFU_HELPER_MODE", "agy-stream")
-		t.Setenv("REIFU_AGY_SCENARIO", scenario)
 		opts.Phase = "01_alpha"
 		opts.NoReview = noReview
 		opts.Implementer = "agy"
 		opts.Reviewer = "agy"
 		opts.Config.Runner.Agents["agy"] = []string{
-			exe, "-test.run=^TestHelperAgentProcess$", "--", "implement", "--output-format", format, "--print={prompt}",
+			exe, "-test.run=^TestHelperAgentProcess$", "--",
+			"--env", "REIFU_HELPER_AGENT=1",
+			"--env", "REIFU_HELPER_MODE=agy-stream",
+			"--env", "REIFU_AGY_SCENARIO=" + scenario,
+			"implement", "--output-format", format, "--print={prompt}",
 		}
 		var events []model.RunEvent
 		opts.EventSink = func(ev model.RunEvent) { events = append(events, ev) }
@@ -1567,6 +1621,7 @@ func TestAgyStreamAndJSONOutcomes(t *testing.T) {
 	}
 
 	t.Run("stream-json success records readable logs and allowed commands", func(t *testing.T) {
+		t.Parallel()
 		opts, events := setup(t, "stream-json", "success", false)
 		res, err := Run(context.Background(), opts)
 		if err != nil {
@@ -1666,7 +1721,7 @@ func TestAgyStreamAndJSONOutcomes(t *testing.T) {
 		}
 
 		// After the user grants permission and resumes, implement succeeds and clears denied_commands.
-		t.Setenv("REIFU_AGY_SCENARIO", "success")
+		setAgentsEnv(&opts.Config, "REIFU_AGY_SCENARIO", "success")
 		opts.Phase = ""
 		opts.NoReview = false
 		opts.Resume = true
@@ -1688,6 +1743,7 @@ func TestAgyStreamAndJSONOutcomes(t *testing.T) {
 	})
 
 	t.Run("stream-json empty response fails", func(t *testing.T) {
+		t.Parallel()
 		opts, _ := setup(t, "stream-json", "empty-response", true)
 		res, err := Run(context.Background(), opts)
 		if model.ExitCodeOf(err) != model.ExitDrift || !strings.Contains(err.Error(), "empty response") || res.State.Phases[0].Status != model.PhaseFailed {
@@ -1696,6 +1752,7 @@ func TestAgyStreamAndJSONOutcomes(t *testing.T) {
 	})
 
 	t.Run("stream-json ERROR status fails", func(t *testing.T) {
+		t.Parallel()
 		opts, _ := setup(t, "stream-json", "error-status", true)
 		res, err := Run(context.Background(), opts)
 		if model.ExitCodeOf(err) != model.ExitDrift || !strings.Contains(err.Error(), "model quota exceeded") || res.State.Phases[0].Status != model.PhaseFailed {
@@ -1704,6 +1761,7 @@ func TestAgyStreamAndJSONOutcomes(t *testing.T) {
 	})
 
 	t.Run("stream-json explicit deny_rule recorded without suggesting allow_commands", func(t *testing.T) {
+		t.Parallel()
 		opts, _ := setup(t, "stream-json", "deny-rule-ok", true)
 		res, err := Run(context.Background(), opts)
 		if err != nil {
@@ -1723,6 +1781,7 @@ func TestAgyStreamAndJSONOutcomes(t *testing.T) {
 	})
 
 	t.Run("json format denied_actions records fallback tool name and fails", func(t *testing.T) {
+		t.Parallel()
 		opts, _ := setup(t, "json", "json-denied", true)
 		res, err := Run(context.Background(), opts)
 		if model.ExitCodeOf(err) != model.ExitDrift || !strings.Contains(err.Error(), "Bash") {
@@ -1735,6 +1794,7 @@ func TestAgyStreamAndJSONOutcomes(t *testing.T) {
 	})
 
 	t.Run("malformed, truncated, and unknown events handled safely", func(t *testing.T) {
+		t.Parallel()
 		for _, scenario := range []string{"malformed", "truncated"} {
 			opts, _ := setup(t, "stream-json", scenario, true)
 			if _, err := Run(context.Background(), opts); model.ExitCodeOf(err) != model.ExitDrift {
@@ -1749,10 +1809,11 @@ func TestAgyStreamAndJSONOutcomes(t *testing.T) {
 }
 
 func TestAgentEmptyOutputNoDiffSafetyNet(t *testing.T) {
+	t.Parallel()
 	t.Run("fails when git repo has no diff and agent emits nothing", func(t *testing.T) {
+		t.Parallel()
 		opts, _ := fixture(t, true)
-		t.Setenv("REIFU_HELPER_MODE", "silent-noop")
-		t.Setenv("REIFU_NOOP_TEXT", "")
+		setAgentsEnv(&opts.Config, "REIFU_HELPER_MODE", "silent-noop", "REIFU_NOOP_TEXT", "")
 		opts.Phase = "01_alpha"
 		opts.NoReview = true
 		res, err := Run(context.Background(), opts)
@@ -1762,9 +1823,9 @@ func TestAgentEmptyOutputNoDiffSafetyNet(t *testing.T) {
 	})
 
 	t.Run("allows legitimate zero-diff phase when agent emits text", func(t *testing.T) {
+		t.Parallel()
 		opts, _ := fixture(t, true)
-		t.Setenv("REIFU_HELPER_MODE", "silent-noop")
-		t.Setenv("REIFU_NOOP_TEXT", "Already satisfied; no changes needed.")
+		setAgentsEnv(&opts.Config, "REIFU_HELPER_MODE", "silent-noop", "REIFU_NOOP_TEXT", "Already satisfied; no changes needed.")
 		opts.Phase = "01_alpha"
 		opts.NoReview = true
 		res, err := Run(context.Background(), opts)
@@ -1823,17 +1884,45 @@ func TestPhaseReviewModeLocked(t *testing.T) {
 //
 // Every call is appended to $REIFU_RM_LOG, outside the repository.
 func TestHelperReviewModeAgent(t *testing.T) {
-	if os.Getenv("REIFU_RM_HELPER") != "1" {
+	env, pos := parseHelperArgs()
+	if helperEnv(env, "REIFU_RM_HELPER") != "1" {
 		return
 	}
 	input, err := io.ReadAll(os.Stdin)
 	if err != nil {
 		t.Fatal(err)
 	}
-	role, text := os.Args[len(os.Args)-1], string(input)
+	role := ""
+	if len(pos) > 0 {
+		role = pos[len(pos)-1]
+	} else {
+		role = os.Args[len(os.Args)-1]
+	}
+	text := string(input)
 	first := strings.TrimSpace(strings.SplitN(strings.TrimSpace(text), "\n", 2)[0])
+	if helperEnv(env, sizeLogEnv) != "" {
+		// Spec 043 tests: record the step, its REIFU_TEST_SIZE and the
+		// prompt's test size line. A gate fix makes the gate pass.
+		kind, phase := "implement", first
+		switch {
+		case strings.Contains(text, "Review the combined changes between Git commits "):
+			kind, phase = "final", "-"
+		case role == "review":
+			kind, phase = "review", strings.TrimPrefix(first, "# Phase ")
+		case strings.Contains(text, "reifu のゲートが失敗しました"):
+			kind, phase = "gate_fix", "-"
+		case strings.Contains(text, "## レビュー差し戻し"):
+			kind = "review_fix"
+		}
+		appendSizeLog(t, env, kind, phase, testSizeSection(text))
+		if kind == "gate_fix" {
+			put(t, ".", "gate-ok", "fixed\n")
+			fmt.Fprintln(os.Stdout, "REIFU_IMPLEMENT: complete")
+			os.Exit(0)
+		}
+	}
 	record := func(line string) {
-		f, err := os.OpenFile(os.Getenv("REIFU_RM_LOG"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
+		f, err := os.OpenFile(helperEnv(env, "REIFU_RM_LOG"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1856,7 +1945,7 @@ func TestHelperReviewModeAgent(t *testing.T) {
 			kind = "light"
 		}
 		record("review " + strings.TrimPrefix(first, "# Phase ") + " " + kind)
-		verdict := os.Getenv("REIFU_RM_VERDICT")
+		verdict := helperEnv(env, "REIFU_RM_VERDICT")
 		if verdict == "fail-until-fixed" {
 			verdict = "REIFU_REVIEW: fail"
 			if _, err := os.Stat("fixed.txt"); err == nil {
@@ -1891,7 +1980,7 @@ func TestHelperReviewModeAgent(t *testing.T) {
 			put(t, ".", name, strings.Repeat("line\n", n))
 		})
 		directives("@say ", func(rest string) { fmt.Fprintln(os.Stdout, rest) })
-		if os.Getenv("REIFU_RM_INCOMPLETE") == "1" {
+		if helperEnv(env, "REIFU_RM_INCOMPLETE") == "1" {
 			fmt.Fprintln(os.Stdout, "not yet\nREIFU_IMPLEMENT: incomplete")
 		} else {
 			fmt.Fprintln(os.Stdout, "REIFU_IMPLEMENT: complete")
@@ -1904,32 +1993,107 @@ func TestHelperReviewModeAgent(t *testing.T) {
 // review mode helper as both agents. It returns the diagnostics and the call log.
 func reviewModeFixture(t *testing.T, phases map[string]string) (Options, *bytes.Buffer, string) {
 	t.Helper()
-	opts, _ := fixture(t, true)
-	t.Setenv("REIFU_RM_HELPER", "1")
-	log := filepath.Join(t.TempDir(), "calls.log")
-	t.Setenv("REIFU_RM_LOG", log)
-	t.Setenv("REIFU_RM_VERDICT", "")
-	t.Setenv("REIFU_RM_INCOMPLETE", "")
-	for _, name := range []string{"01_alpha.md", "02_beta.md"} {
-		if err := os.Remove(filepath.Join(opts.Root, phasesDir, name)); err != nil {
-			t.Fatal(err)
+	opts, _ := fixtureFromTemplate(t, phasesTemplateKey("review-mode", phases), func(dir string) error {
+		for _, name := range []string{"01_alpha.md", "02_beta.md"} {
+			if err := os.Remove(filepath.Join(dir, phasesDir, name)); err != nil {
+				return err
+			}
 		}
-	}
-	for name, body := range phases {
-		put(t, opts.Root, phasesDir+"/"+name+".md", name+"\n"+body)
-	}
-	gitOK(t, opts.Root, "add", "-A")
-	gitOK(t, opts.Root, "commit", "-m", "phases")
+		for name, body := range phases {
+			if err := writeTemplateFile(dir, phasesDir+"/"+name+".md", name+"\n"+body); err != nil {
+				return err
+			}
+		}
+		if err := runTemplateGit(dir, "add", "-A"); err != nil {
+			return err
+		}
+		return runTemplateGit(dir, "commit", "-m", "phases")
+	})
+	log := filepath.Join(t.TempDir(), "calls.log")
 	exe, err := filepath.Abs(os.Args[0])
 	if err != nil {
 		t.Fatal(err)
 	}
-	opts.Config.Runner.Agents["builder"] = []string{exe, "-test.run=^TestHelperReviewModeAgent$", "--", "implement"}
-	opts.Config.Runner.Agents["critic"] = []string{exe, "-test.run=^TestHelperReviewModeAgent$", "--", "review"}
+	opts.Config.Runner.Agents["builder"] = []string{exe, "-test.run=^TestHelperReviewModeAgent$", "--", "--env", "REIFU_RM_HELPER=1", "--env", "REIFU_RM_LOG=" + log, "implement"}
+	opts.Config.Runner.Agents["critic"] = []string{exe, "-test.run=^TestHelperReviewModeAgent$", "--", "--env", "REIFU_RM_HELPER=1", "--env", "REIFU_RM_LOG=" + log, "review"}
 	opts.HeartbeatInterval = 50 * time.Millisecond
 	var diagnostics bytes.Buffer
 	opts.Diagnostics = &diagnostics
 	return opts, &diagnostics, log
+}
+
+// sizeLogEnv names the file (outside the project) where the spec 043 tests'
+// helper agents and gate commands record what they saw.
+const sizeLogEnv = "REIFU_HELPER_SIZE_LOG"
+
+// appendSizeLog appends "who<TAB>name<TAB>REIFU_TEST_SIZE<TAB>section" to
+// $REIFU_HELPER_SIZE_LOG; an unset REIFU_TEST_SIZE is "unset".
+func appendSizeLog(t *testing.T, env map[string]string, who, name, section string) {
+	size, set := os.LookupEnv(model.TestSizeEnv)
+	if !set {
+		size = "unset"
+	}
+	f, err := os.OpenFile(helperEnv(env, sizeLogEnv), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Fprintf(f, "%s\t%s\t%s\t%s\n", who, name, size, section)
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// testSizeSection returns the prompt's "このフェーズの大きさは" line, or "-".
+func testSizeSection(text string) string {
+	if !strings.Contains(text, "## このフェーズのテストの大きさ（reifu）") {
+		return "-"
+	}
+	for _, line := range strings.Split(text, "\n") {
+		if strings.HasPrefix(line, "このフェーズの大きさは") {
+			return strings.TrimSpace(line)
+		}
+	}
+	return "?"
+}
+
+// readSizeLog returns the recorded lines; a missing file is none.
+func readSizeLog(t *testing.T, path string) []string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Split(strings.TrimSpace(strings.ReplaceAll(string(data), "\r\n", "\n")), "\n")
+}
+
+// testSizeFixture is reviewModeFixture with the spec 043 size log and the given
+// phases. It returns the size log path.
+func testSizeFixture(t *testing.T, phases map[string]string) (Options, *bytes.Buffer, string) {
+	t.Helper()
+	opts, diagnostics, _ := reviewModeFixture(t, phases)
+	sizeLog := filepath.Join(t.TempDir(), "sizes.log")
+	setAgentsEnv(&opts.Config, sizeLogEnv, sizeLog)
+	return opts, diagnostics, sizeLog
+}
+
+// helperGate is a gate command that records tag in the size log and passes
+// once gate-ok exists.
+func helperGate(t *testing.T, tag string) []string {
+	t.Helper()
+	skipMedium(t)
+	exe, err := filepath.Abs(os.Args[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return []string{exe, "-test.run=^TestHelperGateProcess$", "--", "--env", "REIFU_HELPER_GATE=1", tag}
+}
+
+func helperGateWithSizeLog(t *testing.T, tag, sizeLog string) []string {
+	t.Helper()
+	return withArgEnv(helperGate(t, tag), sizeLogEnv, sizeLog)
 }
 
 func agentCalls(t *testing.T, log string) []string {
@@ -1969,6 +2133,7 @@ func requireDecision(t *testing.T, p model.PhaseRunRecord, mode string, want *mo
 func intPtr(n int) *int { return &n }
 
 func TestRunReviewModeLowered(t *testing.T) {
+	t.Parallel()
 	opts, diagnostics, log := reviewModeFixture(t, map[string]string{
 		"01_alpha": "* **レビュー**: light\n\n@write small.txt 3\n@say a three line helper\n@say REIFU_REVIEW_MODE: none\n",
 		"02_beta":  "* **Review**: full\n\n@write beta.txt 4\n@say only a constant\n@say **REIFU_REVIEW_MODE: light**\n",
@@ -2001,7 +2166,9 @@ func TestRunReviewModeLowered(t *testing.T) {
 }
 
 func TestRunReviewModeRejected(t *testing.T) {
+	t.Parallel()
 	t.Run("diff too large, protected paths and locked", func(t *testing.T) {
+		t.Parallel()
 		opts, diagnostics, log := reviewModeFixture(t, map[string]string{
 			"01_alpha": "* **レビュー**: light\n\n@write big.txt 10\n@say more than it looked\n@say REIFU_REVIEW_MODE: none\n",
 			"02_beta":  "* **レビュー**: full\n\n@write prompts/review.md 1\n@say REIFU_REVIEW_MODE: light\n",
@@ -2039,6 +2206,7 @@ func TestRunReviewModeRejected(t *testing.T) {
 			"review mode 04_delta: none requested, kept light (locked)\n")
 	})
 	t.Run("no commit", func(t *testing.T) {
+		t.Parallel()
 		opts, diagnostics, log := reviewModeFixture(t, map[string]string{
 			"01_alpha": "* **レビュー**: light\n\n@write a.txt 1\n@say REIFU_REVIEW_MODE: none\n",
 			"02_beta":  "* **レビュー**: light\n\n@write b.txt 1\n@say REIFU_REVIEW_MODE: none\n",
@@ -2060,7 +2228,9 @@ func TestRunReviewModeRejected(t *testing.T) {
 }
 
 func TestRunReviewModeRaised(t *testing.T) {
+	t.Parallel()
 	t.Run("none to full", func(t *testing.T) {
+		t.Parallel()
 		opts, diagnostics, log := reviewModeFixture(t, map[string]string{
 			"01_alpha": "* **レビュー**: none\n\n@write a.txt 1\n@say touches the lock file\n@say REIFU_REVIEW_MODE: full\n",
 			"02_beta":  "* **レビュー**: none\n\n@write b.txt 1\n",
@@ -2081,6 +2251,7 @@ func TestRunReviewModeRaised(t *testing.T) {
 		}
 	})
 	t.Run("all none checks the reviewer before starting", func(t *testing.T) {
+		t.Parallel()
 		opts, _, log := reviewModeFixture(t, map[string]string{
 			"01_alpha": "* **レビュー**: none\n\n@write a.txt 1\n",
 		})
@@ -2093,16 +2264,12 @@ func TestRunReviewModeRaised(t *testing.T) {
 		}
 	})
 	t.Run("resuming implement_commit needs no reviewer", func(t *testing.T) {
+		t.Parallel()
 		opts, diagnostics, log := reviewModeFixture(t, map[string]string{
 			"01_alpha": "* **レビュー**: none\n\n@write a.txt 1\n@say REIFU_REVIEW_MODE: full\n",
 		})
-		t.Setenv("REIFU_HELPER_GATE", "1")
-		exe, err := filepath.Abs(os.Args[0])
-		if err != nil {
-			t.Fatal(err)
-		}
 		zero := 0
-		opts.Config.Workflow.GateSteps = [][]string{{exe, "-test.run=^TestHelperGateProcess$"}}
+		opts.Config.Workflow.GateSteps = [][]string{helperGate(t, "gate")}
 		opts.Config.Workflow.GateRetries = &zero
 		gate := opts.Config.Gate()
 		opts.GateApproved = func() (model.Gate, bool, error) { return gate, true, nil }
@@ -2125,6 +2292,7 @@ func TestRunReviewModeRaised(t *testing.T) {
 		}
 	})
 	t.Run("missing review prompt keeps light", func(t *testing.T) {
+		t.Parallel()
 		opts, diagnostics, log := reviewModeFixture(t, map[string]string{
 			"01_alpha": "* **レビュー**: none\n\n@write a.txt 1\n@say REIFU_REVIEW_MODE: full\n",
 			"02_beta":  "* **レビュー**: light\n\n@write b.txt 1\n@say REIFU_REVIEW_MODE: full\n",
@@ -2132,7 +2300,7 @@ func TestRunReviewModeRaised(t *testing.T) {
 		gitOK(t, opts.Root, "rm", "-q", reviewPrompt)
 		gitOK(t, opts.Root, "commit", "-m", "no review prompt")
 		opts.ReviewRetries, opts.ReviewRetriesSet = 0, true
-		t.Setenv("REIFU_RM_VERDICT", "REIFU_REVIEW: fail")
+		setAgentsEnv(&opts.Config, "REIFU_RM_VERDICT", "REIFU_REVIEW: fail")
 		result, err := Run(context.Background(), opts)
 		var failed *ReviewFailedError
 		if !errors.As(err, &failed) {
@@ -2140,7 +2308,7 @@ func TestRunReviewModeRaised(t *testing.T) {
 		}
 		requireDecision(t, result.State.Phases[0], "light", &model.ReviewModeDecision{Design: "none", Requested: "full", Adopted: "light", RejectedBy: model.ReviewRejectReviewPromptMissing})
 		requireContains(t, diagnostics.String(), "review mode 01_alpha: full requested, none -> light (review_prompt_missing)\n")
-		t.Setenv("REIFU_RM_VERDICT", "")
+		setAgentsEnv(&opts.Config, "REIFU_RM_VERDICT", "")
 		opts.Resume, opts.ReviewRetriesSet = true, false
 		result, err = Run(context.Background(), opts)
 		if err != nil {
@@ -2159,18 +2327,20 @@ func TestRunReviewModeRaised(t *testing.T) {
 }
 
 func TestRunReviewModeResumeAndIgnored(t *testing.T) {
+	t.Parallel()
 	t.Run("resume uses the recorded decision", func(t *testing.T) {
+		t.Parallel()
 		opts, diagnostics, log := reviewModeFixture(t, map[string]string{
 			"01_alpha": "* **レビュー**: full\n\n@write a.txt 2\n@say REIFU_REVIEW_MODE: light\n",
 		})
 		opts.ReviewRetries, opts.ReviewRetriesSet = 0, true
-		t.Setenv("REIFU_RM_VERDICT", "REIFU_REVIEW: fail")
+		setAgentsEnv(&opts.Config, "REIFU_RM_VERDICT", "REIFU_REVIEW: fail")
 		if _, err := Run(context.Background(), opts); err == nil {
 			t.Fatal("the review did not fail")
 		}
 		// Neither the phase file nor the implementer is consulted again.
 		put(t, opts.Root, phasesDir+"/01_alpha.md", "01_alpha\n* **レビュー**: none\n")
-		t.Setenv("REIFU_RM_VERDICT", "")
+		setAgentsEnv(&opts.Config, "REIFU_RM_VERDICT", "")
 		diagnostics.Reset()
 		opts.Resume, opts.ReviewRetriesSet, opts.AllowDirty = true, false, true
 		result, err := Run(context.Background(), opts)
@@ -2186,16 +2356,17 @@ func TestRunReviewModeResumeAndIgnored(t *testing.T) {
 		}
 	})
 	t.Run("resume keeps the lock", func(t *testing.T) {
+		t.Parallel()
 		opts, diagnostics, log := reviewModeFixture(t, map[string]string{
 			"01_alpha": "* **Review**: light (locked)\n\n@write a.txt 1\n@say REIFU_REVIEW_MODE: none\n",
 		})
-		t.Setenv("REIFU_RM_INCOMPLETE", "1")
+		setAgentsEnv(&opts.Config, "REIFU_RM_INCOMPLETE", "1")
 		var incomplete *ImplementIncompleteError
 		if _, err := Run(context.Background(), opts); !errors.As(err, &incomplete) {
 			t.Fatalf("first run: %v", err)
 		}
 		put(t, opts.Root, phasesDir+"/01_alpha.md", "01_alpha\n* **Review**: light\n\n@write a.txt 1\n@say REIFU_REVIEW_MODE: none\n")
-		t.Setenv("REIFU_RM_INCOMPLETE", "")
+		setAgentsEnv(&opts.Config, "REIFU_RM_INCOMPLETE", "")
 		opts.Resume, opts.AllowDirty = true, true
 		result, err := Run(context.Background(), opts)
 		if err != nil {
@@ -2210,6 +2381,7 @@ func TestRunReviewModeResumeAndIgnored(t *testing.T) {
 		}
 	})
 	t.Run("no review", func(t *testing.T) {
+		t.Parallel()
 		opts, diagnostics, log := reviewModeFixture(t, map[string]string{
 			"01_alpha": "* **レビュー**: none\n\n@write a.txt 1\n@say REIFU_REVIEW_MODE: full\n",
 		})
@@ -2224,10 +2396,11 @@ func TestRunReviewModeResumeAndIgnored(t *testing.T) {
 		}
 	})
 	t.Run("review fix output is not read", func(t *testing.T) {
+		t.Parallel()
 		opts, diagnostics, log := reviewModeFixture(t, map[string]string{
 			"01_alpha": "* **レビュー**: full\n\n@write a.txt 1\n@fixsay REIFU_REVIEW_MODE: none\n",
 		})
-		t.Setenv("REIFU_RM_VERDICT", "fail-until-fixed")
+		setAgentsEnv(&opts.Config, "REIFU_RM_VERDICT", "fail-until-fixed")
 		result, err := Run(context.Background(), opts)
 		if err != nil {
 			t.Fatalf("run: %v\n%s", err, diagnostics)
@@ -2238,6 +2411,7 @@ func TestRunReviewModeResumeAndIgnored(t *testing.T) {
 		}
 	})
 	t.Run("an echoed prompt is not a request", func(t *testing.T) {
+		t.Parallel()
 		opts, diagnostics, log := reviewModeFixture(t, map[string]string{
 			"01_alpha": "* **レビュー**: light\n\nExample of the report:\nREIFU_REVIEW_MODE: none\n\n@write a.txt 1\n@echo\n",
 		})
@@ -2256,6 +2430,7 @@ func TestRunReviewModeResumeAndIgnored(t *testing.T) {
 		}
 	})
 	t.Run("silent agent", func(t *testing.T) {
+		t.Parallel()
 		opts, diagnostics, log := reviewModeFixture(t, map[string]string{
 			"01_alpha": "* **レビュー**: light\n\n@write a.txt 1\n",
 			"02_beta":  "\n@write b.txt 1\n",
@@ -2431,4 +2606,656 @@ func TestCodexScopeAppliedAtEntries(t *testing.T) {
 			}
 		})
 	}
+}
+
+// T5 (spec 042): each entry probes the caches once at its start and passes
+// writable_roots to workspace-write Codex and the permission profile to
+// read-only Codex (the OS check is replaced with the Windows treatment).
+func TestRunCodexCacheDirsApplied(t *testing.T) {
+	cacheDirs := []string{"GOCACHE", "GOMODCACHE"}
+	for _, entry := range []string{"run", "run --fix", "feature", "spec review", "lessons extract"} {
+		t.Run(entry, func(t *testing.T) {
+			var codexDir, goDir, cacheBase string
+			ctx := context.Background()
+			switch entry {
+			case "run", "run --fix":
+				opts, progress := fixture(t, true)
+				codexDir = fakeCodexOnPath(t)
+				goDir, cacheBase = fakeGoOnPath(t)
+				t.Setenv("REIFU_FAKE_CODEX_DELEGATE", "1")
+				t.Setenv("REIFU_HELPER_VERDICT", "REIFU_REVIEW: pass")
+				opts.Config.Workflow.CacheDirs = cacheDirs
+				opts.Implementer, opts.Reviewer = "codex", "codex"
+				opts.Phase, opts.FinalReview = "01_alpha", true
+				if entry == "run --fix" {
+					// The --fix reviewer runs workspace-write, so the fake codex
+					// starts it as the implement helper; give it a verdict.
+					t.Setenv("REIFU_HELPER_IMPLEMENT_REPORT", "REIFU_REVIEW: pass")
+					opts.ReviewFix, opts.ReviewFixSet = true, true
+				}
+				res, err := Run(ctx, opts)
+				if err != nil || res.State == nil || res.State.FinalReviewVerdict != VerdictPass {
+					t.Fatalf("run = %+v (%v)\n%s", res.State, err, progress)
+				}
+				if strings.Contains(progress.String(), "cannot use cache") {
+					t.Fatalf("unexpected cache warning:\n%s", progress)
+				}
+			case "feature":
+				opts := featureFixture(t, "")
+				codexDir = fakeCodexOnPath(t)
+				goDir, cacheBase = fakeGoOnPath(t)
+				opts.Config.Workflow.CacheDirs = cacheDirs
+				opts.Agent, opts.Reviewer, opts.NoCommit = "codex", "codex", true
+				_, _ = RunFeature(ctx, opts) // The fake codex answers no marker; only its arguments matter.
+			case "spec review":
+				opts := specReviewFixture(t)
+				codexDir = fakeCodexOnPath(t)
+				goDir, cacheBase = fakeGoOnPath(t)
+				opts.Config.Workflow.CacheDirs = cacheDirs
+				opts.Agent, opts.Reviewer, opts.NoCommit = "codex", "codex", true
+				_, _ = RunSpecReview(ctx, opts)
+			case "lessons extract":
+				base, _ := fixture(t, true)
+				codexDir = fakeCodexOnPath(t)
+				goDir, cacheBase = fakeGoOnPath(t)
+				base.Config.Workflow.CacheDirs = cacheDirs
+				put(t, base.Root, ".reifu/runs/2026/01_review.md", "Historical finding\n")
+				_, _ = ExtractLessons(ctx, LessonsExtractOptions{Root: base.Root, Config: base.Config, Agent: "codex",
+					Kind: "code", NoCommit: true, Progress: io.Discard})
+			}
+			if calls := fakeGoCalls(t, goDir); !slices.Equal(calls, []string{"env GOCACHE", "env GOMODCACHE"}) {
+				t.Fatalf("go calls = %q, want one per name", calls)
+			}
+			_, argv := fakeCodexCalls(t, codexDir)
+			if len(argv) == 0 {
+				t.Fatal("the fake codex agent was not started")
+			}
+			var writable, profiled int
+			for _, line := range argv {
+				if !strings.Contains(line, filepath.Base(cacheBase)) {
+					t.Errorf("agent args %q do not carry the cache directories", line)
+				}
+				switch {
+				case strings.Contains(line, "-s workspace-write"):
+					if !strings.Contains(line, "sandbox_workspace_write.writable_roots=") || strings.Contains(line, "default_permissions") {
+						t.Errorf("workspace-write args = %q", line)
+					}
+					writable++
+				default:
+					if strings.Contains(line, "-s read-only") || !strings.Contains(line, "sandbox_mode=") ||
+						!strings.Contains(line, "default_permissions=") || !strings.Contains(line, "permissions.reifu_read_only.filesystem=") {
+						t.Errorf("read-only args = %q", line)
+					}
+					profiled++
+				}
+			}
+			switch entry {
+			case "run":
+				if writable != 1 || profiled != 2 {
+					t.Fatalf("implement/review/final = %d writable, %d profiled: %q", writable, profiled, argv)
+				}
+			case "run --fix":
+				if writable != 2 || profiled != 1 {
+					t.Fatalf("implement/fix review/final = %d writable, %d profiled: %q", writable, profiled, argv)
+				}
+			case "lessons extract":
+				if writable == 0 {
+					t.Fatalf("argv = %q", argv)
+				}
+			}
+		})
+	}
+
+	t.Run("resume without a Codex step does not probe", func(t *testing.T) {
+		opts, progress := fixture(t, true)
+		codexDir := fakeCodexOnPath(t)
+		goDir, _ := fakeGoOnPath(t)
+		opts.Config.Workflow.CacheDirs = cacheDirs
+		opts.Implementer, opts.NoReview, opts.Phase = "codex", true, "01_alpha"
+		e := execution{Options: opts}
+		if err := e.prepare(); err != nil {
+			t.Fatal(err)
+		}
+		base := gitOK(t, opts.Root, "rev-parse", "HEAD")
+		phase := &e.run.Phases[0]
+		phase.Status, phase.ResumeStep, phase.CommitBase = model.PhaseImplementing, implementCommitStep, &base
+		put(t, opts.Root, phase.ImplementLog, "completed agent\n")
+		put(t, opts.Root, "generated.txt", "generated\n")
+		if err := e.save(); err != nil {
+			t.Fatal(err)
+		}
+		if sha, err := CommitAll(context.Background(), opts.Root, "feat(phase): complete "+phase.Name); err != nil || sha == "" {
+			t.Fatalf("commit: %q (%v)", sha, err)
+		}
+		opts.Resume, opts.Phase, opts.NoReview = true, "", false
+		if res, err := Run(context.Background(), opts); err != nil || res.State.Phases[0].Status != model.PhaseCompleted {
+			t.Fatalf("resume = %+v (%v)\n%s", res.State, err, progress)
+		}
+		if calls := fakeGoCalls(t, goDir); len(calls) != 0 {
+			t.Fatalf("go calls = %q", calls)
+		}
+		if probes, argv := fakeCodexCalls(t, codexDir); len(probes) != 0 || len(argv) != 0 {
+			t.Fatalf("probes = %q, agent calls = %q", probes, argv)
+		}
+	})
+}
+
+// T5 (spec 042): --dry-run never runs the cache commands and plans the
+// unprobed Codex arguments (-s kept, no cache arguments).
+func TestDryRunDoesNotProbeCacheDirs(t *testing.T) {
+	cacheDirs := []string{"GOCACHE", "GOMODCACHE"}
+	for _, entry := range []string{"run", "feature", "spec review", "lessons extract"} {
+		t.Run(entry, func(t *testing.T) {
+			var goDir string
+			var plans [][]string
+			ctx := context.Background()
+			switch entry {
+			case "run":
+				opts, _ := fixture(t, true)
+				fakeCodexOnPath(t)
+				goDir, _ = fakeGoOnPath(t)
+				opts.Config.Workflow.CacheDirs = cacheDirs
+				opts.Implementer, opts.Reviewer, opts.DryRun, opts.FinalReview = "codex", "codex", true, true
+				res, err := Run(ctx, opts)
+				if err != nil || res.Plan == nil || res.Plan.Reviewer == nil {
+					t.Fatalf("plan = %+v (%v)", res.Plan, err)
+				}
+				plans = [][]string{res.Plan.Agent.Argv, res.Plan.Reviewer.Argv}
+			case "feature":
+				opts := featureFixture(t, "")
+				fakeCodexOnPath(t)
+				goDir, _ = fakeGoOnPath(t)
+				opts.Config.Workflow.CacheDirs = cacheDirs
+				opts.Agent, opts.Reviewer, opts.DryRun = "codex", "codex", true
+				res, err := RunFeature(ctx, opts)
+				if err != nil || res.Plan == nil || res.Plan.Reviewer == nil {
+					t.Fatalf("plan = %+v (%v)", res.Plan, err)
+				}
+				plans = [][]string{res.Plan.Agent.Argv, res.Plan.Reviewer.Argv}
+			case "spec review":
+				opts := specReviewFixture(t)
+				fakeCodexOnPath(t)
+				goDir, _ = fakeGoOnPath(t)
+				opts.Config.Workflow.CacheDirs = cacheDirs
+				opts.Agent, opts.Reviewer, opts.DryRun = "codex", "codex", true
+				if res, err := RunSpecReview(ctx, opts); err != nil || res.Plan == nil {
+					t.Fatalf("plan = %+v (%v)", res.Plan, err)
+				}
+			case "lessons extract":
+				base, _ := fixture(t, true)
+				fakeCodexOnPath(t)
+				goDir, _ = fakeGoOnPath(t)
+				base.Config.Workflow.CacheDirs = cacheDirs
+				put(t, base.Root, ".reifu/runs/2026/01_review.md", "Historical finding\n")
+				if _, err := ExtractLessons(ctx, LessonsExtractOptions{Root: base.Root, Config: base.Config,
+					Agent: "codex", DryRun: true, Progress: io.Discard}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if calls := fakeGoCalls(t, goDir); len(calls) != 0 {
+				t.Fatalf("go calls = %q", calls)
+			}
+			for _, argv := range plans {
+				line := strings.Join(argv, " ")
+				if !slices.Contains(argv, "-s") || strings.Contains(line, "writable_roots") || strings.Contains(line, "default_permissions") {
+					t.Fatalf("plan argv = %q", argv)
+				}
+			}
+		})
+	}
+}
+
+const (
+	cacheNoticeHeading = "## reifu からの注意（Codex の sandbox）"
+	osCacheWarning     = "does not use cache dirs on this OS"
+	promptLogEnd       = "\n===REIFU-PROMPT-END===\n"
+)
+
+// appendPromptLog appends one agent's standard input to path, outside the project.
+func appendPromptLog(t *testing.T, path, text string) {
+	t.Helper()
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(text + promptLogEnd); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// readPromptLog splits the recorded prompts into implementer, phase review and
+// final review prompts.
+func readPromptLog(t *testing.T, path string) (implement, review, final []string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, prompt := range strings.Split(string(data), promptLogEnd) {
+		switch {
+		case strings.TrimSpace(prompt) == "":
+		case strings.Contains(prompt, "Review the combined changes between Git commits "):
+			final = append(final, prompt)
+		case strings.Contains(prompt, "Implementation commit:"):
+			review = append(review, prompt)
+		default:
+			implement = append(implement, prompt)
+		}
+	}
+	return implement, review, final
+}
+
+// T6 (spec 042 §2.4): the run review prompts of the built-in codex reviewer
+// carry the cache notice when it cannot write some caches, and the read-only
+// warning on a non-Windows OS is written once per run that starts read-only Codex.
+func TestCodexReviewerCacheNotice(t *testing.T) {
+	both := []string{"GOCACHE", "GOMODCACHE"}
+	for _, tc := range []struct {
+		name      string
+		cacheDirs []string
+		empty     string // the cache the fake go reports unset
+		windows   bool
+		reviewer  string // "codex", "custom codex" or "claude"
+		// Subtest names avoid "read-only": the fake codex picks its role from
+		// its arguments, which carry the temporary directory names.
+		fix   bool
+		phase string // "" runs both phases
+		// wantReview and wantFinal are the names in the notice; "" means no notice.
+		wantReview, wantFinal string
+		wantOSWarnings        int
+		wantCacheWarning      string
+	}{
+		{name: "unusable cache", cacheDirs: []string{"GOCACHE", "GOTMPDIR"}, windows: true, reviewer: "codex", phase: "01_alpha",
+			wantReview: "GOTMPDIR", wantFinal: "GOTMPDIR", wantCacheWarning: "warning: codex sandbox cannot use cache GOTMPDIR: directory does not exist"},
+		{name: "non-Windows reviews", cacheDirs: both, reviewer: "codex",
+			wantReview: "GOCACHE, GOMODCACHE", wantFinal: "GOCACHE, GOMODCACHE", wantOSWarnings: 1},
+		{name: "non-Windows --fix", cacheDirs: both, reviewer: "codex", fix: true, phase: "01_alpha",
+			wantFinal: "GOCACHE, GOMODCACHE", wantOSWarnings: 1},
+		{name: "all usable on Windows", cacheDirs: both, windows: true, reviewer: "codex", phase: "01_alpha"},
+		{name: "unset only", cacheDirs: []string{"GOTMPDIR"}, empty: "GOTMPDIR", reviewer: "codex", phase: "01_alpha"},
+		{name: "no cache_dirs", reviewer: "codex", phase: "01_alpha"},
+		{name: "custom codex", cacheDirs: both, reviewer: "custom codex", phase: "01_alpha"},
+		{name: "claude reviewer", cacheDirs: both, reviewer: "claude", phase: "01_alpha"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opts, progress := fixture(t, true)
+			fakeCodexOnPath(t)
+			fakeGoOnPath(t)
+			replace(t, &codexReadOnlyProfileOS, func() bool { return tc.windows })
+			promptLog := filepath.Join(t.TempDir(), "prompts.log")
+			t.Setenv("REIFU_HELPER_PROMPT_LOG", promptLog)
+			t.Setenv("REIFU_FAKE_GO_EMPTY", tc.empty)
+			t.Setenv("REIFU_FAKE_CODEX_DELEGATE", "1")
+			t.Setenv("REIFU_HELPER_VERDICT", "REIFU_REVIEW: pass")
+			opts.Config.Workflow.CacheDirs = tc.cacheDirs
+			opts.Implementer, opts.Reviewer = "codex", "codex"
+			opts.Phase, opts.FinalReview = tc.phase, true
+			switch tc.reviewer {
+			case "custom codex":
+				// One custom argv serves both roles; the helper implementer also
+				// writes the verdict line the review needs.
+				opts.Config.Runner.Agents["codex"] = opts.Config.Runner.Agents["builder"]
+				t.Setenv("REIFU_HELPER_IMPLEMENT_REPORT", "REIFU_REVIEW: pass")
+				// The helper implementer writes files, which the final review rejects.
+				opts.FinalReview = false
+			case "claude":
+				fakeClaudeOnPath(t)
+				opts.Reviewer = "claude"
+			}
+			if tc.fix {
+				// The --fix reviewer runs workspace-write, so the fake codex
+				// starts it as the implement helper; give it a verdict.
+				t.Setenv("REIFU_HELPER_IMPLEMENT_REPORT", "REIFU_REVIEW: pass")
+				opts.ReviewFix, opts.ReviewFixSet = true, true
+			}
+			res, err := Run(context.Background(), opts)
+			// The fake claude writes no verdict, so only that run stops at its review.
+			if tc.reviewer != "claude" && (err != nil || res.State == nil ||
+				(opts.FinalReview && res.State.FinalReviewVerdict != VerdictPass)) {
+				t.Fatalf("run = %+v (%v)\n%s", res.State, err, progress)
+			}
+			implement, review, final := readPromptLog(t, promptLog)
+			if len(implement) == 0 {
+				t.Fatalf("no implementer prompt recorded\n%s", progress)
+			}
+			for _, prompt := range implement {
+				if strings.Contains(prompt, cacheNoticeHeading) {
+					t.Errorf("implementer prompt carries the notice:\n%s", prompt)
+				}
+			}
+			check := func(kind string, prompts []string, want string) {
+				t.Helper()
+				if tc.reviewer == "claude" {
+					return // The fake claude records no prompt.
+				}
+				if len(prompts) == 0 {
+					t.Fatalf("no %s prompt recorded", kind)
+				}
+				for _, prompt := range prompts {
+					has := strings.Contains(prompt, cacheNoticeHeading)
+					if want == "" && has {
+						t.Errorf("%s prompt carries the notice:\n%s", kind, prompt)
+					}
+					if want != "" && (!has || !strings.Contains(prompt, "キャッシュ（"+want+"）") ||
+						!strings.HasSuffix(strings.TrimRight(prompt, "\n"), "実行できなかったコマンドと理由を報告に書いてください。")) {
+						t.Errorf("%s prompt lacks the notice for %s at its end:\n%s", kind, want, prompt)
+					}
+				}
+			}
+			check("phase review", review, tc.wantReview)
+			if opts.FinalReview {
+				check("final review", final, tc.wantFinal)
+			}
+			if tc.phase == "" && len(review) != 2 {
+				t.Errorf("phase reviews = %d, want 2", len(review))
+			}
+			if got := strings.Count(progress.String(), osCacheWarning); got != tc.wantOSWarnings {
+				t.Errorf("%q warnings = %d, want %d\n%s", osCacheWarning, got, tc.wantOSWarnings, progress)
+			}
+			if tc.wantOSWarnings > 0 && !strings.Contains(progress.String(),
+				"warning: codex read-only sandbox does not use cache dirs on this OS (unverified): GOCACHE, GOMODCACHE\n") {
+				t.Errorf("unexpected warning text:\n%s", progress)
+			}
+			if tc.wantCacheWarning != "" && !strings.Contains(progress.String(), tc.wantCacheWarning) {
+				t.Errorf("missing %q\n%s", tc.wantCacheWarning, progress)
+			}
+		})
+	}
+	// The fake claude records no prompt; its notice is decided by the agent alone.
+	scope := codexScopeResult{WritableCaches: both, UnusableCaches: []string{"GOTMPDIR"}}
+	for _, a := range []AgentCommand{{Name: "claude", Argv: []string{"claude", "-p"}}, {Name: "codex", IsCustom: true, Argv: []string{"codex", "-s", "read-only"}}} {
+		if notice := scope.codexCacheNotice(a); notice != "" {
+			t.Errorf("%+v notice = %q", a, notice)
+		}
+	}
+}
+
+// T7 (spec 043 §2.3): the phase file's test size line.
+func TestPhaseTestSize(t *testing.T) {
+	root := t.TempDir()
+	for _, tc := range []struct {
+		name, body string
+		size       string
+		err        string
+	}{
+		{"absent", "# Phase\n\nno size\n", "", ""},
+		{"small", "* **テスト**: small\n", "small", ""},
+		{"medium in english", "  * **Tests**: medium  \n", "medium", ""},
+		{"full", "* **テスト**: full\n", "full", ""},
+		{"first line wins", "* **テスト**: small\n* **テスト**: full\n", "small", ""},
+		{"after the first heading", "# Phase\n## Tasks\n* **テスト**: small\n", "", ""},
+		{"with the review line", "* **レビュー**: light（固定）\n* **テスト**: medium\n", "medium", ""},
+		{"large", "* **テスト**: large\n", "", `phase.md: test size "large" is not run by reifu (use small, medium, or full; describe large tests as manual checks)`},
+		{"locked suffix", "* **テスト**: small（固定）\n", "", `phase.md: invalid test size "small（固定）" (use small, medium, or full)`},
+		{"capitalized", "* **Tests**: Small\n", "", `phase.md: invalid test size "Small" (use small, medium, or full)`},
+		{"empty", "* **テスト**:\n", "", `phase.md: invalid test size "" (use small, medium, or full)`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			put(t, root, "phase.md", tc.body)
+			size, err := phaseTestSize(root, "phase.md")
+			if tc.err != "" {
+				if err == nil || err.Error() != tc.err {
+					t.Fatalf("err = %v, want %q", err, tc.err)
+				}
+				return
+			}
+			if err != nil || size != tc.size {
+				t.Fatalf("got %q (%v), want %q", size, err, tc.size)
+			}
+			if tc.name == "with the review line" {
+				if mode, locked, err := phaseReviewMode(root, "phase.md"); err != nil || mode != "light" || !locked {
+					t.Fatalf("review mode = %q %v (%v)", mode, locked, err)
+				}
+			}
+		})
+	}
+	// An invalid declaration stops a new run before any agent starts.
+	opts, _, sizeLog := testSizeFixture(t, map[string]string{"01_alpha": "* **テスト**: large\n"})
+	if _, err := Run(context.Background(), opts); err == nil || model.ExitCodeOf(err) != model.ExitGeneral || !strings.Contains(err.Error(), `test size "large"`) {
+		t.Fatalf("run err = %v", err)
+	}
+	if lines := readSizeLog(t, sizeLog); len(lines) != 0 {
+		t.Fatalf("agents ran: %q", lines)
+	}
+}
+
+// T8 (spec 043 §2.4): only the last phase with nothing pending after it runs
+// the full tests; a resumed run keeps the records.
+func TestRunTestSizeFinalPhase(t *testing.T) {
+	t.Parallel()
+	phases := map[string]string{
+		"01_alpha": "* **テスト**: small\n",
+		"02_beta":  "* **Tests**: medium\n",
+		"03_gamma": "* **テスト**: small\n",
+	}
+	type sized struct {
+		name, size string
+		final      bool
+	}
+	all := []sized{{"01_alpha", "small", false}, {"02_beta", "medium", false}, {"03_gamma", "small", true}}
+	for _, tc := range []struct {
+		name      string
+		phase     string
+		from      string
+		force     bool
+		completed []string // marked completed in the ledger
+		want      []sized
+	}{
+		{"all pending", "", "", false, nil, all},
+		{"middle phase with pending phases after it", "02_beta", "", false, nil, []sized{{"02_beta", "medium", false}}},
+		{"middle phase with the later phase completed", "02_beta", "", false, []string{"03_gamma"}, []sized{{"02_beta", "medium", true}}},
+		{"from the first phase with the last completed", "", "01_alpha", false, []string{"03_gamma"}, []sized{{"01_alpha", "small", false}, {"02_beta", "medium", true}}},
+		{"force with everything completed", "", "", true, []string{"01_alpha", "02_beta", "03_gamma"}, all},
+		{"force middle phase with a pending phase after it", "02_beta", "", true, []string{"02_beta"}, []sized{{"02_beta", "medium", false}}},
+		{"force middle phase with the later phase completed", "02_beta", "", true, []string{"02_beta", "03_gamma"}, []sized{{"02_beta", "medium", true}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			opts, _, _ := testSizeFixture(t, phases)
+			if len(tc.completed) > 0 {
+				ledger := &model.PhaseLedger{Version: 1, Phases: map[string]model.PhaseLedgerEntry{}}
+				for _, name := range tc.completed {
+					setLedgerEntry(ledger, name, model.PhaseLedgerEntry{Status: model.LedgerCompleted, At: time.Now(), Source: model.LedgerSourceManual})
+				}
+				if err := writeLedger(opts.Root, ledger); err != nil {
+					t.Fatal(err)
+				}
+			}
+			opts.Phase, opts.From, opts.Force, opts.DryRun = tc.phase, tc.from, tc.force, true
+			var plan *model.RunPlan
+			opts.EventSink = func(ev model.RunEvent) {
+				if ev.Type == model.EventRunPlan {
+					plan = ev.Plan
+				}
+			}
+			res, err := Run(context.Background(), opts)
+			if err != nil || res.Plan == nil || plan == nil {
+				t.Fatalf("dry run: %+v (%v)", res.Plan, err)
+			}
+			var got []sized
+			for _, p := range res.Plan.State.Phases {
+				got = append(got, sized{p.Name, p.TestSize, p.TestSizeFinal})
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("phases = %+v, want %+v", got, tc.want)
+			}
+			// The run_plan event carries the new keys in state.phases[].
+			data, err := json.Marshal(plan.State.Phases)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, w := range tc.want {
+				requireContains(t, string(data), fmt.Sprintf(`"test_size":%q`, w.size))
+			}
+			if final := strings.Count(string(data), `"test_size_final":true`); final != 1 && tc.want[len(tc.want)-1].final {
+				t.Fatalf("test_size_final count = %d: %s", final, data)
+			}
+		})
+	}
+
+	t.Run("resume keeps the records", func(t *testing.T) {
+		t.Parallel()
+		opts, _, _ := testSizeFixture(t, phases)
+		setAgentsEnv(&opts.Config, "REIFU_RM_INCOMPLETE", "1")
+		opts.Phase = "01_alpha"
+		if _, err := Run(context.Background(), opts); err == nil {
+			t.Fatal("the incomplete implementation did not stop the run")
+		}
+		saved, err := loadState(opts.Root, checkpoint)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p := saved.Phases[0]; p.TestSize != "small" || p.TestSizeFinal || p.EffectiveTestSize() != "small" {
+			t.Fatalf("saved phase = %+v", p)
+		}
+		// Rewriting the phase file and dropping the later phases changes
+		// nothing for the resumed run.
+		put(t, opts.Root, phasesDir+"/01_alpha.md", "01_alpha\n* **テスト**: full\n")
+		for _, name := range []string{"02_beta.md", "03_gamma.md"} {
+			if err := os.Remove(filepath.Join(opts.Root, phasesDir, name)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		opts.Phase, opts.Resume, opts.DryRun = "", true, true
+		res, err := Run(context.Background(), opts)
+		if err != nil {
+			t.Fatalf("resume dry run: %v", err)
+		}
+		if p := res.Plan.State.Phases[0]; p.TestSize != "small" || p.TestSizeFinal {
+			t.Fatalf("resumed phase = %+v", p)
+		}
+		// A run record without the keys (an older reifu) runs the full tests.
+		path := filepath.Join(opts.Root, checkpoint)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var raw map[string]any
+		if err := json.Unmarshal(data, &raw); err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range raw["phases"].([]any) {
+			delete(p.(map[string]any), "test_size")
+			delete(p.(map[string]any), "test_size_final")
+		}
+		if data, err = json.Marshal(raw); err != nil {
+			t.Fatal(err)
+		}
+		put(t, opts.Root, checkpoint, string(data))
+		res, err = Run(context.Background(), opts)
+		if err != nil {
+			t.Fatalf("old record dry run: %v", err)
+		}
+		if p := res.Plan.State.Phases[0]; p.TestSize != "" || p.TestSizeFinal || p.EffectiveTestSize() != model.TestSizeFull {
+			t.Fatalf("old record phase = %+v", p)
+		}
+	})
+}
+
+// T10 (spec 043 §2.6): the prompt section and the warnings.
+func TestRunTestSizePromptAndWarnings(t *testing.T) {
+	t.Parallel()
+	sized := helperGate(t, "sized")
+	sizedLine := model.CommandLine(sized)
+	for _, tc := range []struct {
+		name        string
+		size        string // the declaration of 01_alpha; 02_beta stays pending after it
+		testSizes   model.TestSizes
+		gateSizes   model.TestSizes
+		reviewFix   bool   // the first review fails until review_fix runs
+		wantSection string // "-" means no section
+		wantSteps   []string
+		sizeWarning bool
+		gateWarning bool
+	}{
+		{
+			name: "small phase with a sized gate", size: "small",
+			testSizes:   model.TestSizes{"small": {{"go", "test", "-short", "./..."}}, "medium": {{"go", "test", "./..."}}},
+			gateSizes:   model.TestSizes{"small": {sized}},
+			reviewFix:   true,
+			wantSection: "このフェーズの大きさは `small` です。`reifu hook verify` は `workflow.verify_steps` と `workflow.test_sizes` の `small` のコマンドを回します。ゲートは `gate_steps` のあとに `" + sizedLine + "` を回します。",
+			wantSteps:   []string{"implement", "gate_fix", "review", "review_fix", "review"},
+		},
+		{
+			name: "medium phase with only small tests", size: "medium",
+			testSizes:   model.TestSizes{"small": {{"go", "test", "-short", "./..."}}},
+			wantSection: "このフェーズの大きさは `medium` です。`reifu hook verify` は `workflow.verify_steps` と `workflow.test_sizes` の `small` のコマンドを回します。",
+			wantSteps:   []string{"implement", "review"},
+			gateWarning: true,
+		},
+		{
+			name: "only gate test sizes", size: "small",
+			gateSizes:   model.TestSizes{"medium": {sized}},
+			wantSection: "このフェーズの大きさは `small` です。`reifu hook verify` は `workflow.verify_steps` だけを回します。",
+			wantSteps:   []string{"implement", "review"},
+		},
+		{
+			name: "full phase", size: "full",
+			testSizes:   model.TestSizes{"small": {{"go", "test", "-short", "./..."}}},
+			wantSection: "-",
+			wantSteps:   []string{"implement", "review"},
+			gateWarning: true,
+		},
+		{
+			name: "declared without test sizes", size: "small",
+			wantSection: "-",
+			wantSteps:   []string{"implement", "review"},
+			sizeWarning: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			opts, diagnostics, sizeLog := testSizeFixture(t, map[string]string{
+				"01_alpha": "* **テスト**: " + tc.size + "\n",
+				"02_beta":  "* **テスト**: small\n",
+			})
+			opts.Phase = "01_alpha"
+			opts.Config.Workflow.TestSizes = tc.testSizes
+			opts.Config.Workflow.GateTestSizes = tc.gateSizes
+			opts.Config.Workflow.GateRetries = intPtr(3)
+			opts.Config.Workflow.GateTimeout = "30s"
+			g := opts.Config.Gate()
+			opts.GateApproved = func() (model.Gate, bool, error) { return g, true, nil }
+			if tc.reviewFix {
+				setAgentsEnv(&opts.Config, "REIFU_RM_VERDICT", "fail-until-fixed")
+				opts.ReviewRetries, opts.ReviewRetriesSet = 1, true
+			}
+			if _, err := Run(context.Background(), opts); err != nil {
+				t.Fatalf("run: %v\n%s", err, diagnostics)
+			}
+			var steps []string
+			for _, line := range readSizeLog(t, sizeLog) {
+				fields := strings.Split(line, "\t")
+				if fields[0] == "gate" {
+					continue
+				}
+				steps = append(steps, fields[0])
+				if fields[3] != tc.wantSection {
+					t.Errorf("%s section = %q, want %q", fields[0], fields[3], tc.wantSection)
+				}
+			}
+			if !slices.Equal(steps, tc.wantSteps) {
+				t.Fatalf("steps = %q, want %q", steps, tc.wantSteps)
+			}
+			if got := strings.Count(diagnostics.String(), testSizesWarning); got != btoi(tc.sizeWarning) {
+				t.Errorf("test size warnings = %d: %s", got, diagnostics)
+			}
+			if got := strings.Count(diagnostics.String(), noGateWarning); got != btoi(tc.gateWarning) {
+				t.Errorf("no gate warnings = %d: %s", got, diagnostics)
+			}
+		})
+	}
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }

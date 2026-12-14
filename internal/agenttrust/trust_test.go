@@ -86,6 +86,9 @@ func TestClaudeCheck(t *testing.T) {
 }
 
 func TestClaudeTrustUsesCommonDirectoryForLinkedWorktrees(t *testing.T) {
+	if testing.Short() {
+		t.Skip("medium: starts processes")
+	}
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is required")
 	}

@@ -82,14 +82,21 @@
     ],
     "verify_steps": [
       ["gofmt", "-s", "-w", "."],
-      ["go", "vet", "./..."],
-      ["go", "test", "./..."]
+      ["go", "vet", "./..."]
     ],
+    // hook verify が verify_steps のあとに回すテスト（大きさごとに、その大きさ以下を全部回すコマンド。仕様 043）
+    "test_sizes": {
+      "small": [["go", "test", "-short", "./..."]],
+      "medium": [["go", "test", "./..."]],
+      "large": [["go", "test", "-tags", "large", "./..."]]
+    },
     "gitignore": [
       "*.exe",
       "*.test",
       "*.out",
       "coverage.out"
-    ]
+    ],
+    // Codex の sandbox で書き込みを許す、言語のキャッシュ（仕様 042）。名前は reifu の固定の表から選ぶ
+    "cache_dirs": ["GOCACHE", "GOMODCACHE", "GOTMPDIR"]
   }
 }

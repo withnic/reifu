@@ -278,7 +278,7 @@ Claude Code 専用スキルは、共有スキルとは別の名前で `.claude/s
 
 1. `minimal` の Phase 0 では、エージェントが技術の方針に合う組み込みプリセット（`go-cli`・`rust-cli`・`python-uv`・`ts-web`・`ts-electron`・`kotlin-android`）を勧め、決めた名前を `docs/design/01_project_overview.md` に `<!-- reifu:preset=<name> -->` として記録します。エージェントはプリセットを切り替えません。
 2. `reifu status` に「Phase 0 で勧めたプリセット」が出たら、`reifu preset apply <name> --dry-run` で変わるファイルとキーを確認します。
-3. `reifu preset apply <name>` で切り替えます。プリセットで決まる設定（`project.preset`、許可コマンド、`hooks`、`workflow`）が新しくなり、`deny_commands` は今の設定と新しいプリセットを合わせたものになります。`deny_paths` と `sandbox` は今の値のまま残ります。許可コマンドは `--strict` 由来や手書きの限定リストでも、切り替え先の値（内蔵プリセットでは `["*"]`）に置き換わります（限定運用を続けるときは下の「Python（`python-uv`）で作る」の復元手順を参照）。`CORE.md` は `## Development commands` の節だけを置き換え（`CORE.md` に節がなく `AGENTS.md` にある古い構成では `AGENTS.md` の節を置き換えて `links.targets` のリンクを張り直し、切り替え先の描画から節を取り出せないときはスキップ）、入口のファイル（`CLAUDE.md`・`AGENTS.md`・`GEMINI.md`）は書き換えず、`.gitignore` には足りない行だけを足します。`prompts/add_feature.md`・`prompts/spec_review.md`・`prompts/README.md` は現行バイナリで切り替え前のプリセットを描いた内容と一致すれば描き直し、直してあれば残して注意を出します。`reifu subagent init` で導入済みの `.agents/agents/neon-specialist.md` と委譲ルールの節（`CORE.md`、ファイルがない古い構成では `AGENTS.md`）は、それぞれが切り替え前のプリセットの描画と一致するときだけ切り替え先のものに描き直し、カスタマイズしてあれば残します。`prompts/phase0.md`・作成済みの実装フェーズ・`docs/design/04_architecture_rules.md` は更新しません。`CORE.md` のコメントのルール（§5）の追加と `docs/adr/` の作成も行いません。元の `.reifu.jsonc` は `.reifu.jsonc.bak` に保存されます。
+3. `reifu preset apply <name>` で切り替えます。プリセットで決まる設定（`project.preset`、許可コマンド、`hooks`、`workflow`）が新しくなり、`deny_commands` は今の設定と新しいプリセットを合わせたものになります。`deny_paths` と `sandbox` は今の値のまま残ります。許可コマンドは `--strict` 由来や手書きの限定リストでも、切り替え先の値（内蔵プリセットでは `["*"]`）に置き換わります（限定運用を続けるときは下の「Python（`python-uv`）で作る」の復元手順を参照）。`CORE.md` は `## Development commands` の節だけを置き換え（`CORE.md` に節がなく `AGENTS.md` にある古い構成では `AGENTS.md` の節を置き換えて `links.targets` のリンクを張り直し、切り替え先の描画から節を取り出せないときはスキップ）、入口のファイル（`CLAUDE.md`・`AGENTS.md`・`GEMINI.md`）は書き換えず、`.gitignore` には足りない行だけを足します。`prompts/add_feature.md`・`prompts/spec_review.md`・`prompts/README.md` は現行バイナリで切り替え前のプリセットを描いた内容と一致すれば描き直し、直してあれば残して注意を出します。`reifu subagent init` で導入済みの `.agents/agents/neon-specialist.md` と委譲ルールの節（`CORE.md`、ファイルがない古い構成では `AGENTS.md`）は、それぞれが切り替え前のプリセットの描画と一致するときだけ切り替え先のものに描き直し、カスタマイズしてあれば残します。プリセット固有の `docs/agents/<agent>.md`（`ts-electron` の `docs/agents/codex.md` など）は、ないときだけ作り、既存のファイルは書き換えません（既存ファイルの古い文の直し方は下の「テストの大きさ」を参照）。`prompts/phase0.md`・作成済みの実装フェーズ・`docs/design/04_architecture_rules.md` は更新しません。`CORE.md` のコメントのルール（§5）の追加と `docs/adr/` の作成も行いません。元の `.reifu.jsonc` は `.reifu.jsonc.bak` に保存されます。
 4. 変更を確認して、設計と一緒にコミットします。
 
 合うプリセットがない場合は `minimal` のまま進め、必要なら `.reifu.jsonc` の `workflow.verify_steps` を自分で設定してください。
@@ -305,7 +305,7 @@ bare 構成（親ディレクトリに `.bare/` とワークツリーを置く�
 
 **既定値と準備**
 
-* 内蔵プリセットの既定値は `allow_commands: ["*"]`、`sandbox.network_access: true`（初回の依存取得のため）、`workflow.step_timeout: "30m"`、`hooks.verify_command: "reifu hook verify"` です。`gate_steps` は空です。
+* 内蔵プリセットの既定値は `allow_commands: ["*"]`、`sandbox.network_access: true`（初回の依存取得のため）、`workflow.step_timeout: "30m"`、`hooks.verify_command: "reifu hook verify"` です。ゲート（`gate_steps`・`gate_test_sizes`）は空です。
 * uv 0.8.0 以降を使います。始める前に `uv --version` で確認します。
 * `new` / `init` の `--strict` は、プリセットの `strict_allow_commands`（`uv init --package --no-workspace --author-from none .`、`uv add --project . --no-sync *` / `uv remove --project . --no-sync *`、`uv lock --project .*`、`reifu-verify` グループでの `ruff` / `pytest` / `python` の隔離実行、`reifu hook verify` など）を `allow_commands` に展開します。`pip`・`uv pip` は入りません。この一覧はシェルの許可パターンで、pytest のマーカーや uv の依存構成を強制するものではありません。
 * 隔離実行（`uv run --isolated`）は毎回 uv のキャッシュに環境を作ります。既定のキャッシュに書けないセッション（Windows の Codex サンドボックスなど）では、事前準備の前に `UV_CACHE_DIR` を書き込めるパス（例 `プロジェクトルート/.reifu/uv-cache` の絶対パス）に設定し、事前準備とエージェント・フックの実行に同じ値を引き継ぎます。reifu はこの変数を設定しません。
@@ -318,7 +318,7 @@ Phase 0 は初期化を行わず、次の作業を Phase 1 の同じ作業単位
 1. 対象と祖先の `pyproject.toml` の `[tool.uv.workspace]`・`members`・`exclude` を確認します。対象が共有ワークスペースのルートまたはメンバーなら止め、独立した配置にしてから進めます。
 2. `pyproject.toml` がなければ `uv init --package --no-workspace --author-from none .` で初期化します。既存の `pyproject.toml` があれば再初期化せず、不足分だけを追記します（パッケージ化の有無・起動入口・`[tool.uv].default-groups`・既存グループの用途は維持します）。
 3. `uv add --project . --no-sync --group reifu-verify ruff pytest` で軽量フック用の `reifu-verify` グループにツールを登録します（すでにあれば再追加しません）。軽いテスト固有の依存もこのグループに入れます。依存の削除は `uv remove --project . --no-sync` です。
-4. 実モデル・GPU などの手動テスト専用の依存は `[project.optional-dependencies].slow`（`slow` extra）に置き、通常依存と `reifu-verify` グループの推移依存には入れません。通常の起動にも重い依存が要る構成では、検証対象の分離や `workflow.verify_steps` の調整を先に行います。
+4. 実モデル・GPU などの手動テスト専用の依存は `[project.optional-dependencies].slow`（`slow` extra）に置き、通常依存と `reifu-verify` グループの推移依存には入れません。通常の起動にも重い依存が要る構成では、検証対象の分離や `workflow.verify_steps`・`workflow.test_sizes` の調整を先に行います。
 5. 新規パッケージには `src/<package>/__main__.py` を足し、pytest に `"slow: 実モデル・GPU・ネットワーク・長時間のテスト"` マーカーを登録し、`tests/test_architecture.py`（依存方向テスト）を作ります。
 6. `uv lock --project .` でロックを作ります。ロックや依存定義を変えたら、フックの前にロックを更新します（フックは `--locked` なので、ロックがない・古いときは Exit 2 で止まり、ロックを書き換えません。古いロックの判定では extra を含めて再解決やメタデータ取得が起こり得ます）。
 7. 新規パッケージは `uv run --project . --no-env-file --locked --isolated --no-default-groups --group reifu-verify python -m <package>`、既存プロジェクトは既存の起動コマンドで正常終了を確認し、`reifu hook verify` を通します。ルートの `main.py` で起動する非パッケージ型は、同じ uv 引数に続けて `python main.py` を実行できます。
@@ -327,9 +327,9 @@ Phase 0 は初期化を行わず、次の作業を Phase 1 の同じ作業単位
 
 **フックの検証と重いテスト**
 
-* フックは `workflow.verify_steps` の 3 つ（`ruff format --check .`・`ruff check .`・`pytest -m "not slow"`）を `uv run --project . --no-env-file --locked --isolated --no-default-groups --group reifu-verify` 経由でシェルを通さずに回します。同期するのはプロジェクト本体・通常依存・`reifu-verify` グループとその推移依存だけで、`UV_PROJECT_ENVIRONMENT` の共有環境は同期しません。プロジェクトのビルドバックエンドと、軽量環境で同期する依存のビルド依存にも、モデル取得や GPU 初期化のような重い処理を含めないでください。
+* フックは `workflow.verify_steps` の 2 つ（`ruff format --check .`・`ruff check .`）に続けて、`workflow.test_sizes` のコマンド（既定の `small` は `pytest -m "not slow"`、`large` は `--extra slow pytest`）を `uv run --project . --no-env-file --locked --isolated --no-default-groups --group reifu-verify` 経由でシェルを通さずに回します。同期するのはプロジェクト本体・通常依存・`reifu-verify` グループとその推移依存だけで、`UV_PROJECT_ENVIRONMENT` の共有環境は同期しません。プロジェクトのビルドバックエンドと、軽量環境で同期する依存のビルド依存にも、モデル取得や GPU 初期化のような重い処理を含めないでください。
 * 空でない `UV_NO_SYNC` を引き継いでいると、`--locked` の手順は uv を起動する前に Exit 2 で止まります。変数を外してから実行します。
-* 実モデルのダウンロード・GPU・外部ネットワーク・数秒を超える処理を使うテストには `@pytest.mark.slow` を付けます。重いテストは利用者が Slow test のコマンド `uv run --project . --no-env-file --locked --isolated --no-default-groups --group reifu-verify --extra slow pytest -m slow` で回します（`slow` extra がなければ `--extra slow` を省きます）。
+* 実モデルのダウンロード・GPU・外部ネットワーク・数秒を超える処理を使うテストには `@pytest.mark.slow` を付けます（テストの大きさの Large にあたります）。重いテストは利用者が `reifu hook verify --size large`、または Slow test のコマンド `uv run --project . --no-env-file --locked --isolated --no-default-groups --group reifu-verify --extra slow pytest -m slow` で回します（`slow` extra がなければ `workflow.test_sizes.large` や Slow test のコマンドから `--extra slow` を省きます）。
 * **収集時の規約**: `-m "not slow"` で軽量実行しても、pytest は先にテストモジュールと `conftest.py` を読み込んで収集し、そのあとで選別します。重い import・モデル読み込み・GPU 初期化・通信や待機は、`slow` のテスト本体か、そのテストだけが明示的に使う fixture の本体まで遅らせます。モジュール直下・`conftest.py` のトップレベル・収集フック・共通の `autouse` fixture には置きません。
 * 依存方向テストは `docs/design/04_architecture_rules.md` §5「D. Python」に従い、`slow` を付けず、検査対象が 0 件なら失敗させます。
 
@@ -409,13 +409,13 @@ reifu はレビュー担当に、返答の最後の行へ `REIFU_REVIEW: pass` �
 
 ### コミットの前に reifu が検査する（ゲート）
 
-Codex のサンドボックスの中では動かない検査（Electron の E2E など）は、`.reifu.jsonc` の `workflow.gate_steps` に書くと、`reifu run` が実装・レビューのあと、コミットの前にサンドボックスの外で動かします。`ts-electron` では `[["npm", "run", "test:e2e"]]` が入ります。
+Codex のサンドボックスの中では動かない検査（Electron の E2E など）は、`.reifu.jsonc` の `workflow.gate_steps` またはテストの大きさごとの `workflow.gate_test_sizes` に書くと、`reifu run` が実装・レビューのあと、コミットの前にサンドボックスの外で動かします（`gate_steps` のあとに、そのフェーズの大きさに対応する `gate_test_sizes` のコマンドを回します）。`ts-electron` では `workflow.gate_test_sizes.medium` に `[["npm", "run", "test:e2e"]]` が入り（`gate_steps` は空）、`medium` 以上のフェーズと最後のフェーズだけで回ります（`small` のフェーズでは回りません）。
 
 * 失敗したら、プロジェクトの `docs/prompts/stage1_local.md`〜`stage3_pivot.md`（未存在時は内蔵テンプレートへフォールバック）へタスク仕様・変更ファイル一覧・過去の失敗履歴・ゲート出力を展開して、そのステップの担当にもう一度直させます。既定で 9 回（`CORE.md`（古い構成では `AGENTS.md`）の段階的エスカレーション修復と同じ 3 段階 × 最大 3 回）まで直させ、`workflow.gate_retries`（0〜9）で変えられます。エージェントが最終行に `FAIL_REASON:` を出力したか同一エラーが続いた場合は失敗履歴を引き継いで即座に次 Level へ昇格し、Level 3 で `FAIL_REASON:` が出た場合は早期打ち切りします。1 コマンドの制限時間は `workflow.gate_timeout`（既定 15 分）です。
 * 直しきれなければ、そのフェーズは `gate_failed` で止まり、変更はコミットせずに残ります。直してから `reifu run --resume` で、ゲートからやり直せます。
-* ゲートはサンドボックスの外で動くので、エージェントが書き換えたゲートは動かしません。`reifu gate` で中身と承認の状態を確かめ、`reifu gate approve` で承認します。プリセットで入ったゲートは最初から承認済みです。承認は `%LOCALAPPDATA%\reifu\gate-approvals.json`（macOS・Linux はユーザーのキャッシュのフォルダーの `reifu/`）に残ります。
-* `reifu run --dry-run` と `reifu status` にもゲートが出ます。
-* `workflow.verify_steps` はエージェントへの指示で、reifu は検査しません。`verify_steps` があってゲートが空のときは、`reifu run` の始まりに警告が出ます。検証をコミットの条件にしたいときは、同じコマンドを `gate_steps` にも書いて承認してください。
+* ゲートはサンドボックスの外で動くので、エージェントが書き換えたゲートは動かしません。`workflow.gate_steps` と `workflow.gate_test_sizes` はどちらも承認の対象です。`reifu gate` で中身と承認の状態を確かめ、`reifu gate approve` で承認します。プリセットで入ったゲートは最初から承認済みです。承認は `%LOCALAPPDATA%\reifu\gate-approvals.json`（macOS・Linux はユーザーのキャッシュのフォルダーの `reifu/`）に残ります。
+* `reifu run --dry-run` と `reifu status` にもゲート（`gate_steps` と `gate_test_sizes`）が出ます。
+* `workflow.verify_steps` と `workflow.test_sizes` はエージェントへの指示で、reifu は検査しません。`verify_steps` か `test_sizes` があって、`gate_steps` と `gate_test_sizes` がどちらも空のときは、`reifu run` の始まりに警告が出ます。検証をコミットの条件にしたいときは、同じコマンドを `gate_steps` または `gate_test_sizes` にも書いて承認してください。なお、`gate_steps` に `reifu hook verify` を書いた場合、その中の `verify_steps` と `test_sizes` は承認なしにサンドボックスの外で動きます（承認は `gate_steps` のコマンド文字列だけを対象とするため。ADR-017・ADR-035）。
 
 エージェントの 1 回の呼び出し（実装・レビュー・ゲートの直し）の制限時間は `workflow.step_timeout` です。プリセットの既定は minimal・go-cli・rust-cli・python-uv が 30 分、ts-web が 45 分、ts-electron・kotlin-android が 60 分です。時間切れで止まったフェーズは `timeout` として記録されるので、`reifu run --resume --timeout 90m` のように時間を延ばして続けます。Phase 0・機能追加のプロンプトは、この時間に収まる大きさにフェーズを分けるよう指示します。
 
@@ -428,6 +428,34 @@ Codex のサンドボックスの中では動かない検査（Electron の E2E 
 1. `reifu codex trust [dir] --dry-run` で書き込み先と追加内容を確認します。設定先は `$CODEX_HOME/config.toml`、`CODEX_HOME` を指定していなければ `~/.codex/config.toml` です。
 2. `reifu codex trust [dir]` で登録します。既存ファイルは `config.toml.reifu-backup` に保存されます。
 3. 明示的に `untrusted` に設定されている場合は、利用者自身で Codex の設定を確認してください。信頼済みならコマンドは書き込まずに終了します。
+
+### Codex の sandbox で言語のキャッシュを使う
+
+Codex の sandbox は、既定ではワークスペースの外に書けません。Go のビルドキャッシュ（`%LocalAppData%\go-build` など）に書けないと、Codex の中の `go vet`・`go test` が `Access is denied` で失敗し、Codex は自分の作業を実行して確かめられません。`.reifu.jsonc` の `workflow.cache_dirs` に書いたキャッシュに限り、reifu は組み込みの Codex にそこへの書き込みを許します（仕様 042・ADR-034）。
+
+```jsonc
+"workflow": {
+  "cache_dirs": ["GOCACHE", "GOMODCACHE", "GOTMPDIR"]
+}
+```
+
+* **名前を選ぶだけ**: 書けるのは reifu の固定の表にある名前だけです（今は `GOCACHE`・`GOMODCACHE`・`GOTMPDIR`。場所は `go env <名前>` で調べます）。任意のコマンドは書けません。調べるコマンドは reifu が sandbox の外で動かし、`workspace-write` の Codex は `.reifu.jsonc` を書き換えられるので、任意のコマンドを書けると承認のない sandbox の出口になるためです。表にない名前・重複は検証のエラー、文字列でない要素（オブジェクトなど）は設定の読み込みのエラーで止まります。
+* **プリセット**: go-cli の既定に上の 3 つが入っています。既存の go-cli のプロジェクトでは `reifu preset apply go-cli` で入れるか、手で `cache_dirs` を足してコミットします。ほかの言語（Rust の `CARGO_HOME`、npm・pip・uv のキャッシュなど）は表にまだありません。実機で確かめてから別の仕様で足します。
+* **調べ方**: 組み込みの `codex` を使う実行（`run`・`feature`・`spec review`・`lessons extract`。dry-run を除く）の開始時に 1 回だけ、`go` を PATH から探し（PATH の相対の項目・プロジェクトルートの中の `go` は使いません）、`GOTOOLCHAIN=local` を足してホームを作業ディレクトリに動かします。`--resume` では再開した実行の開始時に調べ直します。
+* **役割ごとの引数**:
+  * 実装担当（`-s workspace-write`）: `-c sandbox_workspace_write.writable_roots=["<dir>",...]`。この引数は、利用者の `~/.codex/config.toml` の `writable_roots` をランの中では置き換えます（ランの中だけ、そこに書いたほかの場所には書けなくなります）。
+  * 読み取り専用の担当（フェーズのレビュー・最終レビュー・`sandbox.mode=read-only`）: **Windows でだけ** `-s read-only` を `-c sandbox_mode="read-only"` に置き換え、`-c default_permissions="reifu_read_only"` と `-c permissions.reifu_read_only.filesystem={":root"="read",":tmpdir"="write","<dir>"="write",...}` を足します。書けるのはキャッシュと一時ディレクトリ（`:tmpdir`。`go test` の作業ディレクトリと `t.TempDir()` のため）だけで、ワークスペース・ホームは読み取り専用のまま、ネットワークも使えないままです。
+  * ほかの OS（macOS・Linux・WSL2）の読み取り専用の担当は、権限プロファイルの効き方を確かめていないので `-s read-only` のままです。その Codex を起動する実行で 1 回だけ `warning: codex read-only sandbox does not use cache dirs on this OS (unverified): <names>` が出て、`run` のレビュー担当のプロンプトに下の注意が入ります。
+  * `danger-full-access`・カスタムの Codex（`runner.agents.codex`）・Claude・Gemini・agy には何も足しません。dry-run の計画と `reifu status` も今の引数のままです。
+* **使えない場所**: ホームの全体とその祖先、機密の場所（Codex のホーム（`CODEX_HOME` または `~/.codex`）・`~/.claude`・`~/.gemini`・`~/.ssh`・`~/.config`・利用者の設定のディレクトリ（Windows は `%AppData%`）・macOS のログイン項目（`~/Library/LaunchAgents`）・Windows の PowerShell のプロファイル（`~\Documents\PowerShell`・`~\Documents\WindowsPowerShell`）・PATH の絶対パスの各項目（reifu が次のランで sandbox の外から `go` などを探すため））と重なる場所、ボリュームのルート、プロジェクトに重なる場所、ないディレクトリ、今の利用者が書けないディレクトリは使いません。その名前は `warning: codex sandbox cannot use cache <name>: <理由>` を出して飛ばし、ランは続けます（警告にパスは出ません）。
+  * OneDrive などでドキュメントの場所を移していると、移した先の PowerShell のプロファイルは拒めません。キャッシュ（`go env GOCACHE` などの場所）をドキュメントの下に置かないでください。
+  * reifu を管理者（昇格した PowerShell）や root で動かすと、「今の利用者が書けるか」の確認がシステムのディレクトリにも通ってしまい効きません。reifu は管理者・root で動かさないでください。
+* **キャッシュのディレクトリがまだないとき**: 新しい端末や依存のないプロジェクトでは、`warning: codex sandbox cannot use cache GOMODCACHE: directory does not exist` が出ます（reifu はディレクトリを作りません）。sandbox の外で一度 `go mod download` を実行するか、`go env GOMODCACHE` の場所にディレクトリを作ると消えます。
+* **レビュー担当への注意**: 使えないキャッシュ（Windows 以外の読み取り専用の担当では書けるキャッシュも含む）があり、`run` のレビュー担当が組み込みの `codex` なら、フェーズのレビューと最終レビューのプロンプトの末尾に「reifu からの注意（Codex の sandbox）」の節が入り、実行できなかった確認を「未確認」として、コマンドと理由を書くよう伝えます。生成するレビューのプロンプト（`prompts/review.md`）にも同じ決まりがあります（既存のプロジェクトは `preset apply` まで変わりません）。
+* **共有されるキャッシュを汚す危険**: `GOCACHE`（コンパイル済みの出力・テストの結果。Go は中身を確かめずに使います）と `GOMODCACHE`（展開済みのモジュールとツールチェーン）は、ほかのプロジェクト、sandbox の外の gate や `reifu hook verify`、利用者のビルドも使います。sandbox の中のエージェントがここに書けるので、悪意のある項目を置かれると sandbox の外のビルドやテストが汚れるおそれがあります。疑わしいランのあとは、gate を動かす前に `go clean -cache`（次のビルドは時間がかかります）・`go mod verify`・`go clean -modcache`（ツールチェーンも消えます）で確かめ、戻してください。
+* **`preset apply` で一覧が消えたとき**: `preset apply` は `workflow` を丸ごと置き換えるので、go-cli 以外のプリセットで手で足した `cache_dirs` は消えます（警告は出ず、Codex の中の `go vet` が再び失敗します）。切り替える前に `reifu preset apply <name> --dry-run` で確かめ、適用したら `cache_dirs` を足し直してコミットします（`reifu run --dry-run` が名前を検証します）。ランの途中なら、足し直してから `--resume` します。
+* **Codex が起動しなくなったら**: 権限プロファイルを知らない古い Codex などで起動しなくなったとき、または読み取り専用の担当がワークスペースに書いたと疑われるときは、`workflow.cache_dirs` を消すと今の引数（`-s read-only` を含む）に戻ります。
+* **ACL が残る**: Windows の elevated sandbox は、渡したディレクトリに `CodexSandboxUsers` などの変更の ACL を足し、終わっても残します（ワークスペースと `%TEMP%` と同じ、Codex 自身の仕組みです）。reifu は消しません。渡さずに動かした sandbox からは、残った ACL だけでは書けません。
 
 ### エージェントでプロジェクトを信頼する
 
@@ -450,7 +478,7 @@ Codex 以外のエージェントも、信頼していないフォルダーで�
 
 `go-cli` / `ts-web` / `ts-electron` / `rust-cli` / `python-uv` / `kotlin-android` プリセットでは、Claude Code の `Stop` フックおよび Gemini CLI の `AfterAgent` フックに `"reifu hook verify"` が設定されます。
 
-* `.reifu.jsonc` の `workflow.verify_steps`（コマンド＋引数配列）をシェル非経由で直接実行するため、Windows（PowerShell / cmd / Git Bash）・WSL2・macOS・Linux すべてで同一動作します（先頭要素に `./gradlew` のようなプロジェクトルート相対ラッパーを含む場合はルート境界を検証したうえで解決し、Windows で拡張子省略時は同一ルート内の `.bat` / `.cmd` / `.exe` を検証付きで補完して起動します）。
+* `.reifu.jsonc` の `workflow.verify_steps`（コマンド＋引数配列）と、続けて `workflow.test_sizes` から選んだ大きさのコマンドをシェル非経由で直接実行するため、Windows（PowerShell / cmd / Git Bash）・WSL2・macOS・Linux すべてで同一動作します（先頭要素に `./gradlew` のようなプロジェクトルート相対ラッパーを含む場合はルート境界を検証したうえで解決し、Windows で拡張子省略時は同一ルート内の `.bat` / `.cmd` / `.exe` を検証付きで補完して起動します）。
 * すべてのコマンド出力を `stderr` へ流し、`stdout` を汚染しません。
 * 以下のいずれかに該当する場合は Exit `0` で自動スキップします：
   * 標準入力 JSON に `"stop_hook_active": true` が含まれる（無限ループ防止）
@@ -458,12 +486,54 @@ Codex 以外のエージェントも、信頼していないフォルダーで�
   * `workflow.require_files`（例: `go.mod` / `package.json` / `pyproject.toml`）がまだ存在しない
   * Node 系コマンドで `package.json` の `scripts` に該当スクリプトが未定義（または `npm init` のダミー）
 * 検証に失敗した場合のみ Exit `2` でエージェントへ差し戻します。
-* Windows で `go test ./...` が始まるまでに何分もかかるときは、`verify_steps` の `go test` に `-count=1` を付けてください。テストが一時ディレクトリなどを毎回作り直すと、Go のテスト結果キャッシュは必ず外れるのに、前回のテストが触れたファイルをすべて確かめ直す判定は毎回走ります。Windows ではこの判定が特に遅くなります。`-count=1` はキャッシュを使わず、この判定を飛ばします。reifu 自身もこの設定にしています。
+* Windows で `go test ./...` が始まるまでに何分もかかるときは、`workflow.test_sizes`（または `verify_steps`）の `go test` に `-count=1` を付けてください。テストが一時ディレクトリなどを毎回作り直すと、Go のテスト結果キャッシュは必ず外れるのに、前回のテストが触れたファイルをすべて確かめ直す判定は毎回走ります。Windows ではこの判定が特に遅くなります。`-count=1` はキャッシュを使わず、この判定を飛ばします。reifu 自身もこの設定にしています。
+
+#### テストの大きさ
+
+テストを触れるもので **Small**（1 プロセスの中でメモリか一時ディレクトリだけを使う）・**Medium**（ローカルの別プロセス・Git・ローカルサーバーやエミュレータを使う）・**Large**（実際の外部ツール・ネットワーク・実際のエージェント・実機・費用のかかるサービスを使う）に分け、フェーズごとに回す範囲を変えられます（仕様 043・ADR-035）。
+
+```jsonc
+"workflow": {
+  "verify_steps": [
+    ["gofmt", "-s", "-w", "."],
+    ["go", "vet", "./..."]
+  ],
+  "test_sizes": {
+    "small":  [["go", "test", "-short", "./..."]],
+    "medium": [["go", "test", "./..."]],
+    "large":  [["go", "test", "-tags", "large", "./..."]]
+  },
+  "gate_test_sizes": {
+    "medium": [["npm", "run", "test:e2e"]]
+  }
+}
+```
+
+* **累積のコマンド**: キーは `small`・`medium`・`large`、値はコマンドの配列（`[][]string`）です。各大きさのコマンドは「その大きさ以下のテストを全部回す」ものとして書きます（reifu は選んだ 1 つの大きさのコマンドだけを回し、小さい大きさのコマンドを重ねて回しません）。`test_sizes` を書くときは `small` が必須です（`gate_test_sizes` には `small` を求めません）。
+* **`verify_steps` からテストを外す**: `test_sizes` を書くときは、`verify_steps` からテストのコマンドを外してください。`reifu hook verify` は `verify_steps` のあとに `test_sizes` のコマンドを回すため、残すとテストが二重に回ります（reifu はこの重なりを検出しません）。
+* **解決の規則とコマンドライン**: `reifu hook verify [--force] [--size <small|medium|large|full>] [dir]` は、`--size` → 環境変数 `REIFU_TEST_SIZE` → `full` の順で求める大きさを決め、その大きさ以下で設定にある最も大きいコマンドを回します（`full` は `medium` として扱い、`large` には上がりません。`test_sizes` が空なら大きさを無視します）。
+  * `REIFU_TEST_SIZE` が未設定または空（`REIFU_TEST_SIZE=`）なら警告なしで `full`、空でない不正な値（`large` を含む）は標準エラーへ警告を出して `full` に倒れます。
+  * **Large は自動で回さない**: reifu は `large` を自動で回しません。`test_sizes.large` は人が `reifu hook verify --size large` を明示したときだけ回ります（`large` が未設定なら Exit 1）。
+  * 解決した大きさが `full` の解決結果と違うとき（`small` のフェーズなど）だけ、標準エラーに `reifu hook verify: test size small (run with --size full for the full tests)` を 1 行出します（標準出力は空のまま）。
+* **最後のフェーズで全体を回す**: `reifu run` はフェーズファイルの `* **テスト**:`（または `* **Tests**:`）に従い、フェーズの手順のエージェントとゲートへ `REIFU_TEST_SIZE` を渡します。選んだフェーズの最後の 1 つで、フェーズファイルの並びにその後ろの未完了フェーズがないときは、宣言によらず `full`（全体。`large` は含まない）を回します（書き方は「[6. フェーズの自動実行・台帳管理・ログ閲覧](#6-フェーズの自動実行台帳管理ログ閲覧reifu-run--reifu-phase--reifu-logs)」を参照）。
+* **プリセットの変化と注意点**:
+  * `minimal` を除く内蔵プリセット（`go-cli`・`rust-cli`・`ts-web`・`ts-electron`・`python-uv`・`kotlin-android`）は `verify_steps` からテストのコマンドを外し、`test_sizes` に移しました（`preset apply` で既存プロジェクトにも反映されます）。
+  * `ts-electron` の E2E（`npm run test:e2e`）は `gate_steps` から `gate_test_sizes.medium` に移り、`gate_steps` は空になりました。`small` のフェーズでは回らず、`medium` 以上のフェーズと最後のフェーズだけで回ります。
+  * `rust-cli` の既定（`cargo test -- --skip medium_`）は結合テストのビルドを省けないため、ビルドの重い結合テストを分けたい場合は Cargo の feature（例: `#![cfg(feature = "medium")]`）の後ろに置き、`test_sizes.medium` を `cargo test --features medium` に変えてください。
+  * `python-uv` の `test_sizes.large` に含まれる `--extra slow` は、`slow` extra が未定義のプロジェクトでは uv がエラーにします。使わない場合は `--extra slow` を省いてください。
+* **`preset apply` で書き換わらない `docs/agents/<agent>.md` の古い文の直し方**:
+  * プリセット固有の `docs/agents/<agent>.md`（`ts-electron` の `docs/agents/codex.md` など）は、`reifu preset apply` が「ないときだけ」作るため、既存のファイルは書き換わりません。既存の `ts-electron` プロジェクトでは、`docs/agents/codex.md` の「`npm run test:e2e` は…`workflow.gate_steps`」という文が古いまま残ります。
+  * 直し方: 該当の行を手で `workflow.gate_test_sizes` の `medium`（`medium` 以上のフェーズと最後のフェーズで回り、`small` のフェーズでは回らない）に書き換えるか、手で足した内容がなければファイルを消してから `reifu preset apply ts-electron` を回し直して作り直してください。そのあと `reifu sync` でエージェント設定へ書き出します。
+  * `subagent init` 済みの `.agents/agents/neon-specialist.md` と生成時のままの `prompts/README.md` は `preset apply` が描き直します。手で編集した `prompts/README.md` は書き換わらないため、同様に手で直してください。
+* **保護と限界**:
+  * `gate_test_sizes` は承認の対象ですが、`test_sizes` は `verify_steps` と同じく自己検査の指示であり、承認は求めません。`.reifu.jsonc` の組み込み保護パス、`reifu sync` の「検証フックを当てる」警告（`.reifu.state.json` の `applied_test_sizes` で変化を検知し、詳細に `; tests: small=..., medium=..., large=...` を表示）、レビューの観点で弱められにくくしています。
+  * **既存の限界**: `gate_steps` に `reifu hook verify` を書いた場合、その中の `verify_steps` と `test_sizes` は承認なしにサンドボックスの外で動きます（承認は `gate_steps` の文字列だけを対象とするため。ADR-017・ADR-035）。
+  * **自己検査と遅延の限界**: エージェントは環境変数 `REIFU_TEST_SIZE` を変えて自分の `hook verify` を小さくでき、`test_sizes` も書き換えられます（コミット前の強制はゲートと機密スキャンが受け持ちます）。全体の検証は最後のフェーズまで遅れるため、前のフェーズで壊れた Medium のテストを最後のフェーズの担当が直すことになります。また、`reifu run --phase <name>` で 1 つずつ回すと、後ろに未完了のフェーズがある間は全体を回しません。
 
 #### 変更がなければ前回の合格を使う
 
-* 検証に合格すると、作業ツリーの状態の指紋（HEAD・`git status`・インデックスと作業ツリーの差分・未追跡ファイルの中身・`.reifu.jsonc`・reifu の版と実行ファイル・機密チェックの利用者情報から作る SHA-256）を `.reifu/verify-state.json` に保存します。保存するのは指紋だけで、ファイルの中身やパスは残しません。
-* 次に呼ばれたとき指紋が同じなら、機密チェックと `verify_steps` を走らせず、`stderr` に次の 1 行を出して Exit `0` で終わります（`stdout` は空のままです）。
+* 検証に合格すると、作業ツリーの状態の指紋（HEAD・`git status`・インデックスと作業ツリーの差分・未追跡ファイルの中身・`.reifu.jsonc`・reifu の版と実行ファイル・機密チェックの利用者情報・解決したテストの大きさから作る SHA-256）を `.reifu/verify-state.json` に保存します。保存するのは指紋だけで、ファイルの中身やパスは残しません。`small` で合格して保存したあと、同じ状態で `full` の検証を求められた場合は飛ばさずに検証します（形式が更新されるため、旧版で保存した指紋があるときの 1 回目も必ず検証し直します）。
+* 次に呼ばれたとき指紋が同じなら、機密チェックと `verify_steps`（および `test_sizes`）を走らせず、`stderr` に次の 1 行を出して Exit `0` で終わります（`stdout` は空のままです）。
 
   ```text
   reifu hook verify: skipped (no changes since the last passing verification; use --force to verify anyway)
@@ -471,7 +541,7 @@ Codex 以外のエージェントも、信頼していないフォルダーで�
 
 * 検証するときは、先に保存した指紋を消します。失敗したとき、または検証ステップが作業ツリーを書き換えたとき（`gofmt -s -w .` が整形したなど）は保存せず、次の呼び出しでもう一度検証します。
 * `reifu hook verify --force [dir]`、または空でない環境変数 `REIFU_VERIFY_FORCE` で、変更がなくても必ず検証します（合格すれば保存します）。
-* `reifu run` のゲート（`workflow.gate_steps`）から起動するコマンドには `REIFU_VERIFY_FORCE=1` が渡るため、ゲートに書いた `reifu hook verify` は必ず検証します。エージェントのフックでは飛ばせます。
+* `reifu run` のゲート（`workflow.gate_steps`・`workflow.gate_test_sizes`）から起動するコマンドには `REIFU_VERIFY_FORCE=1` と `REIFU_TEST_SIZE` が渡るため、ゲートに書いた `reifu hook verify` はそのフェーズの大きさで必ず検証します。エージェントのフックでは飛ばせます。
 * 次の変化は検出しません。確かめ直したいときは `--force` を使ってください。
   * Git が無視するファイル（`node_modules/` などの依存のキャッシュ・ビルド成果物・`.env`）
   * 作業ツリーの外（Go・Node などのツールチェーン、依存のキャッシュ、OS の設定）
@@ -595,7 +665,7 @@ winget や Homebrew で入れた場合は、そのパッケージマネージャ
 | コマンド | 用途 |
 | --- | --- |
 | `reifu run [dir]` | フェーズの実装・レビューとローカルコミット |
-| `reifu ps [dir]` | 実行中の `reifu` プロセス一覧（ディレクトリ・経過時間・進捗・オプション・状態）を表示 |
+| `reifu ps [dir]` | 実行中の `reifu` プロセス一覧（ディレクトリ・経過時間・進捗・オプション・状態）を表示（`--watch` / `--interval` / `--json` 対応） |
 | `reifu cancel [id\|pid\|dir]` | 実行中の `reifu` プロセスを別端末から協調キャンセル（`--all` / `--wait` / `--force` 対応） |
 | `reifu phase list / mark / unmark` | フェーズ完了状態の確認と台帳 `prompts/phases/completed.json` の手動更新 |
 | `reifu logs [dir]` | 実行進捗、ログ、レビューレポートの閲覧 |
@@ -605,13 +675,17 @@ winget や Homebrew で入れた場合は、そのパッケージマネージャ
 `reifu run` / `reifu feature` / `reifu spec review` / `reifu lessons extract` の実行中は、別端末から現在動いているプロジェクトディレクトリと経過時間を確認し、安全にキャンセルできます。
 
 ```sh
-reifu ps                    # 全ディレクトリの実行中プロセス一覧（--json 対応）
-reifu ps ./my-app           # 指定ディレクトリのプロセスだけ表示
-reifu cancel                # カレントディレクトリで実行中のプロセスをキャンセル
-reifu cancel a1b2c3d4       # ID（前方一致可）・PID・ディレクトリパスで指定してキャンセル
-reifu cancel --all --wait   # すべての実行中プロセスをキャンセルし、終了まで待機
-reifu cancel a1b2c3d4 --force  # 応答しない場合にプロセスツリーを強制終了
+reifu ps                                 # 全ディレクトリの実行中プロセス一覧（--json 対応）
+reifu ps ./my-app                        # 指定ディレクトリのプロセスだけ表示
+reifu ps --watch                         # 既定の 2 秒ごとに一覧を継続表示（Ctrl+C で監視のみ終了）
+reifu ps ./my-app --watch --interval 5s  # 指定ディレクトリを 5 秒ごとに継続表示
+reifu cancel                             # カレントディレクトリで実行中のプロセスをキャンセル
+reifu cancel a1b2c3d4                    # ID（前方一致可）・PID・ディレクトリパスで指定してキャンセル
+reifu cancel --all --wait                # すべての実行中プロセスをキャンセルし、終了まで待機
+reifu cancel a1b2c3d4 --force            # 応答しない場合にプロセスツリーを強制終了
 ```
+
+`reifu ps --watch` は端末では同じ画面を更新し、画面制御に対応しない端末やパイプ・リダイレクト先には各回の一覧を空行で区切って追記します。`Ctrl+C` で監視のみを終了コード `0` で終了し、監視対象のプロセスにはキャンセルを送りません（`--watch` と `--json` は併用できません）。
 
 通常キャンセルはキャッシュ配下のキャンセル要求マーカー経由で実行中プロセスへ通知されるため、Windows を含む全 OS で `Ctrl+C` と同様に子プロセス（エージェント）の停止・チェックポイント保存・ロック解放が行われます。
 
@@ -626,11 +700,26 @@ reifu run --agent codex --reviewer claude       # 異種ツールでのクロス
 reifu run --agent agy --reviewer gemini
 ```
 
+#### 出力モードと詳細ログの確認
+
+`reifu run` / `reifu run --resume` は、端末・パイプのどちらでも既定で最終結果に絞って出力します。実行中の実装・レビュー・修正・ゲートの子プロセス出力、起動コマンド、進捗・待機表示、終了フックの出力は親へ転送せず、ログファイルに保存します。
+
+| 呼び出し | 標準出力 | 標準エラー |
+| --- | --- | --- |
+| `reifu run`、`reifu run --resume` | 終了時にラン ID、結果、保存先を簡潔に表示（停止時は該当フェーズ・ステップと詳細の参照先も表示） | 対処が必要な警告と短いエラー理由（子の応答やレビュー本文は転載しない） |
+| `reifu run --json` | 最終結果 JSON を 1 件（失敗理由に子プロセス出力が含まれる場合は表示用コピーで短い理由に置換。ディスク上の `run.json` には詳細を保持） | 通常実行と同じ |
+| `reifu run --verbose` | 通常実行と同じ最終結果 | 従来の逐次進捗・子プロセス出力・起動コマンド・詳細エラー（`--verbose --json` も可） |
+| `reifu run --stream-json` | ログイベントと終端イベントを含む NDJSON（`--verbose`・`--json` とは併用不可） | 既存の診断 |
+
+停止後に詳しい原因を調べるときは、出力に表示された保存先、または `reifu logs --run <run-id> --phase <name>`（実装・ゲート出力）や `reifu logs --run <run-id> --phase <name> --review`（レビュー本文）を開きます。終了フックの出力はラン保存先の `on_finish.log` に残ります。`--dry-run` の計画表示は従来どおりです。
+
 フェーズファイルの最初の節より前に `* **レビュー**: full`、`light`、`none` を指定できます。省略時は通常のレビューです。`light` は差分の要点と完了条件を確認し、差し戻しを最大 1 回にします。`none` はそのフェーズのレビューを省略します。値の後ろに `（固定）`・`(固定)`・`(locked)` を付けると固定になり（例: `* **レビュー**: full（固定）`）、実装担当はそのモードを下げられません。`--no-review` でなければ、実装担当は実装の報告に `REIFU_REVIEW_MODE: full`・`light`・`none` の行を書いてモードの見直しを求められます（reifu は実装担当自身の返答だけを読みます）。上げる要求はいつでも採り（`prompts/review.md` がなければ `full` の要求は `light` に留めます）、下げる要求は設計時から 1 段階だけ、固定でなく、`base_commit` から作業ツリーまでの差分の追加＋削除が `workflow.review_downgrade_max_lines`（既定 `200`、`0`〜`100000`）以下で、バイナリの変更がなく、保護パス（組み込みの `.reifu.jsonc`・`prompts/review.md`・`prompts/phases/**` と `workflow.review_protected_paths` のパターン。`/**` で終わるパターンは配下すべて）に触れないときだけ採ります。`--no-commit` のランでは差分を測れないため下げられません。判断はラン記録の `review_mode_decision` と標準エラーの 1 行（例: `review mode 47_xxx: light -> none`）に残り、`--resume` ではその判断を使います。`--final-review` を付けると、全フェーズ完了後にラン開始時から終了時までのコミットをまとめてレビューし、レポートを `final_review.md` に保存します。
+
+同じく最初の節（`## ` 見出し）より前に `* **テスト**: small`、`medium`、`full`（または `* **Tests**:`）を指定できます。省略時は `full` です。`large` やそのほかの値はランの開始前に Exit `1` になります（`large` は手動確認に回し、reifu では自動で回しません）。選んだフェーズの最後の 1 つについて、フェーズファイルの並び（辞書順）でその後ろに未完了のフェーズが 1 つもなければ、宣言にかかわらず `full`（全体。`large` は含まない）で回します。宣言はランの開始時に 1 回だけ読んでラン記録（`test_size`・`test_size_final`）に保存し、`--resume` では保存した値を使います（実装担当からの見直しはありません）。ラン中はフェーズの手順のエージェントとゲートへ環境変数 `REIFU_TEST_SIZE` を渡し（最終レビュー・`reifu feature`・`reifu spec review`・`reifu lessons extract` などフェーズ外の起動からは継承した値を除きます）、有効な大きさが `full` でなく `workflow.test_sizes` か `workflow.gate_test_sizes` が設定されていればプロンプトに大きさの節を足します。`reifu run --dry-run` でもフェーズごとの大きさ（最後のフェーズは `full (last phase)`）と `gate_test_sizes` のコマンドを確認できます。なお、全体の検証は最後のフェーズまで遅れるため、`--phase` で 1 つずつ回すと後ろに未完了のフェーズがある間は全体を回しません。
 
 フェーズ失敗時に記録した作業ツリーの状態と一致すれば、`reifu run --resume` で未コミットの変更も引き継ぎます。失敗後にファイルを編集した場合や状態を記録できなかった場合は、差分を確認してから `--allow-dirty` を指定します。
 
-担当を固定する場合は、既存の `.reifu.jsonc` のトップレベルに次の `runner` を追加します。CLI の担当指定で上書きできます。任意の `agents` は起動コマンドと引数の配列（シェル非経由で直接実行）で、実行前にコマンドが標準エラーに表示されます。信頼できるプロジェクトの設定とプロンプトで実行してください。
+担当を固定する場合は、既存の `.reifu.jsonc` のトップレベルに次の `runner` を追加します。CLI の担当指定で上書きできます。任意の `agents` は起動コマンドと引数の配列（シェル非経由で直接実行）で、`--verbose` 実行時には実行前にコマンドが標準エラーに表示されます。信頼できるプロジェクトの設定とプロンプトで実行してください。
 
 ```jsonc
 "runner": {
@@ -668,14 +757,14 @@ Codex は `runner.tools.codex_disable` に並べた機能のうち、インス�
 * 組み込み起動の Claude なら、使わせたいツールをその役割の一覧に足します。カスタム起動なら `runner.agents.claude` の起動引数を確認してください。範囲つきのツールは一覧に足しても範囲外の操作は許可されません。agy にはツール一覧の設定はありません。
 * MCP サーバーの起動と、そのツールの承認は別です。reifu は `mcp__...` を承認せず、`runner.tools` にも書けません。使わせるツールは Claude Code の設定（`.claude/settings.json` の `permissions.allow` など）で承認してください。
 
-Claude・agy の確認待ちによる拒否は、承認済みゲートが空でなく、実装・修正が `complete`、または `--fix` のレビューが `pass` を報告したときだけ、警告してゲートへ進みます。agy は `SUCCESS` が必要です。明示的な deny ルールによる拒否は履歴に記録します。
+Claude・agy の確認待ちによる拒否は、そのフェーズの承認済みゲートが空でなく、実装・修正が `complete`、または `--fix` のレビューが `pass` を報告したときだけ、警告してゲートへ進みます。agy は `SUCCESS` が必要です。明示的な deny ルールによる拒否は履歴に記録します。
 
 #### エージェント別の既定コマンドとプロンプト引き渡し（`stdin` / `{prompt}`）
 
 | エージェント | 既定の起動引数 | プロンプト渡し方 |
 | --- | --- | --- |
 | `claude` | `claude -p --output-format stream-json --verbose [--permission-mode acceptEdits] --tools <列挙> [--strict-mcp-config] [--mcp-config .mcp.json] --allowedTools <承認する列挙> Read(~/.cargo/registry/src/**) Read(~/go/pkg/mod/**) [Bash(...) ...]`（`acceptEdits` は書き込み可能なときだけ） | `stdin` |
-| `codex` | `codex exec -s <sandbox.mode> -c sandbox_workspace_write.network_access=<true/false> -c approval_policy="<sandbox.approval_policy>" [--disable <feature>]... [-c mcp_servers.<name>.enabled=false]... -`（dry-run では調査せず、追加引数を省く） | `stdin` |
+| `codex` | `codex exec -s <sandbox.mode> -c sandbox_workspace_write.network_access=<true/false> -c approval_policy="<sandbox.approval_policy>" [--disable <feature>]... [-c mcp_servers.<name>.enabled=false]... [<キャッシュの引数>] -`（dry-run では調査せず、追加引数を省く。キャッシュの引数は「[Codex の sandbox で言語のキャッシュを使う](#codex-の-sandbox-で言語のキャッシュを使う)」を参照） | `stdin` |
 | `gemini` | `["gemini", "-p", ""]` | `stdin` |
 | `agy`（`antigravity`） | `["agy", "--mode", "accept-edits", "--output-format", "stream-json", "--print={prompt}"]` | 引数（`{prompt}` 展開、`stdin` なし） |
 
@@ -694,7 +783,7 @@ Claude・agy の確認待ちによる拒否は、承認済みゲートが空で�
 
 `--on-finish <command>` または起動時の環境変数 `REIFU_ON_FINISH` で、ラン終了時に実行するコマンドを指定できます。CLI の指定が優先され、`--on-finish=""` で無効化できます。`--resume` でもその起動時の指定を使います。`--dry-run` は指定を検査します。スペースとタブで引数を分け、空白を含む引数は二重引用符で囲みます。引数内の二重引用符は `\"` で書きます。変数・ワイルドカード・パイプなどのシェル展開は行いません。実行ファイルの相対パスは起動ディレクトリから解決し、コマンドはプロジェクトルートで実行します。
 
-状態を保存し、`--stream-json` の終端イベントまたは `--json` の結果を書いたあとで 1 回起動します。コマンドは標準入力から `run_finished` JSON を受け取ります。コマンドの出力先は標準エラーです。待機上限は 60 秒で、失敗時は警告が出ます。reifu はランの終了コードを返します。[JSON と環境変数の詳細](docs/specs/008_run_on_finish.md#33-渡すもの)
+状態を保存し、`--stream-json` の終端イベントまたは `--json` の結果を書いたあとで 1 回起動します。コマンドは標準入力から `run_finished` JSON を受け取ります。既定（通常実行・`--json`）ではコマンドの出力を親へ転送せずラン保存先の `on_finish.log` に記録し、`--verbose` または `--stream-json` では標準エラーにも表示します。待機上限は 60 秒で、失敗時は警告が出ます。reifu はランの終了コードを返します。[JSON と環境変数の詳細](docs/specs/008_run_on_finish.md#33-渡すもの)
 
 **PowerShell で Windows にトースト通知を出す**
 
@@ -735,7 +824,7 @@ reifu run --on-finish 'powershell -NoProfile -File ./slack-notify.ps1'
 
 #### 停止と再開
 
-異常終了、タイムアウト、Ctrl+C、`BLOCKED_REPORT.md` 検出時は実行を停止します。状態とログを確認し、停止原因を解消して `reifu run --resume` で中断したステップから続けます。`BLOCKED_REPORT.md` がある場合は内容を確認し、解消後に取り除きます。再開時は保存済みのレビュー・コミット設定が使われます。
+異常終了、タイムアウト、Ctrl+C、`BLOCKED_REPORT.md` 検出時は実行を停止します。出力に示された保存先や `reifu logs --run <run-id> --phase <name>`（レビューは `--review` を追加）で原因を確認し、停止原因を解消して `reifu run --resume` で中断したステップから続けます。`BLOCKED_REPORT.md` がある場合は内容を確認し、解消後に取り除きます。再開時は保存済みのレビュー・コミット設定が使われます。
 
 機能追加で `prompts/phases/` にフェーズを足したら、`reifu run` で新しいランを開始します（既定で完了済みフェーズをスキップします）。完了済みかどうかの判定は、Git 管理されるフェーズ完了台帳 `prompts/phases/completed.json`（時刻 `at`）と、`.reifu.run.json`・`.reifu/runs/<run_id>/run.json` の全ラン履歴（同一 `run_id` はチェックポイント優先・`started_at` の新しい順、同値は `run_id` 降順で各フェーズを含む最も新しいラン）のうち**新しい方**で行います（同時刻は台帳優先、大文字小文字非区別）。
 

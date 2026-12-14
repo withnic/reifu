@@ -445,20 +445,18 @@ func (s projectSnapshot) plan(options Options, skills skillPlan, instructions in
 		applied.FileSHA256 = SHA256(out)
 		if command == "reifu hook verify" {
 			applied.AppliedVerifySteps = cloneSteps(cfg.Workflow.VerifySteps)
+			applied.AppliedTestSizes = cfg.Workflow.TestSizes.Clone()
 		}
 		if err := captureAllowRules(agent, report.Path, out, &applied); err != nil {
 			return nil, nil, codexRulesChange{}, nil, err
 		}
 		next.Targets[agent] = applied
 		if command != "" && (command != previous.AppliedVerifyCommand ||
-			(command == "reifu hook verify" && !reflect.DeepEqual(applied.AppliedVerifySteps, previous.AppliedVerifySteps))) {
+			(command == "reifu hook verify" && (!reflect.DeepEqual(applied.AppliedVerifySteps, previous.AppliedVerifySteps) ||
+				!applied.AppliedTestSizes.Equal(previous.AppliedTestSizes)))) {
 			detail := command
-			if command == "reifu hook verify" && len(applied.AppliedVerifySteps) > 0 {
-				var parts []string
-				for _, step := range applied.AppliedVerifySteps {
-					parts = append(parts, strings.Join(step, " "))
-				}
-				detail = fmt.Sprintf("%s [%s]", command, strings.Join(parts, " && "))
+			if command == "reifu hook verify" {
+				detail = verifyHookDetail(command, applied.AppliedVerifySteps, applied.AppliedTestSizes)
 			}
 			result.Warnings = append(result.Warnings, fmt.Sprintf("warning: applying verification hook to %s: %s", report.Path, detail))
 		}
@@ -527,6 +525,31 @@ func targetEnvUnchanged(agent model.AgentName, cfg model.ReifuConfig, previous m
 	default:
 		return true
 	}
+}
+
+// verifyHookDetail describes the verification hook for the sync warning:
+// `reifu hook verify [a && b]; tests: small=<cmd>, medium=<cmd>` with every
+// configured size in order (spec 043 §2.7).
+func verifyHookDetail(command string, steps [][]string, sizes model.TestSizes) string {
+	joinSteps := func(steps [][]string) string {
+		parts := make([]string, 0, len(steps))
+		for _, step := range steps {
+			parts = append(parts, strings.Join(step, " "))
+		}
+		return strings.Join(parts, " && ")
+	}
+	detail := command
+	if len(steps) > 0 {
+		detail = fmt.Sprintf("%s [%s]", command, joinSteps(steps))
+	}
+	if names := sizes.Names(); len(names) > 0 {
+		tests := make([]string, 0, len(names))
+		for _, name := range names {
+			tests = append(tests, name+"="+joinSteps(sizes[name]))
+		}
+		detail += "; tests: " + strings.Join(tests, ", ")
+	}
+	return detail
 }
 
 func cloneSteps(steps [][]string) [][]string {

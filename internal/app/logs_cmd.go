@@ -124,13 +124,7 @@ func (c CLI) printRunState(root string, run model.RunState) error {
 	if _, err := fmt.Fprintln(c.Stdout, header); err != nil {
 		return err
 	}
-	table := tabwriter.NewWriter(c.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(table, "PHASE\tSTATUS\tIMPLEMENT COMMIT\tREVIEW COMMIT\tDURATION\tLOG\tREVIEW")
-	for _, phase := range run.Phases {
-		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%dms\t%s\t%s\n",
-			phase.Name, phase.Status, phase.ImplementCommit, phase.ReviewCommit, phase.DurationMS, phase.ImplementLog, phase.ReviewReport)
-	}
-	if err := table.Flush(); err != nil {
+	if err := c.printPhaseTable(run.Phases); err != nil {
 		return err
 	}
 	denials, err := runner.DenialSummary(root, run)
@@ -139,4 +133,14 @@ func (c CLI) printRunState(root string, run model.RunState) error {
 	}
 	_, err = fmt.Fprint(c.Stdout, denials)
 	return err
+}
+
+func (c CLI) printPhaseTable(phases []model.PhaseRunRecord) error {
+	table := tabwriter.NewWriter(c.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(table, "PHASE\tSTATUS\tIMPLEMENT COMMIT\tREVIEW COMMIT\tDURATION\tLOG\tREVIEW")
+	for _, phase := range phases {
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%dms\t%s\t%s\n",
+			phase.Name, phase.Status, phase.ImplementCommit, phase.ReviewCommit, phase.DurationMS, phase.ImplementLog, phase.ReviewReport)
+	}
+	return table.Flush()
 }

@@ -31,6 +31,9 @@ func TestKillTreeHelperProcess(t *testing.T) {
 }
 
 func TestKillDescendantsTerminatesGrandchildren(t *testing.T) {
+	if testing.Short() {
+		t.Skip("medium: starts processes")
+	}
 	parent := exec.Command(os.Args[0], "-test.run=^TestKillTreeHelperProcess$")
 	parent.Env = append(os.Environ(), "REIFU_SYSENV_KILL_HELPER=parent")
 	stdout, err := parent.StdoutPipe()

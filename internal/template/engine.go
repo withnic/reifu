@@ -236,6 +236,7 @@ func renderEmbedded(source string, data TemplateData) ([]byte, error) {
 		"json":     jsonText,
 		"join":     strings.Join,
 		"hasAgent": hasAgent,
+		"sized":    sizedSteps,
 	}).Parse(string(raw))
 	if err != nil {
 		return nil, fmt.Errorf("parse template %s: %w", source, err)
@@ -245,6 +246,24 @@ func renderEmbedded(source string, data TemplateData) ([]byte, error) {
 		return nil, fmt.Errorf("render %s: %w", source, err)
 	}
 	return out.Bytes(), nil
+}
+
+// sizedStep is one command of workflow.test_sizes or gate_test_sizes, joined
+// for display.
+type sizedStep struct {
+	Size, Command string
+}
+
+// sizedSteps lists the commands from the smallest size, since templates range
+// over maps in key order.
+func sizedSteps(sizes model.TestSizes) []sizedStep {
+	var out []sizedStep
+	for _, size := range sizes.Names() {
+		for _, step := range sizes[size] {
+			out = append(out, sizedStep{Size: size, Command: strings.Join(step, " ")})
+		}
+	}
+	return out
 }
 
 func hasAgent(targets []model.AgentName, agent string) bool {

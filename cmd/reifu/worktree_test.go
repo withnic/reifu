@@ -33,6 +33,7 @@ func TestWorktreeCLIHookProcess(t *testing.T) {
 }
 
 func TestWorktreeCLI(t *testing.T) {
+	skipMedium(t)
 	for _, layout := range []string{"normal", "bare"} {
 		t.Run(layout, func(t *testing.T) {
 			t.Setenv("GIT_CONFIG_NOSYSTEM", "1")

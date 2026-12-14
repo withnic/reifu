@@ -204,7 +204,7 @@ func (e *execution) runPhase(ctx context.Context, i int, p *model.PhaseRunRecord
 // verifyReview runs the gate when anything changed since the review started.
 // It asks for no fixes, so the verdict still applies to what is committed.
 func (e *execution) verifyReview(ctx context.Context, i int, p *model.PhaseRunRecord) error {
-	if e.gate.Empty() {
+	if len(e.phaseGateSteps(p)) == 0 {
 		return nil
 	}
 	if e.gitRepo && p.ReviewAttempts == 0 {
@@ -547,12 +547,48 @@ func (e *execution) agentWithAnswer(ctx context.Context, i int, p *model.PhaseRu
 		if e.run.ReviewFix {
 			instruction = reviewVerdictInstruction
 		}
+		instruction += e.codexScope.codexCacheNotice(a)
 	}
 	prompt, err := withLessons(e.Root, codeLessons, prompt, step == reviewFixStep || (step == reviewStep && e.run.ReviewFix))
 	if err != nil {
 		return false, err
 	}
-	return e.agentWithInstruction(ctx, i, p, step, a, executable, path, prompt, log, instruction, reviewAttempt(p, step), answer)
+	// Every phase step (implement, review, review_fix and their gate fixes)
+	// comes through here and runs at the phase's test size (spec 043 §2.6).
+	instruction = e.testSizeInstruction(p) + instruction
+	return e.agentWithEnv(ctx, i, p, step, a, executable, path, prompt, log, instruction, reviewAttempt(p, step), answer, p.EffectiveTestSize())
+}
+
+// testSizeInstruction tells the phase's agents its test size (spec 043 §2.6),
+// only when it is not full and test sizes are configured.
+func (e *execution) testSizeInstruction(p *model.PhaseRunRecord) string {
+	size := p.EffectiveTestSize()
+	verifySizes, gateSizes := e.Config.Workflow.TestSizes, e.gate.TestSizes
+	if size == model.TestSizeFull || (len(verifySizes) == 0 && len(gateSizes) == 0) {
+		return ""
+	}
+	verify := "`reifu hook verify` は `workflow.verify_steps` だけを回します。"
+	if name, _, _ := model.ResolveTestSize(verifySizes, size); name != "" {
+		verify = fmt.Sprintf("`reifu hook verify` は `workflow.verify_steps` と `workflow.test_sizes` の `%s` のコマンドを回します。", name)
+	}
+	gate := ""
+	if _, steps, _ := model.ResolveTestSize(gateSizes, size); len(steps) > 0 {
+		commands := make([]string, len(steps))
+		for i, step := range steps {
+			commands[i] = model.CommandLine(step)
+		}
+		gate = fmt.Sprintf("ゲートは `gate_steps` のあとに `%s` を回します。", strings.Join(commands, "; "))
+	}
+	return fmt.Sprintf(`
+
+---
+
+## このフェーズのテストの大きさ（reifu）
+
+このフェーズの大きさは `+"`%s`"+` です。%s%s
+自分で回すテストも、変えた範囲の `+"`%s`"+` までにしてください。このフェーズで書く・変える、それより大きいテストがあれば、そのテストだけを回してください。
+全体のテストは、フェーズ計画の最後のフェーズで reifu が回します。
+`, size, verify, gate, size)
 }
 
 // agentAnswer separates what the agent itself wrote from the combined log,
@@ -566,11 +602,18 @@ type agentAnswer struct {
 // agentWithInstruction appends instruction after the per-agent additions. A
 // non-nil answer receives the agent's own text.
 func (e *execution) agentWithInstruction(ctx context.Context, i int, p *model.PhaseRunRecord, step string, a AgentCommand, executable, path string, prompt []byte, log io.Writer, instruction string, attempt int, answer *agentAnswer) (bool, error) {
+	return e.agentWithEnv(ctx, i, p, step, a, executable, path, prompt, log, instruction, attempt, answer, "")
+}
+
+// agentWithEnv is agentWithInstruction with REIFU_TEST_SIZE=testSize in the
+// agent's environment; an empty testSize only drops an inherited value.
+func (e *execution) agentWithEnv(ctx context.Context, i int, p *model.PhaseRunRecord, step string, a AgentCommand, executable, path string, prompt []byte, log io.Writer, instruction string, attempt int, answer *agentAnswer, testSize string) (bool, error) {
 	prompt = bytes.TrimPrefix(prompt, []byte{0xef, 0xbb, 0xbf})
 	if !a.IsCustom {
 		prompt = withPromptAddition(prompt, a.Name, e.promptAdditions[a.Name])
 	}
 	prompt = append(prompt, instruction...)
+	e.warnReadOnlyCaches(a)
 	var cmdArgs []string
 	var stdin io.Reader
 	if usesPromptArg(a.Argv) {
@@ -644,7 +687,7 @@ func (e *execution) agentWithInstruction(ctx context.Context, i int, p *model.Ph
 	}()
 	cmd := exec.CommandContext(ctx, executable, cmdArgs...)
 	cmd.Dir = e.Root
-	cmd.Env = agentEnvironment(cmd)
+	cmd.Env = withTestSize(agentEnvironment(cmd), testSize)
 	cmd.Stdin = stdin
 	var parser outputParser
 	tail := &tailBuffer{}
@@ -686,13 +729,18 @@ func (e *execution) agentWithInstruction(ctx context.Context, i int, p *model.Ph
 		if len(outcome.DeniedCommands) != 0 {
 			for _, line := range strings.Split(string(claudeStderr.Bytes()), "\n") {
 				if strings.Contains(line, "has not been trusted") {
-					fmt.Fprintln(e.Diagnostics, strings.TrimSpace(line))
+					if e.Progress == io.Discard && e.EventSink == nil {
+						fmt.Fprintln(e.Diagnostics, "warning: claude reported this workspace has not been trusted; run `reifu trust --agent claude`")
+					} else {
+						fmt.Fprintln(e.Diagnostics, strings.TrimSpace(line))
+					}
+					break
 				}
 			}
 		}
 		if runErr == nil && ctx.Err() == nil {
 			parseErr = outcome.Err
-			if _, denied := parseErr.(*agentPermissionError); denied && !e.gate.Empty() {
+			if _, denied := parseErr.(*agentPermissionError); denied && len(e.phaseGateSteps(p)) > 0 {
 				report, _, _ := lastMarker(outcome.Response, implementReportKey)
 				verdict, _ := parseReviewVerdict(outcome.Response)
 				if ((step == implementStep || step == reviewFixStep) && report == "complete") ||

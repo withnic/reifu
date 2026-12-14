@@ -255,19 +255,23 @@ type PhaseRunRecord struct {
 	ReviewModeLocked bool `json:"review_mode_locked,omitempty"`
 	// ReviewModeDecision is set once the implementer's request is decided.
 	ReviewModeDecision *ReviewModeDecision `json:"review_mode_decision,omitempty"`
-	FailureWorktree    *WorktreeSnapshot   `json:"failure_worktree,omitempty"`
-	BaseCommit         string              `json:"base_commit,omitempty"`
-	ReviewBase         string              `json:"review_base,omitempty"`
-	CommitBase         *string             `json:"commit_base,omitempty"`
-	Agent              string              `json:"agent,omitempty"`
-	ReviewAttempts     int                 `json:"review_attempts,omitempty"`
-	File               string              `json:"file"`
-	Name               string              `json:"name"`
-	Status             PhaseStatus         `json:"status"`
-	ImplementCommit    string              `json:"implement_commit,omitempty"`
-	ReviewCommit       string              `json:"review_commit,omitempty"`
-	ImplementLog       string              `json:"implement_log"`
-	ReviewReport       string              `json:"review_report"`
+	// TestSize is the phase's declared test size and TestSizeFinal marks the
+	// last phase of the plan, which runs the full tests (spec 043 §2.3-§2.4).
+	TestSize        string            `json:"test_size,omitempty"`
+	TestSizeFinal   bool              `json:"test_size_final,omitempty"`
+	FailureWorktree *WorktreeSnapshot `json:"failure_worktree,omitempty"`
+	BaseCommit      string            `json:"base_commit,omitempty"`
+	ReviewBase      string            `json:"review_base,omitempty"`
+	CommitBase      *string           `json:"commit_base,omitempty"`
+	Agent           string            `json:"agent,omitempty"`
+	ReviewAttempts  int               `json:"review_attempts,omitempty"`
+	File            string            `json:"file"`
+	Name            string            `json:"name"`
+	Status          PhaseStatus       `json:"status"`
+	ImplementCommit string            `json:"implement_commit,omitempty"`
+	ReviewCommit    string            `json:"review_commit,omitempty"`
+	ImplementLog    string            `json:"implement_log"`
+	ReviewReport    string            `json:"review_report"`
 	// ReviewVerdict is pass, fail or none from the reviewer's REIFU_REVIEW line.
 	ReviewVerdict  string     `json:"review_verdict,omitempty"`
 	CommandsLog    string     `json:"commands_log,omitempty"`

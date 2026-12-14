@@ -211,8 +211,20 @@ func TestPhaseAgentProcess(t *testing.T) {
 	os.Exit(0)
 }
 
+// skipMedium skips a Medium test (spec 043 §2.12): one that starts a child
+// process (Git, the agents built from this test binary, a shell).
+func skipMedium(t *testing.T) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("medium: starts processes")
+	}
+}
+
+// phaseCLI prepares a Git repository and helper agents, so every test that
+// uses it is Medium.
 func phaseCLI(t *testing.T) cliTest {
 	t.Helper()
+	skipMedium(t)
 	t.Setenv("CODEX_HOME", t.TempDir())
 	t.Setenv("REIFU_CLI_TEST_AGENT", "1")
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
@@ -251,6 +263,7 @@ func phaseCLI(t *testing.T) cliTest {
 
 func (s cliTest) git(args ...string) string {
 	s.t.Helper()
+	skipMedium(s.t)
 	cmd := exec.Command("git", args...)
 	cmd.Dir = s.root
 	out, err := cmd.CombinedOutput()
@@ -427,7 +440,7 @@ func TestPhaseRunAndLogsCLI(t *testing.T) {
 	_, stderr = s.run(1, "run")
 	contains(t, stderr, "uncommitted changes")
 	missing(t, filepath.Join(s.root, ".reifu.run.json"))
-	out, stderr = s.run(0, "run", "--allow-dirty", "--json", "--implementer", "builder", "--reviewer", "checker", s.root)
+	out, stderr = s.run(0, "run", "--allow-dirty", "--json", "--verbose", "--implementer", "builder", "--reviewer", "checker", s.root)
 	var state model.RunState
 	parseCLIJSON(t, out, &state)
 	if state.Summary().Completed != 2 {
@@ -491,11 +504,14 @@ func TestPhaseRunAndLogsCLI(t *testing.T) {
 	}
 	missing(t, filepath.Join(s.root, ".reifu", "run.lock"))
 
-	// Non-JSON run prints a final summary to stdout; logs --review explains --no-review runs.
+	// Non-JSON run prints a final summary to stdout without streaming child output; logs --review explains --no-review runs.
 	out, stderr = s.run(0, "run", "--phase", "01_first", "--force", "--no-review", "--no-commit")
 	contains(t, out, "completed (1/1 completed)")
+	contains(t, out, "Run dir: ")
 	contains(t, out, "01_first")
-	contains(t, stderr, "mock implement 01_first")
+	if strings.Contains(stderr, "mock implement 01_first") {
+		t.Fatalf("default run leaked child output to stderr: %q", stderr)
+	}
 	out, stderr = s.run(0, "logs", "--review")
 	contains(t, out, "No review reports (run was executed with --no-review).")
 	if stderr != "" {
@@ -1737,6 +1753,7 @@ func TestInitImplicitDirGuard(t *testing.T) {
 }
 
 func TestHookVerify(t *testing.T) {
+	skipMedium(t) // hook verify starts Git and go
 	tmp := t.TempDir()
 	root := filepath.Join(tmp, "hook-app")
 	presets := filepath.Join(tmp, "presets")

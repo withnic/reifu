@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -49,11 +51,17 @@ func (c CLI) hook(args []string) error {
 // exits 0 without scanning or running steps, unless --force or
 // REIFU_VERIFY_FORCE asks to verify anyway (spec 038 §2.1).
 func (c CLI) hookVerify(args []string) error {
-	f := c.flags("hook verify", "[--force] [dir]")
+	f := c.flags("hook verify", "[--force] [--size <small|medium|large|full>] [dir]")
 	force := f.Bool("force", false, "verify even when nothing changed since the last passing verification")
+	sizeFlag := f.String("size", "", "test size to run: small, medium, large, or full (default: $REIFU_TEST_SIZE, then full)")
 	root, err := c.projectRoot(f, "hook verify", args)
 	if err != nil {
 		return err
+	}
+	sizeSet := false
+	f.Visit(func(fl *flag.Flag) { sizeSet = sizeSet || fl.Name == "size" })
+	if sizeSet && !validHookTestSize(*sizeFlag) {
+		return fmt.Errorf("invalid --size %q (use small, medium, large, or full)\nusage: %s", *sizeFlag, hookUsage)
 	}
 	if c.isStopHookActive() {
 		return nil
@@ -79,10 +87,22 @@ func (c CLI) hookVerify(args []string) error {
 			return nil
 		}
 	}
+	requested := *sizeFlag
+	if !sizeSet {
+		requested = c.envTestSize()
+	}
+	// A configuration that fails to load or validate is reported by the
+	// steps below; resolving sizes from it could hide the real cause.
+	var tests resolvedTests
+	if master != nil && parseErr == nil && cfg.Validate() == nil {
+		if tests, err = resolveHookTests(cfg.Workflow.TestSizes, requested); err != nil {
+			return err
+		}
+	}
 	ctx := context.Background()
 	var before string
 	if master != nil && parseErr == nil {
-		before = c.verifyFingerprint(ctx, root, master)
+		before = c.verifyFingerprint(ctx, root, master, tests.name)
 	}
 	forced := *force || os.Getenv(verifyForceEnv) != ""
 	if before != "" && !forced {
@@ -94,7 +114,7 @@ func (c CLI) hookVerify(args []string) error {
 	if err := verifycache.Clear(root); err != nil {
 		fmt.Fprintf(c.Stderr, "warning: could not remove verify state %s: %v\n", verifycache.StatePath, verifyStateCause(err))
 	}
-	if err := c.runHookVerify(ctx, root, master, cfg, parseErr); err != nil {
+	if err := c.runHookVerify(ctx, root, master, cfg, parseErr, tests); err != nil {
 		return err
 	}
 	if before == "" {
@@ -102,7 +122,7 @@ func (c CLI) hookVerify(args []string) error {
 	}
 	// A step that rewrote the worktree (gofmt -w) did not verify the new
 	// state, so only an unchanged fingerprint is saved.
-	if after := c.verifyFingerprint(ctx, root, master); after == before {
+	if after := c.verifyFingerprint(ctx, root, master, tests.name); after == before {
 		if err := verifycache.Save(root, before); err != nil {
 			fmt.Fprintf(c.Stderr, "warning: could not save verify state %s: %v\n", verifycache.StatePath, verifyStateCause(err))
 		}
@@ -111,12 +131,58 @@ func (c CLI) hookVerify(args []string) error {
 }
 
 const (
-	hookUsage = "reifu hook <verify> [--force] [dir]"
+	hookUsage = "reifu hook <verify> [--force] [--size <small|medium|large|full>] [dir]"
 	// verifyForceEnv set to any nonempty value works like --force. reifu run
 	// sets it for gate commands.
-	verifyForceEnv    = "REIFU_VERIFY_FORCE"
-	verifySkippedLine = "reifu hook verify: skipped (no changes since the last passing verification; use --force to verify anyway)"
+	verifyForceEnv         = "REIFU_VERIFY_FORCE"
+	verifySkippedLine      = "reifu hook verify: skipped (no changes since the last passing verification; use --force to verify anyway)"
+	invalidTestSizeEnvLine = "warning: ignoring invalid " + model.TestSizeEnv + " (use small, medium, or full)"
 )
+
+// resolvedTests are the workflow.test_sizes commands hook verify runs after
+// verify_steps (spec 043 §2.5).
+type resolvedTests struct {
+	// name is the resolved size ("" when test_sizes is empty).
+	name  string
+	steps [][]string
+	// full is the size full resolves to, for the size line.
+	full string
+}
+
+func resolveHookTests(sizes model.TestSizes, requested string) (resolvedTests, error) {
+	name, steps, err := model.ResolveTestSize(sizes, requested)
+	if err != nil {
+		return resolvedTests{}, err
+	}
+	full, _, err := model.ResolveTestSize(sizes, model.TestSizeFull)
+	if err != nil {
+		return resolvedTests{}, err
+	}
+	return resolvedTests{name: name, steps: steps, full: full}, nil
+}
+
+func validHookTestSize(size string) bool {
+	switch size {
+	case model.TestSizeSmall, model.TestSizeMedium, model.TestSizeLarge, model.TestSizeFull:
+		return true
+	}
+	return false
+}
+
+// envTestSize reads REIFU_TEST_SIZE: unset or empty means full; values other
+// than small, medium and full (large included) warn without printing the
+// value and mean full.
+func (c CLI) envTestSize() string {
+	value := os.Getenv(model.TestSizeEnv)
+	switch value {
+	case "":
+		return model.TestSizeFull
+	case model.TestSizeSmall, model.TestSizeMedium, model.TestSizeFull:
+		return value
+	}
+	fmt.Fprintln(c.Stderr, invalidTestSizeEnvLine)
+	return model.TestSizeFull
+}
 
 // verifyOptions replace the reifu build and executable that enter the verify
 // fingerprint (used in tests).
@@ -128,7 +194,7 @@ type verifyOptions struct {
 
 // verifyFingerprint returns the fingerprint of root, or "" when it cannot be
 // taken (the caller then verifies and saves nothing; nothing is printed).
-func (c CLI) verifyFingerprint(ctx context.Context, root string, master []byte) string {
+func (c CLI) verifyFingerprint(ctx context.Context, root string, master []byte, testSize string) string {
 	version, executable := verifyVersion, os.Executable
 	var options verifycache.Options
 	if v := c.verify; v != nil {
@@ -149,6 +215,7 @@ func (c CLI) verifyFingerprint(ctx context.Context, root string, master []byte) 
 		Version:    version(),
 		Executable: exe,
 		Identity:   c.scanIdentity(),
+		TestSize:   testSize,
 	})
 	if err != nil {
 		return ""
@@ -178,9 +245,9 @@ func verifyStateCause(err error) error {
 	return err
 }
 
-// runHookVerify runs the secret scan, the configuration checks and
-// workflow.verify_steps.
-func (c CLI) runHookVerify(ctx context.Context, root string, master []byte, cfg model.ReifuConfig, parseErr error) error {
+// runHookVerify runs the secret scan, the configuration checks,
+// workflow.verify_steps and the resolved workflow.test_sizes commands.
+func (c CLI) runHookVerify(ctx context.Context, root string, master []byte, cfg model.ReifuConfig, parseErr error, tests resolvedTests) error {
 	repo, err := scan.Open(ctx, root)
 	if err == nil {
 		result, err := repo.Scan(ctx, scan.Options{GuardConfig: true, Identity: c.scanIdentity()})
@@ -207,11 +274,23 @@ func (c CLI) runHookVerify(ctx context.Context, root string, master []byte, cfg 
 	if err := cfg.Validate(); err != nil {
 		return fmt.Errorf("validate %s: %w", syncer.MasterPath, err)
 	}
-	if err := checkUVNoSync(cfg); err != nil {
+	steps := append(slices.Clone(cfg.Workflow.VerifySteps), tests.steps...)
+	if err := checkUVNoSync(cfg, steps); err != nil {
 		return err
 	}
+	if tests.name != tests.full {
+		if _, err := fmt.Fprintf(c.Stderr, "reifu hook verify: test size %s (run with --size full for the full tests)\n", tests.name); err != nil {
+			return err
+		}
+	}
+	return c.runVerifySteps(ctx, root, steps)
+}
+
+// runVerifySteps runs each step without a shell from root, skipping npm
+// scripts the project does not define. A failing step exits 2.
+func (c CLI) runVerifySteps(ctx context.Context, root string, steps [][]string) error {
 	pkgScripts := readPackageScripts(root)
-	for _, step := range cfg.Workflow.VerifySteps {
+	for _, step := range steps {
 		if shouldSkipNodeScript(step, pkgScripts) {
 			continue
 		}
@@ -269,11 +348,11 @@ func resolveVerifyCommand(root, raw, goos string) (string, error) {
 // `uv run --locked` step would inherit a non-empty UV_NO_SYNC, which makes uv
 // skip syncing the isolated environment (spec 034 §3.8). The value is never
 // printed.
-func checkUVNoSync(cfg model.ReifuConfig) error {
+func checkUVNoSync(cfg model.ReifuConfig, steps [][]string) error {
 	if cfg.Project.Preset != "python-uv" || os.Getenv("UV_NO_SYNC") == "" {
 		return nil
 	}
-	for _, step := range cfg.Workflow.VerifySteps {
+	for _, step := range steps {
 		if isLockedUVRun(step) {
 			return &model.ExitError{
 				Code: model.ExitDrift,

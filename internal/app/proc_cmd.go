@@ -5,14 +5,30 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"strings"
 	"syscall"
 	"text/tabwriter"
+	"time"
 
 	"github.com/withnic/reifu/internal/proc"
+	"github.com/withnic/reifu/internal/sysenv"
 )
+
+const (
+	defaultPSWatchInterval = 2 * time.Second
+	psWatchClearScreen     = "\x1b[H\x1b[J"
+)
+
+type psWatchOptions struct {
+	ctx             context.Context
+	list            func(filterDir string) ([]proc.Record, error)
+	now             func() time.Time
+	prepareTerminal func(io.Writer) (bool, func())
+	newTicker       func(time.Duration) (<-chan time.Time, func())
+}
 
 type psReport struct {
 	Processes []proc.Record `json:"processes"`
@@ -82,13 +98,34 @@ func (c CLI) registerProcess(ctx context.Context, cancel context.CancelFunc, com
 
 func (c CLI) ps(args []string) error {
 	f := c.flags("ps", "[dir]")
+	watch := f.Bool("watch", false, "continuously refresh the process list (Ctrl+C to stop)")
+	interval := f.Duration("interval", defaultPSWatchInterval, "refresh interval for --watch (e.g. 500ms, 5s)")
 	asJSON := f.Bool("json", false, "emit running processes as JSON")
 	operands, err := c.parseFlags(f, "ps", "[dir]", args)
+	if errors.Is(err, flag.ErrHelp) {
+		fmt.Fprintln(c.Stdout, "\nExamples:\n  reifu ps --watch\n  reifu ps ./my-app --watch --interval 5s\n\nPress Ctrl+C to stop watching (running processes are not canceled).")
+		return err
+	}
 	if err != nil {
 		return err
 	}
 	if len(operands) > 1 {
-		return errors.New("Usage: reifu ps [dir] [--json]")
+		return errors.New("Usage: reifu ps [dir] [--watch] [--interval <duration>] [--json]")
+	}
+	intervalSet := false
+	f.Visit(func(fl *flag.Flag) {
+		if fl.Name == "interval" {
+			intervalSet = true
+		}
+	})
+	if *watch && *asJSON {
+		return errors.New("--watch cannot be combined with --json")
+	}
+	if intervalSet && !*watch {
+		return errors.New("--interval requires --watch")
+	}
+	if *watch && *interval <= 0 {
+		return errors.New("--interval must be a positive duration (e.g. 500ms, 5s)")
 	}
 	filterDir := ""
 	if len(operands) == 1 {
@@ -97,25 +134,62 @@ func (c CLI) ps(args []string) error {
 			return err
 		}
 	}
-	store, err := c.procStore()
-	if err != nil {
-		return fmt.Errorf("locate process registry: %w", err)
-	}
-	records, err := store.List(filterDir)
-	if err != nil {
-		return err
-	}
-	if *asJSON {
-		if records == nil {
-			records = []proc.Record{}
+	var list func(string) ([]proc.Record, error)
+	if c.psWatch != nil && c.psWatch.list != nil {
+		list = c.psWatch.list
+	} else {
+		store, err := c.procStore()
+		if err != nil {
+			return fmt.Errorf("locate process registry: %w", err)
 		}
-		return writeJSON(c.Stdout, psReport{Processes: records})
+		if c.psWatch != nil && c.psWatch.now != nil {
+			store.Now = c.psWatch.now
+		}
+		list = store.List
 	}
-	if len(records) == 0 {
-		_, err := fmt.Fprintln(c.Stdout, "no running reifu processes")
+	if !*watch {
+		records, err := list(filterDir)
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			if records == nil {
+				records = []proc.Record{}
+			}
+			return writeJSON(c.Stdout, psReport{Processes: records})
+		}
+		_, err = io.WriteString(c.Stdout, formatPSRecords(records))
 		return err
 	}
-	tw := tabwriter.NewWriter(c.Stdout, 0, 0, 2, ' ', 0)
+	var ctx context.Context
+	var stopSignal context.CancelFunc
+	if c.psWatch != nil && c.psWatch.ctx != nil {
+		ctx = c.psWatch.ctx
+		stopSignal = func() {}
+	} else {
+		ctx, stopSignal = signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	}
+	defer stopSignal()
+
+	prepareTerminal := sysenv.PrepareVirtualTerminal
+	if c.psWatch != nil && c.psWatch.prepareTerminal != nil {
+		prepareTerminal = c.psWatch.prepareTerminal
+	}
+	newTicker := defaultPSWatchTicker
+	if c.psWatch != nil && c.psWatch.newTicker != nil {
+		newTicker = c.psWatch.newTicker
+	}
+	return runPSWatch(ctx, c.Stdout, *interval, func() ([]proc.Record, error) {
+		return list(filterDir)
+	}, prepareTerminal, newTicker)
+}
+
+func formatPSRecords(records []proc.Record) string {
+	if len(records) == 0 {
+		return "no running reifu processes\n"
+	}
+	var b strings.Builder
+	tw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "ID\tPID\tCOMMAND\tELAPSED\tSTATUS\tPROGRESS\tOPTIONS\tDIR")
 	for _, rec := range records {
 		status := "running"
@@ -133,7 +207,82 @@ func (c CLI) ps(args []string) error {
 		fmt.Fprintf(tw, "%s\t%d\t%s\t%s\t%s\t%s\t%s\t%s\n",
 			rec.ID, rec.PID, rec.Command, rec.Elapsed, status, progress, options, rec.Dir)
 	}
-	return tw.Flush()
+	_ = tw.Flush()
+	return b.String()
+}
+
+func defaultPSWatchTicker(interval time.Duration) (<-chan time.Time, func()) {
+	ticker := time.NewTicker(interval)
+	return ticker.C, ticker.Stop
+}
+
+func runPSWatch(
+	ctx context.Context,
+	out io.Writer,
+	interval time.Duration,
+	list func() ([]proc.Record, error),
+	prepareTerminal func(io.Writer) (bool, func()),
+	newTicker func(time.Duration) (<-chan time.Time, func()),
+) error {
+	if ctx.Err() != nil {
+		return nil
+	}
+	interactive := false
+	cleanupTerminal := func() {}
+	if prepareTerminal != nil {
+		var cleanup func()
+		interactive, cleanup = prepareTerminal(out)
+		if cleanup != nil {
+			cleanupTerminal = cleanup
+		}
+	}
+	defer cleanupTerminal()
+
+	render := func(frame int) error {
+		records, err := list()
+		if err != nil {
+			return err
+		}
+		body := formatPSRecords(records)
+		payload := body
+		if interactive {
+			payload = psWatchClearScreen + body
+		} else if frame > 0 {
+			payload = "\n" + body
+		}
+		_, err = io.WriteString(out, payload)
+		return err
+	}
+
+	if err := render(0); err != nil {
+		return err
+	}
+	if ctx.Err() != nil {
+		return nil
+	}
+	ticks, stopTicker := newTicker(interval)
+	if stopTicker != nil {
+		defer stopTicker()
+	}
+	for frame := 1; ; frame++ {
+		if ctx.Err() != nil {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case _, ok := <-ticks:
+			if !ok {
+				return nil
+			}
+			if ctx.Err() != nil {
+				return nil
+			}
+			if err := render(frame); err != nil {
+				return err
+			}
+		}
+	}
 }
 
 func (c CLI) cancel(args []string) error {

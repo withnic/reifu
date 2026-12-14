@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/withnic/reifu/internal/fsx"
+	"github.com/withnic/reifu/internal/jsonc"
 	"github.com/withnic/reifu/internal/limits"
 	"github.com/withnic/reifu/internal/model"
 )
@@ -21,7 +22,8 @@ import (
 const testFeatureSpec = "docs/specs/007_feature.md"
 
 func TestHelperFeatureAgent(t *testing.T) {
-	if os.Getenv("REIFU_FEATURE_HELPER") != "1" {
+	env, _ := parseHelperArgs()
+	if helperEnv(env, "REIFU_FEATURE_HELPER") != "1" {
 		return
 	}
 	input, err := io.ReadAll(os.Stdin)
@@ -29,7 +31,10 @@ func TestHelperFeatureAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	prompt := string(input)
-	mode := os.Getenv("REIFU_FEATURE_MODE")
+	if helperEnv(env, sizeLogEnv) != "" {
+		appendSizeLog(t, env, "feature", "-", testSizeSection(prompt))
+	}
+	mode := helperEnv(env, "REIFU_FEATURE_MODE")
 	if mode == "qa" {
 		// Like codex exec: the prompt and tool output go to stderr.
 		fmt.Fprintf(os.Stderr, "user\n%s\nexec\n- tool output\n", prompt)
@@ -121,18 +126,28 @@ func testFeatureSecret() string { return "ghp_" + strings.Repeat("A1", 18) }
 
 func featureFixture(t *testing.T, mode string) FeatureOptions {
 	t.Helper()
-	base, _ := fixture(t, true)
-	t.Setenv("REIFU_FEATURE_HELPER", "1")
-	t.Setenv("REIFU_FEATURE_MODE", mode)
-	for name, argv := range base.Config.Runner.Agents {
-		base.Config.Runner.Agents[name] = []string{argv[0], "-test.run=^TestHelperFeatureAgent$"}
-	}
+	var base Options
 	if mode == "qa" {
-		put(t, base.Root, addFeaturePrompt, "Custom design guide\n")
-		put(t, base.Root, specReviewPrompt, "Custom specification criterion\n")
-		put(t, base.Root, "docs/specs/006_existing.md", "Existing spec\n")
-		gitOK(t, base.Root, "add", "docs", "prompts")
-		gitOK(t, base.Root, "commit", "-m", "add feature fixtures")
+		base, _ = fixtureFromTemplate(t, "feature-qa", func(dir string) error {
+			for _, f := range []struct{ rel, body string }{
+				{addFeaturePrompt, "Custom design guide\n"},
+				{specReviewPrompt, "Custom specification criterion\n"},
+				{"docs/specs/006_existing.md", "Existing spec\n"},
+			} {
+				if err := writeTemplateFile(dir, f.rel, f.body); err != nil {
+					return err
+				}
+			}
+			if err := runTemplateGit(dir, "add", "docs", "prompts"); err != nil {
+				return err
+			}
+			return runTemplateGit(dir, "commit", "-m", "add feature fixtures")
+		})
+	} else {
+		base, _ = fixture(t, true)
+	}
+	for name, argv := range base.Config.Runner.Agents {
+		base.Config.Runner.Agents[name] = []string{argv[0], "-test.run=^TestHelperFeatureAgent$", "--", "--env", "REIFU_FEATURE_HELPER=1", "--env", "REIFU_FEATURE_MODE=" + mode}
 	}
 	return FeatureOptions{Root: base.Root, Config: base.Config, Request: "test feature request", Timeout: base.Timeout, Progress: io.Discard}
 }
@@ -151,6 +166,7 @@ func runTestFeature(t *testing.T, opts FeatureOptions, status model.FeatureStatu
 }
 
 func TestFeatureResumeAndCommit(t *testing.T) {
+	t.Parallel()
 	opts := featureFixture(t, "qa")
 	opts.SingleTurn = true
 	var events []model.FeatureEvent
@@ -188,8 +204,10 @@ func TestFeatureResumeAndCommit(t *testing.T) {
 }
 
 func TestFeatureInteractive(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"complete", "empty", "EOF", "limit"} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
 			helperMode := "interactive"
 			if mode == "limit" {
 				helperMode = "repeat"
@@ -238,6 +256,7 @@ func TestFeatureInteractive(t *testing.T) {
 }
 
 func TestFeatureReview(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		mode              string
 		retries, attempts int
@@ -247,6 +266,7 @@ func TestFeatureReview(t *testing.T) {
 		{mode: "always-fail", fails: true}, {mode: "direct", direct: true},
 	} {
 		t.Run(fmt.Sprintf("%s-%d", tc.mode, tc.retries), func(t *testing.T) {
+			t.Parallel()
 			opts := featureFixture(t, tc.mode)
 			opts.ReviewRetries, opts.ReviewRetriesSet, opts.ReviewFix = tc.retries, true, tc.direct
 			if tc.fails {
@@ -256,7 +276,7 @@ func TestFeatureReview(t *testing.T) {
 				}
 				opts.Request, opts.Resume, opts.AllowDirty, opts.ReviewRetriesSet = "", true, true, false
 				opts.ReviewRetries = 0
-				t.Setenv("REIFU_FEATURE_MODE", "fallback")
+				setAgentsEnv(&opts.Config, "REIFU_FEATURE_MODE", "fallback")
 				done := runTestFeature(t, opts, model.FeatureCompleted, model.ExitOK)
 				if done.ReviewRetries != tc.retries || done.ReviewAttempts != tc.attempts || done.ReviewReport == state.ReviewReport {
 					t.Fatalf("%+v", done)
@@ -275,8 +295,10 @@ func TestFeatureReview(t *testing.T) {
 }
 
 func TestFeatureFailureAndSecretScan(t *testing.T) {
+	t.Parallel()
 	for mode, kind := range map[string]string{"empty": "feature_empty", "incomplete": "feature_incomplete", "missing": "feature_failed", "secret": "secret_scan_failed"} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
 			opts := featureFixture(t, mode)
 			opts.NoReview = true
 			var scanEvent model.FeatureEvent
@@ -301,8 +323,10 @@ func TestFeatureFailureAndSecretScan(t *testing.T) {
 }
 
 func TestFeaturePreflight(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	t.Run("dirty and no commit", func(t *testing.T) {
+		t.Parallel()
 		opts := featureFixture(t, "fallback")
 		put(t, opts.Root, "dirty.txt", "dirty\n")
 		if _, err := RunFeature(ctx, opts); model.ExitCodeOf(err) != model.ExitGeneral {
@@ -455,13 +479,14 @@ func saveTestSession(t *testing.T, root string, s model.FeatureSession) {
 }
 
 func TestFeatureNewDesignNeedsReview(t *testing.T) {
+	t.Parallel()
 	opts := featureFixture(t, "empty")
 	state := runTestFeature(t, opts, model.FeatureFailed, model.ExitDrift)
 	state.ReviewVerdict, state.ReviewAttempts = VerdictPass, 2
 	saveTestSession(t, opts.Root, *state)
 
 	opts.Request, opts.Resume = "", true
-	t.Setenv("REIFU_FEATURE_MODE", "review-crash")
+	setAgentsEnv(&opts.Config, "REIFU_FEATURE_MODE", "review-crash")
 	state = runTestFeature(t, opts, model.FeatureFailed, model.ExitDrift)
 	if state.ReviewVerdict != "" || state.ReviewAttempts != 0 || len(state.ChangedFiles) == 0 {
 		t.Fatalf("stale review result: %+v", state)
@@ -475,7 +500,9 @@ func TestFeatureNewDesignNeedsReview(t *testing.T) {
 }
 
 func TestFeatureHeadMoved(t *testing.T) {
+	t.Parallel()
 	t.Run("waiting", func(t *testing.T) {
+		t.Parallel()
 		opts := featureFixture(t, "qa")
 		opts.SingleTurn = true
 		runTestFeature(t, opts, model.FeatureWaitingInput, model.ExitOK)
@@ -488,6 +515,7 @@ func TestFeatureHeadMoved(t *testing.T) {
 		}
 	})
 	t.Run("reviewing", func(t *testing.T) {
+		t.Parallel()
 		opts := featureFixture(t, "review-crash")
 		runTestFeature(t, opts, model.FeatureFailed, model.ExitDrift)
 		gitOK(t, opts.Root, "commit", "--allow-empty", "-m", "docs(feature): add unreviewed")
@@ -497,6 +525,7 @@ func TestFeatureHeadMoved(t *testing.T) {
 		}
 	})
 	t.Run("unsaved commit", func(t *testing.T) {
+		t.Parallel()
 		opts := featureFixture(t, "fallback")
 		done := runTestFeature(t, opts, model.FeatureCompleted, model.ExitOK)
 		interrupted := *done
@@ -585,5 +614,66 @@ func TestFeaturePromptMentionsTestDesign(t *testing.T) {
 	}
 	if !strings.Contains(featureProtocolInstruction, "仕様書（テスト設計を含む）") {
 		t.Errorf("featureProtocolInstruction does not mention the test design:\n%s", featureProtocolInstruction)
+	}
+}
+
+// TestFeaturePromptMentionsTestSizes checks the prompt part of T14 of spec 043.
+func TestFeaturePromptMentionsTestSizes(t *testing.T) {
+	root := filepath.Join("..", "..")
+	for rel, phrases := range map[string][]string{
+		addFeaturePrompt: {"種別（Small／Medium／Large／手動）", "以前の「単体」は多くが Small", "`reifu hook verify --size large`",
+			"`* **テスト**: small`、`medium`、`full`", "`workflow.test_sizes`", "書かなければ `full` と同じ", "`large` は書けない",
+			"最後のフェーズで reifu が回す", "テストの仕組みそのもの"},
+		specReviewPrompt: {"種別（Small／Medium／Large／手動）", "Small になっていないか", "`* **テスト**:`",
+			"Medium のテストを割り当てたフェーズが `small` になっていないか", "いつ・誰が回すか"},
+		reviewPrompt: {"種別どおりの大きさ", "Small のテストが子プロセス・Git・ネットワークを使っていないか", "`testing.Short()`",
+			"`workflow.verify_steps`・`workflow.test_sizes`・`workflow.gate_test_sizes`", "`* **テスト**:`", "検証を弱めていないか"},
+	} {
+		content, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, phrase := range phrases {
+			if !strings.Contains(string(content), phrase) {
+				t.Errorf("%s missing %q", rel, phrase)
+			}
+		}
+		for _, old := range []string{"種別（単体／結合／手動）", "WebSearch", "`Skill`", "TodoWrite"} {
+			if strings.Contains(string(content), old) {
+				t.Errorf("%s contains %q", rel, old)
+			}
+		}
+	}
+}
+
+// TestReifuConfigTestSizes checks the configuration part of T14 of spec 043
+// (§2.12): reifu's own .reifu.jsonc runs its tests through test_sizes, and
+// verify_steps no longer runs go test.
+func TestReifuConfigTestSizes(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", ".reifu.jsonc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config model.ReifuConfig
+	if err := jsonc.Unmarshal(data, &config); err != nil {
+		t.Fatal(err)
+	}
+	want := model.TestSizes{
+		"small":  {{"go", "test", "-short", "-count=1", "./..."}},
+		"medium": {{"go", "test", "-count=1", "./..."}},
+	}
+	if !config.Workflow.TestSizes.Equal(want) {
+		t.Errorf("test_sizes = %q, want %q", config.Workflow.TestSizes, want)
+	}
+	if len(config.Workflow.GateTestSizes) != 0 {
+		t.Errorf("gate_test_sizes = %q, want none", config.Workflow.GateTestSizes)
+	}
+	for _, step := range config.Workflow.VerifySteps {
+		if len(step) >= 2 && step[0] == "go" && step[1] == "test" {
+			t.Errorf("verify_steps still runs %q", step)
+		}
+	}
+	if !strings.Contains(string(data), "仕様 040") {
+		t.Error(".reifu.jsonc lost the reason for -count=1 (spec 040)")
 	}
 }

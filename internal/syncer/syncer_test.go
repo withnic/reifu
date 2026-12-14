@@ -482,3 +482,108 @@ func TestSyncDropsTheRemovedAgyGuardWithoutAMasterChange(t *testing.T) {
 		t.Fatalf("third sync is not a no-op: %+v (%v)", res, err)
 	}
 }
+
+func TestSyncWarnsOnTestSizesChange(t *testing.T) {
+	master := func(command, verifySteps, testSizes string) string {
+		workflow := `"verify_steps": ` + verifySteps
+		if testSizes != "" {
+			workflow += `, "test_sizes": ` + testSizes
+		}
+		return `{
+  "version": 1,
+  "project": {"preset": "go-cli"},
+  "agents": {"targets": ["claude"], "create_missing": true},
+  "permissions": {"allow_commands": [], "deny_commands": [], "deny_paths": []},
+  "hooks": {"verify_command": "` + command + `"},
+  "workflow": {` + workflow + `}
+}
+`
+	}
+	sync := func(t *testing.T, root, data string) string {
+		t.Helper()
+		writeFixture(t, root, MasterPath, data)
+		var warnings bytes.Buffer
+		if _, err := Sync(root, Options{TargetOS: "linux", Warnings: &warnings}); err != nil {
+			t.Fatal(err)
+		}
+		return warnings.String()
+	}
+	const hookWarning = "applying verification hook"
+	vet := `[["go", "vet", "./..."]]`
+	sizes := `{"small": [["go", "test", "-short", "./..."]], "medium": [["go", "test", "./..."]]}`
+
+	t.Run("changes warn", func(t *testing.T) {
+		root := t.TempDir()
+		got := sync(t, root, master("reifu hook verify", vet, sizes))
+		if !strings.Contains(got, ": reifu hook verify [go vet ./...]; tests: small=go test -short ./..., medium=go test ./...\n") {
+			t.Fatalf("first sync: %q", got)
+		}
+		if state := string(readFixture(t, root, StatePath)); !strings.Contains(state, `"applied_test_sizes"`) {
+			t.Fatalf("state without applied_test_sizes: %s", state)
+		}
+		if got := sync(t, root, master("reifu hook verify", vet, sizes)); got != "" {
+			t.Fatalf("unchanged sync warned: %q", got)
+		}
+		// Only the sizes change.
+		got = sync(t, root, master("reifu hook verify", vet, `{"small": [["go", "test", "-short", "./..."]], "medium": [["go", "test", "./..."], ["npm", "test"]]}`))
+		if !strings.Contains(got, "; tests: small=go test -short ./..., medium=go test ./... && npm test\n") {
+			t.Fatalf("changed sizes: %q", got)
+		}
+		// Every configured size in order; no brackets without verify_steps.
+		got = sync(t, root, master("reifu hook verify", `[]`, `{"large": [["go", "test", "-tags", "large", "./..."]], "small": [["go", "test", "-short", "./..."]]}`))
+		if !strings.Contains(got, ": reifu hook verify; tests: small=go test -short ./..., large=go test -tags large ./...\n") {
+			t.Fatalf("no verify steps: %q", got)
+		}
+		got = sync(t, root, master("reifu hook verify", `[]`, ""))
+		if !strings.Contains(got, ": reifu hook verify\n") || strings.Contains(got, "tests:") {
+			t.Fatalf("removed sizes: %q", got)
+		}
+		if state := string(readFixture(t, root, StatePath)); strings.Contains(state, "applied_test_sizes") {
+			t.Fatalf("removed sizes kept in state: %s", state)
+		}
+	})
+	t.Run("empty object equals no key", func(t *testing.T) {
+		root := t.TempDir()
+		if got := sync(t, root, master("reifu hook verify", vet, `{}`)); !strings.Contains(got, hookWarning) {
+			t.Fatalf("first sync: %q", got)
+		}
+		if got := sync(t, root, master("reifu hook verify", vet, `{}`)); got != "" {
+			t.Fatalf("second sync with {} warned: %q", got)
+		}
+		if state := string(readFixture(t, root, StatePath)); strings.Contains(state, "applied_test_sizes") {
+			t.Fatalf("empty sizes saved: %s", state)
+		}
+	})
+	t.Run("old state without the key", func(t *testing.T) {
+		root := t.TempDir()
+		sync(t, root, master("reifu hook verify", vet, ""))
+		// Drop the key the way an older reifu would have written the state.
+		var state map[string]any
+		if err := json.Unmarshal(readFixture(t, root, StatePath), &state); err != nil {
+			t.Fatal(err)
+		}
+		for _, target := range state["targets"].(map[string]any) {
+			delete(target.(map[string]any), "applied_test_sizes")
+		}
+		data, err := json.Marshal(state)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFixture(t, root, StatePath, string(data))
+		for _, testSizes := range []string{"", `{}`} {
+			if got := sync(t, root, master("reifu hook verify", vet, testSizes)); got != "" {
+				t.Fatalf("test_sizes %q against the old state warned: %q", testSizes, got)
+			}
+		}
+	})
+	t.Run("other verify commands save nothing", func(t *testing.T) {
+		root := t.TempDir()
+		got := sync(t, root, master("make check", vet, sizes))
+		if !strings.Contains(got, ": make check\n") || strings.Contains(got, "tests:") {
+			t.Fatalf("other command: %q", got)
+		}
+		if state := string(readFixture(t, root, StatePath)); strings.Contains(state, "applied_test_sizes") {
+			t.Fatalf("sizes saved for another command: %s", state)
+		}
+	})
+}

@@ -88,9 +88,12 @@ type execution struct {
 	implementPath, reviewPath string
 	agySettingsRel            string
 	agySettingsData           []byte
-	// codexScope is the --disable/-c mcp_servers arguments probed once per
-	// execution for the built-in codex (spec 041 §2.2). Never persisted.
-	codexScope []string
+	// codexScope is what was probed once per execution for the built-in codex
+	// (spec 041 §2.2, spec 042 §2.2). Never persisted.
+	codexScope codexScopeResult
+	// codexReadOnlyWarned marks that the spec 042 §2.4 read-only cache warning
+	// was written in this execution.
+	codexReadOnlyWarned bool
 	// promptAdditions holds docs/agents/<agent>.md for agents that have no
 	// project file of their own for it (ADR-015).
 	promptAdditions map[string][]byte
@@ -486,6 +489,8 @@ func (e *execution) prepare() error {
 			return err
 		}
 		e.run.Phases = phases
+		// The selection below deletes from the shared array in place.
+		discovered := slices.Clone(phases)
 		if e.Phase != "" || e.From != "" {
 			i, err := phaseIndex(e.run, firstSet(e.Phase, e.From))
 			if err != nil {
@@ -497,8 +502,15 @@ func (e *execution) prepare() error {
 				e.run.Phases = phases[i:]
 			}
 		}
+		// One decision over every phase file serves both the pending selection
+		// and the last phase check (spec 043 §2.4).
+		warn := e.Diagnostics
+		if e.Force {
+			warn = io.Discard
+		}
+		decisions := decidePhases(e.Root, phaseNames(discovered), e.ledger, warn)
 		if !e.Force {
-			e.selectPendingPhases()
+			e.selectPendingPhases(decisions)
 		}
 		for i := range e.run.Phases {
 			phase := &e.run.Phases[i]
@@ -507,8 +519,13 @@ func (e *execution) prepare() error {
 				return err
 			}
 			phase.ReviewMode, phase.ReviewModeLocked = mode, locked
+			if phase.TestSize, err = phaseTestSize(e.Root, phase.File); err != nil {
+				return err
+			}
 		}
+		markFinalPhase(e.run.Phases, discovered, decisions)
 	}
+	e.warnTestSizes()
 	if e.run.FinalReview && e.run.NoCommit {
 		return fmt.Errorf("--final-review requires Git commits and cannot be combined with --no-commit")
 	}
@@ -579,7 +596,7 @@ func (e *execution) prepare() error {
 	if err := e.prepareAgySettings(); err != nil {
 		return err
 	}
-	pathsToCheck := []string{checkpoint, e.run.RunDir + "/run.json", e.run.RunDir + "/summary.md", ".reifu/run.lock"}
+	pathsToCheck := []string{checkpoint, e.run.RunDir + "/run.json", e.run.RunDir + "/summary.md", e.run.RunDir + "/" + onFinishLogName, ".reifu/run.lock"}
 	if e.agySettingsRel != "" {
 		pathsToCheck = append(pathsToCheck, e.agySettingsRel)
 	}
@@ -647,9 +664,72 @@ func FormatSkippedPhases(names []string) string {
 	return fmt.Sprintf("%s 〜 %s", names[0], names[len(names)-1])
 }
 
-func (e *execution) selectPendingPhases() {
-	names := phaseNames(e.run.Phases)
-	decisions := decidePhases(e.Root, names, e.ledger, e.Diagnostics)
+// phaseTestSize reads the phase file's declared test size (spec 043 §2.3):
+// the first "* **テスト**:" or "* **Tests**:" line before the first "## "
+// heading. No line is "" (the full tests).
+func phaseTestSize(root, file string) (string, error) {
+	body, err := readText(root, file)
+	if err != nil {
+		return "", err
+	}
+	for _, line := range strings.Split(string(body), "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "## ") {
+			break
+		}
+		value, found := strings.CutPrefix(line, "* **テスト**:")
+		if !found {
+			value, found = strings.CutPrefix(line, "* **Tests**:")
+		}
+		if !found {
+			continue
+		}
+		switch value = strings.TrimSpace(value); value {
+		case model.TestSizeSmall, model.TestSizeMedium, model.TestSizeFull:
+			return value, nil
+		case model.TestSizeLarge:
+			return "", fmt.Errorf("%s: test size \"large\" is not run by reifu (use small, medium, or full; describe large tests as manual checks)", file)
+		}
+		return "", fmt.Errorf("%s: invalid test size %q (use small, medium, or full)", file, value)
+	}
+	return "", nil
+}
+
+// markFinalPhase marks the last selected phase when no phase file after it
+// (in discover order) is pending (spec 043 §2.4).
+func markFinalPhase(selected, all []model.PhaseRunRecord, decisions map[string]phaseDecision) {
+	if len(selected) == 0 {
+		return
+	}
+	last := &selected[len(selected)-1]
+	at := slices.IndexFunc(all, func(phase model.PhaseRunRecord) bool { return phase.Name == last.Name })
+	if at < 0 {
+		return
+	}
+	for _, later := range all[at+1:] {
+		if !decisions[strings.ToLower(later.Name)].completed {
+			return
+		}
+	}
+	last.TestSizeFinal = true
+}
+
+// testSizesWarning is shown when phases declare sizes that nothing configures
+// (spec 043 §2.6).
+const testSizesWarning = "warning: phases declare test sizes, but workflow.test_sizes and workflow.gate_test_sizes are empty; every phase runs the full verification"
+
+func (e *execution) warnTestSizes() {
+	if len(e.Config.Workflow.TestSizes) != 0 || len(e.Config.Workflow.GateTestSizes) != 0 {
+		return
+	}
+	if slices.ContainsFunc(e.run.Phases, func(phase model.PhaseRunRecord) bool {
+		return phase.Status != model.PhaseCompleted && phase.EffectiveTestSize() != model.TestSizeFull
+	}) {
+		fmt.Fprintln(e.Diagnostics, testSizesWarning)
+	}
+}
+
+func (e *execution) selectPendingPhases(decisions map[string]phaseDecision) {
 	var skipped []string
 	e.run.Phases = slices.DeleteFunc(e.run.Phases, func(phase model.PhaseRunRecord) bool {
 		if decisions[strings.ToLower(phase.Name)].completed {
@@ -905,7 +985,7 @@ func (e *execution) summary() {
 		fmt.Fprintf(&body, "\nFinal review: [%s](final/final_review.md)\n", e.run.FinalReviewVerdict)
 	}
 	if err := fsx.WriteFileAtomic(e.Root, e.run.RunDir+"/summary.md", []byte(body.String())); err != nil {
-		fmt.Fprintf(e.Progress, "warning: write run summary: %v\n", err)
+		fmt.Fprintf(e.Diagnostics, "warning: write run summary: %v\n", err)
 	}
 }
 

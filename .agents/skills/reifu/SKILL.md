@@ -12,13 +12,13 @@ description: reifu CLI の使い方（機能の設計 reifu feature、フェー�
 | やりたいこと | コマンド |
 | :---- | :---- |
 | 機能を設計してフェーズを作る | `reifu feature --agent <agent> --file <要件.md>`（要件は位置引数でも可） |
-| 作ったフェーズ（未完了のものだけ）を実装・レビューする | `reifu run --agent <agent> --reviewer <agent>` |
+| 作ったフェーズ（未完了のものだけ）を実装・レビューする | `reifu run --agent <agent> --reviewer <agent>`（既定は最終結果のみ。逐次進捗は `--verbose`） |
 | 完了済みのフェーズをやり直す | `reifu run --agent <agent> --reviewer <agent> --phase <name> --force` |
 | 止まったランを続ける | `reifu run --resume`（下の「止まったとき」を見る） |
 | 実行計画だけ見る（エージェントを動かさない） | `--dry-run` を付ける |
 | 実装前に仕様だけレビューする | `reifu spec review --agent <agent> --reviewer <agent>` |
 | フェーズの完了状態を見る | `reifu phase list` |
-| ランの進捗・レビュー結果を見る | `reifu logs` / `reifu logs --review` |
+| ランの進捗・ログ・レビュー結果を見る | `reifu logs` / `reifu logs --run <id> --phase <name>` / `--review` |
 | 実行中の reifu を見る・止める | `reifu ps` / `reifu cancel <id>` |
 | Git ワークツリーを作成・一覧・削除・開く・親同期する | `reifu worktree <add\|list\|remove\|open\|sync-root>` |
 | 設定（`.reifu.jsonc`）を各エージェントへ反映する | `reifu sync`（事前確認は `reifu sync --dry-run`） |
@@ -66,6 +66,16 @@ description: reifu CLI の使い方（機能の設計 reifu feature、フェー�
 
 `--single-turn` を付けると、設計担当が質問した時点で止まる。
 
+## `reifu run` の出力と詳細ログの開き方
+
+* **既定出力（端末・パイプ共通）**: `reifu run` / `reifu run --resume` は子プロセス出力・起動コマンド・進捗・終了フック出力を転送せず、終了時にラン ID・結果・保存先（停止時は該当フェーズ・ステップと参照先）だけを標準出力に出し、標準エラーには警告と短いエラー理由だけを出す。シェル呼び出し時のリダイレクトは不要。
+* **詳細表示**: 従来の逐次進捗と子プロセス出力を標準エラーで見たいときは `--verbose` を付ける（`--verbose --json` は標準出力の JSON を保ちつつ標準エラーに詳細を出す。`--verbose --stream-json` は併用不可）。
+* **停止後に該当ログを開く**:
+  * 実装・修正・ゲートの出力: `reifu logs --run <id> --phase <name>`（または出力の `Details:` のパス）
+  * レビュー本文: `reifu logs --run <id> --phase <name> --review`
+  * 終了フック（`--on-finish`）の出力: `<run_dir>/on_finish.log`
+  * 保存済みのラン状態（詳細エラーを含む）: `reifu logs --run <id> --json` または `<run_dir>/run.json`
+
 ## `--json` の扱い
 
-`--json` のときは標準出力に JSON だけが出る。進捗やログは標準エラーに出るので、標準出力と標準エラーを分けて受け取る。
+`--json` のときは標準出力に JSON だけが出る。`reifu run --json` の標準エラーは通常実行と同じく警告と短いエラー理由だけに絞られ（詳細が要るときは `--verbose --json`）、失敗理由の表示用コピーでは子プロセス出力を除いた短い理由になる（ディスク上の `run.json` には詳細が残る）。他のコマンドや `--verbose` では進捗・警告が標準エラーに出るので、標準出力と標準エラーを分けて受け取る。

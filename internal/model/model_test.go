@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/withnic/reifu/internal/jsonc"
 )
 
 func TestConfigValidation(t *testing.T) {
@@ -289,6 +291,91 @@ func TestRunStateAgentJSON(t *testing.T) {
 		var roundTrip RunState
 		if err := json.Unmarshal(encoded, &roundTrip); err != nil || roundTrip.ReviewRetries != 0 {
 			t.Fatalf("explicit zero retries was lost: %+v (%v)", roundTrip, err)
+		}
+	}
+}
+
+// T1 (spec 042): workflow.cache_dirs validation, loading and the fixed table.
+func TestWorkflowCacheDirsValidate(t *testing.T) {
+	base := ReifuConfig{Version: 1, Project: ProjectMeta{Name: "Example", Preset: "go-cli"}}
+	known := "(known: GOCACHE, GOMODCACHE, GOTMPDIR)"
+	for _, tc := range []struct {
+		name    string
+		dirs    []string
+		wantErr []string
+	}{
+		{name: "omitted"},
+		{name: "empty", dirs: []string{}},
+		{name: "all known names", dirs: []string{"GOCACHE", "GOMODCACHE", "GOTMPDIR"}},
+		{name: "unknown name", dirs: []string{"GOCACHE", "CARGO_HOME"}, wantErr: []string{"workflow.cache_dirs[1]", `unknown cache "CARGO_HOME"`, known}},
+		{name: "case differs", dirs: []string{"gocache"}, wantErr: []string{"workflow.cache_dirs[0]", `unknown cache "gocache"`, known}},
+		{name: "empty string", dirs: []string{""}, wantErr: []string{"workflow.cache_dirs[0]", `unknown cache ""`, known}},
+		{name: "command-like", dirs: []string{"go env GOCACHE"}, wantErr: []string{"workflow.cache_dirs[0]", known}},
+		{name: "duplicate", dirs: []string{"GOCACHE", "GOTMPDIR", "GOCACHE"}, wantErr: []string{"workflow.cache_dirs[2]", `duplicate cache "GOCACHE"`}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := base
+			cfg.Workflow.CacheDirs = tc.dirs
+			err := cfg.Validate()
+			if len(tc.wantErr) == 0 {
+				if err != nil {
+					t.Fatalf("Validate() = %v", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatal("Validate() = nil, want an error")
+			}
+			for _, want := range tc.wantErr {
+				if !strings.Contains(err.Error(), want) {
+					t.Fatalf("error %q does not contain %q", err, want)
+				}
+			}
+		})
+	}
+
+	// Non-string elements stop at loading (Go's JSON type error); the
+	// wording is not compared.
+	for _, src := range []string{
+		`{"version": 1, "workflow": {"cache_dirs": [{"name": "GOCACHE", "command": ["sh", "-c", "x"]}]}}`,
+		`{"version": 1, "workflow": {"cache_dirs": [1]}}`,
+	} {
+		var cfg ReifuConfig
+		if err := jsonc.Unmarshal([]byte(src), &cfg); err == nil {
+			t.Fatalf("loading %s succeeded: %+v", src, cfg.Workflow.CacheDirs)
+		}
+	}
+
+	data, err := json.Marshal(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "cache_dirs") {
+		t.Fatalf("omitted cache_dirs was written: %s", data)
+	}
+	withDirs := base
+	withDirs.Workflow.CacheDirs = []string{"GOMODCACHE", "GOCACHE"}
+	data, err = json.Marshal(withDirs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back ReifuConfig
+	if err := json.Unmarshal(data, &back); err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(back.Workflow.CacheDirs) != "[GOMODCACHE GOCACHE]" {
+		t.Fatalf("round trip = %q", back.Workflow.CacheDirs)
+	}
+
+	if names := CacheDirNames(); fmt.Sprint(names) != "[GOCACHE GOMODCACHE GOTMPDIR]" {
+		t.Fatalf("table names = %q", names)
+	}
+	for name, probe := range CacheDirProbes {
+		if fmt.Sprint(probe.Command) != fmt.Sprint([]string{"go", "env", name}) {
+			t.Fatalf("%s command = %q", name, probe.Command)
+		}
+		if fmt.Sprint(probe.Env) != "[GOTOOLCHAIN=local]" {
+			t.Fatalf("%s env = %q", name, probe.Env)
 		}
 	}
 }

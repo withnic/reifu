@@ -160,12 +160,10 @@ func TestMatchProtectedPaths(t *testing.T) {
 func factsRepo(t *testing.T, files map[string]string) (string, string) {
 	t.Helper()
 	root := t.TempDir()
-	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(root, "absent-git-config"))
-	gitOK(t, root, "init")
-	gitOK(t, root, "config", "user.name", "Facts Test")
-	gitOK(t, root, "config", "user.email", "facts@example.invalid")
-	gitOK(t, root, "config", "core.autocrlf", "false")
+	t.Cleanup(func() { makeWritable(filepath.Join(root, ".git")) })
+	copyGitTemplate(t, "facts-empty", root, func(dir string) error {
+		return initEmptyGitTemplate(dir, "Facts Test", "facts@example.invalid")
+	})
 	for name, body := range files {
 		put(t, root, name, body)
 	}

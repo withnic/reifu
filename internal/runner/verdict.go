@@ -75,6 +75,15 @@ func (e *ReviewFailedError) Error() string {
 	return msg + "; see " + e.Report
 }
 
+// ShortError omits the excerpted reviewer body while preserving verdict and report path.
+func (e *ReviewFailedError) ShortError() string {
+	msg := fmt.Sprintf("the review did not pass (verdict: %s)", e.Verdict)
+	if e.Verdict == VerdictNone {
+		msg += "; the reviewer wrote no REIFU_REVIEW line"
+	}
+	return msg + "; see " + e.Report
+}
+
 // ImplementIncompleteError stops a phase whose implementer reported it unfinished.
 type ImplementIncompleteError struct {
 	Reason, Log string
@@ -86,6 +95,11 @@ func (e *ImplementIncompleteError) Error() string {
 		msg += ": " + e.Reason
 	}
 	return msg + "; see " + e.Log
+}
+
+// ShortError omits the excerpted implementer response while preserving the log path.
+func (e *ImplementIncompleteError) ShortError() string {
+	return "the implementer reported the phase incomplete (REIFU_IMPLEMENT: incomplete); see " + e.Log
 }
 
 // markerValue returns the value after key when line is a report line. Quotes,
