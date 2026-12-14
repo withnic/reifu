@@ -14,10 +14,11 @@ import (
 )
 
 const (
-	specsDir         = "docs/specs"
-	addFeaturePrompt = "prompts/add_feature.md"
-	specReviewPrompt = "prompts/spec_review.md"
-	featurePlanStep  = "plan"
+	specsDir                 = "docs/specs"
+	addFeaturePrompt         = "prompts/add_feature.md"
+	specReviewPrompt         = "prompts/spec_review.md"
+	featurePlanStep          = "plan"
+	maxFeatureInventoryItems = 10
 )
 
 const featureProtocolInstruction = `
@@ -50,21 +51,30 @@ func featureInventory(root, dir string, width int) (string, error) {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return "", fmt.Errorf("list %s: %w", dir, err)
 	}
-	var b strings.Builder
+	var names []string
 	maxNumber := 0
-	fmt.Fprintf(&b, "\n### %s\n", dir)
 	for _, entry := range entries {
 		name := entry.Name()
 		if !entry.Type().IsRegular() || !strings.HasSuffix(name, ".md") {
 			continue
 		}
-		fmt.Fprintf(&b, "- %q\n", name)
+		names = append(names, name)
 		prefix, _, ok := strings.Cut(name, "_")
 		if ok {
 			if n, err := strconv.Atoi(prefix); err == nil && n > maxNumber && n < int(^uint(0)>>1) {
 				maxNumber = n
 			}
 		}
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "\n### %s\n", dir)
+	if len(names) > maxFeatureInventoryItems {
+		omitted := len(names) - maxFeatureInventoryItems
+		fmt.Fprintf(&b, "（ほか %d 件は省略。必要ならこのディレクトリか README.md を確認）\n", omitted)
+		names = names[omitted:]
+	}
+	for _, name := range names {
+		fmt.Fprintf(&b, "- %q\n", name)
 	}
 	fmt.Fprintf(&b, "\n次の連番: %0*d\n", width, maxNumber+1)
 	return b.String(), nil

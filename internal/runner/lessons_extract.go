@@ -137,11 +137,13 @@ func runLessonsJobs(ctx context.Context, opts LessonsExtractOptions, result *mod
 	e.run.NoReview = true
 	// One placeholder phase per job makes the shared progress lines read [1/2].
 	e.run.Phases = make([]model.PhaseRunRecord, len(jobs))
+	defer func() {
+		if text := strings.TrimSpace(warnings.String()); text != "" {
+			result.Warnings = strings.Split(text, "\n")
+		}
+	}()
 	e.checkCodexTrust()
 	e.checkAgentTrust()
-	if text := strings.TrimSpace(warnings.String()); text != "" {
-		result.Warnings = strings.Split(text, "\n")
-	}
 	if err := e.checkLimits(); err != nil {
 		return err
 	}
@@ -306,6 +308,7 @@ func (e *execution) extractLessonJob(ctx context.Context, i int, job lessonsJob,
 	if changed != (marker == "done") || (changed && after.raw == nil) {
 		return false, fmt.Errorf("extract %s: REIFU_LESSONS marker does not match the file update", job.kind.name)
 	}
+	warnLargeLessons(e.Diagnostics, job.kind.file, len(after.raw))
 	return changed, nil
 }
 

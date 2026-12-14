@@ -677,3 +677,67 @@ func TestReifuConfigTestSizes(t *testing.T) {
 		t.Error(".reifu.jsonc lost the reason for -count=1 (spec 040)")
 	}
 }
+
+// TestFeatureInventoryBounds checks T1 of spec 046: featureInventory lists all
+// files up to maxFeatureInventoryItems, caps longer directories to the last 10
+// entries with an omission notice, and still computes the next number from all
+// matching files.
+func TestFeatureInventoryBounds(t *testing.T) {
+	t.Parallel()
+
+	t.Run("missing", func(t *testing.T) {
+		t.Parallel()
+		got, err := featureInventory(t.TempDir(), specsDir, 3)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(got, "省略") || !strings.Contains(got, "次の連番: 001") {
+			t.Fatalf("unexpected inventory:\n%s", got)
+		}
+	})
+
+	t.Run("exactly_ten", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		for i := 1; i <= maxFeatureInventoryItems; i++ {
+			put(t, root, fmt.Sprintf("%s/%03d_spec.md", specsDir, i), "# spec\n")
+		}
+		got, err := featureInventory(root, specsDir, 3)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(got, "省略") {
+			t.Fatalf("unexpected omission notice for 10 items:\n%s", got)
+		}
+		requireContains(t, got, `"001_spec.md"`, `"010_spec.md"`, "次の連番: 011")
+	})
+
+	t.Run("over_limit_and_out_of_order_max", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		// "100_legacy.md" sorts between "09_phase.md" and "10_phase.md", so it
+		// falls into the omitted prefix among 21 files while still determining
+		// the next sequence number.
+		for i := 1; i <= 20; i++ {
+			put(t, root, fmt.Sprintf("%s/%02d_phase.md", phasesDir, i), "# phase\n")
+		}
+		put(t, root, phasesDir+"/100_legacy.md", "# legacy\n")
+		put(t, root, phasesDir+"/notes.txt", "ignored\n")
+
+		got, err := featureInventory(root, phasesDir, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		requireContains(t, got,
+			"（ほか 11 件は省略。必要ならこのディレクトリか README.md を確認）",
+			`"11_phase.md"`,
+			`"20_phase.md"`,
+			"次の連番: 101",
+		)
+		for _, omitted := range []string{`"01_phase.md"`, `"10_phase.md"`, `"100_legacy.md"`, `"notes.txt"`} {
+			if strings.Contains(got, omitted) {
+				t.Errorf("inventory should omit %s:\n%s", omitted, got)
+			}
+		}
+	})
+}

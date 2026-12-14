@@ -710,7 +710,7 @@ func (f *featureExecution) design(ctx context.Context) error {
 
 func (f *featureExecution) featureAgent(ctx context.Context, step string, attempt int, log, prompt, instruction string) (*agentAnswer, error) {
 	s := &f.session
-	input, err := withLessons(f.Root, specLessons, []byte(prompt), step == reviewFixStep || (step == reviewStep && s.ReviewFix))
+	input, err := f.withLessons(specLessons, []byte(prompt), step == reviewFixStep || (step == reviewStep && s.ReviewFix))
 	if err != nil {
 		return nil, err
 	}
