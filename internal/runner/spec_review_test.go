@@ -27,19 +27,28 @@ const (
 
 func specReviewFixture(t *testing.T) SpecReviewOptions {
 	t.Helper()
-	base, _ := fixture(t, true)
+	base, _ := fixtureFromTemplate(t, "spec-review", func(dir string) error {
+		for _, f := range []struct{ rel, body string }{
+			{"prompts/phases/01_alpha.md", specReviewBeta + " " + specReviewAlpha + " " + specReviewAlpha + " docs/specs/README.md docs/specs/missing.md\n"},
+			{"prompts/phases/02_beta.md", specReviewBeta + "\n"},
+			{specReviewAlpha, "Alpha\n"},
+			{specReviewBeta, "Beta\n"},
+			{"docs/specs/README.md", "Index\n"},
+			{specReviewDesign, "Design\n"},
+		} {
+			if err := writeTemplateFile(dir, f.rel, f.body); err != nil {
+				return err
+			}
+		}
+		if err := runTemplateGit(dir, "add", "."); err != nil {
+			return err
+		}
+		return runTemplateGit(dir, "commit", "-m", "add specification fixtures")
+	})
 	t.Setenv("REIFU_SPEC_REVIEW_HELPER", "1")
 	for name, argv := range base.Config.Runner.Agents {
 		base.Config.Runner.Agents[name] = []string{argv[0], "-test.run=^TestHelperSpecReviewAgent$", "--", name}
 	}
-	put(t, base.Root, "prompts/phases/01_alpha.md", specReviewBeta+" "+specReviewAlpha+" "+specReviewAlpha+" docs/specs/README.md docs/specs/missing.md\n")
-	put(t, base.Root, "prompts/phases/02_beta.md", specReviewBeta+"\n")
-	put(t, base.Root, specReviewAlpha, "Alpha\n")
-	put(t, base.Root, specReviewBeta, "Beta\n")
-	put(t, base.Root, "docs/specs/README.md", "Index\n")
-	put(t, base.Root, specReviewDesign, "Design\n")
-	gitOK(t, base.Root, "add", ".")
-	gitOK(t, base.Root, "commit", "-m", "add specification fixtures")
 	return SpecReviewOptions{Root: base.Root, Config: base.Config, Timeout: base.Timeout, Progress: io.Discard}
 }
 

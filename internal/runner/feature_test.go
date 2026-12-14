@@ -125,18 +125,30 @@ func testFeatureSecret() string { return "ghp_" + strings.Repeat("A1", 18) }
 
 func featureFixture(t *testing.T, mode string) FeatureOptions {
 	t.Helper()
-	base, _ := fixture(t, true)
+	var base Options
+	if mode == "qa" {
+		base, _ = fixtureFromTemplate(t, "feature-qa", func(dir string) error {
+			for _, f := range []struct{ rel, body string }{
+				{addFeaturePrompt, "Custom design guide\n"},
+				{specReviewPrompt, "Custom specification criterion\n"},
+				{"docs/specs/006_existing.md", "Existing spec\n"},
+			} {
+				if err := writeTemplateFile(dir, f.rel, f.body); err != nil {
+					return err
+				}
+			}
+			if err := runTemplateGit(dir, "add", "docs", "prompts"); err != nil {
+				return err
+			}
+			return runTemplateGit(dir, "commit", "-m", "add feature fixtures")
+		})
+	} else {
+		base, _ = fixture(t, true)
+	}
 	t.Setenv("REIFU_FEATURE_HELPER", "1")
 	t.Setenv("REIFU_FEATURE_MODE", mode)
 	for name, argv := range base.Config.Runner.Agents {
 		base.Config.Runner.Agents[name] = []string{argv[0], "-test.run=^TestHelperFeatureAgent$"}
-	}
-	if mode == "qa" {
-		put(t, base.Root, addFeaturePrompt, "Custom design guide\n")
-		put(t, base.Root, specReviewPrompt, "Custom specification criterion\n")
-		put(t, base.Root, "docs/specs/006_existing.md", "Existing spec\n")
-		gitOK(t, base.Root, "add", "docs", "prompts")
-		gitOK(t, base.Root, "commit", "-m", "add feature fixtures")
 	}
 	return FeatureOptions{Root: base.Root, Config: base.Config, Request: "test feature request", Timeout: base.Timeout, Progress: io.Discard}
 }

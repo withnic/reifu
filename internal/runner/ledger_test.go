@@ -567,12 +567,13 @@ func TestPhaseMarkAndListEdgeCases(t *testing.T) {
 
 	t.Run("unborn git repo commits only the ledger and preserves other staged files", func(t *testing.T) {
 		root := t.TempDir()
+		t.Cleanup(func() { makeWritable(filepath.Join(root, ".git")) })
 		t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 		t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(root, "absent-git-config"))
+		copyGitTemplate(t, "runner-empty", root, func(dir string) error {
+			return initEmptyGitTemplate(dir, "Runner Test", "runner@example.invalid")
+		})
 		writePhaseFiles(t, root, "01_alpha")
-		gitOK(t, root, "init")
-		gitOK(t, root, "config", "user.name", "Runner Test")
-		gitOK(t, root, "config", "user.email", "runner@example.invalid")
 		put(t, root, "staged.txt", "staged\n")
 		gitOK(t, root, "add", "staged.txt")
 

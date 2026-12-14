@@ -336,25 +336,40 @@ func skipMedium(t *testing.T) {
 // uses it is Medium.
 func fixture(t *testing.T, withGit bool) (Options, *bytes.Buffer) {
 	t.Helper()
+	if !withGit {
+		skipMedium(t)
+		t.Setenv("CODEX_HOME", t.TempDir())
+		t.Setenv("REIFU_HELPER_AGENT", "1")
+		t.Setenv("REIFU_HELPER_MODE", "")
+		root := t.TempDir()
+		put(t, root, "prompts/phases/02_beta.md", "02_beta\n")
+		put(t, root, "prompts/phases/01_alpha.md", "01_alpha\n")
+		put(t, root, reviewPrompt, "review instructions\n")
+		return fixtureOptions(t, root, false)
+	}
+	return fixtureFromTemplate(t, "fixture", nil)
+}
+
+func fixtureFromTemplate(t *testing.T, templateKey string, derive func(dir string) error) (Options, *bytes.Buffer) {
+	t.Helper()
 	skipMedium(t)
 	t.Setenv("CODEX_HOME", t.TempDir())
 	t.Setenv("REIFU_HELPER_AGENT", "1")
 	t.Setenv("REIFU_HELPER_MODE", "")
 	root := t.TempDir()
-	put(t, root, "prompts/phases/02_beta.md", "02_beta\n")
-	put(t, root, "prompts/phases/01_alpha.md", "01_alpha\n")
-	put(t, root, reviewPrompt, "review instructions\n")
-	if withGit {
-		t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-		t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(root, "absent-git-config"))
-		gitOK(t, root, "init")
-		gitOK(t, root, "config", "user.name", "Runner Test")
-		gitOK(t, root, "config", "user.email", "runner@example.invalid")
-		gitOK(t, root, "config", "core.autocrlf", "false")
-		put(t, root, ".gitignore", "")
-		gitOK(t, root, "add", ".")
-		gitOK(t, root, "commit", "-m", "initial")
+	t.Cleanup(func() { makeWritable(filepath.Join(root, ".git")) })
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(root, "absent-git-config"))
+	if derive == nil {
+		copyGitTemplate(t, templateKey, root, initBaseFixtureTemplate)
+	} else {
+		copyBaseDerivedGitTemplate(t, templateKey, root, derive)
 	}
+	return fixtureOptions(t, root, true)
+}
+
+func fixtureOptions(t *testing.T, root string, withGit bool) (Options, *bytes.Buffer) {
+	t.Helper()
 	exe, err := filepath.Abs(os.Args[0])
 	if err != nil {
 		t.Fatal(err)
@@ -1943,22 +1958,27 @@ func TestHelperReviewModeAgent(t *testing.T) {
 // review mode helper as both agents. It returns the diagnostics and the call log.
 func reviewModeFixture(t *testing.T, phases map[string]string) (Options, *bytes.Buffer, string) {
 	t.Helper()
-	opts, _ := fixture(t, true)
+	opts, _ := fixtureFromTemplate(t, phasesTemplateKey("review-mode", phases), func(dir string) error {
+		for _, name := range []string{"01_alpha.md", "02_beta.md"} {
+			if err := os.Remove(filepath.Join(dir, phasesDir, name)); err != nil {
+				return err
+			}
+		}
+		for name, body := range phases {
+			if err := writeTemplateFile(dir, phasesDir+"/"+name+".md", name+"\n"+body); err != nil {
+				return err
+			}
+		}
+		if err := runTemplateGit(dir, "add", "-A"); err != nil {
+			return err
+		}
+		return runTemplateGit(dir, "commit", "-m", "phases")
+	})
 	t.Setenv("REIFU_RM_HELPER", "1")
 	log := filepath.Join(t.TempDir(), "calls.log")
 	t.Setenv("REIFU_RM_LOG", log)
 	t.Setenv("REIFU_RM_VERDICT", "")
 	t.Setenv("REIFU_RM_INCOMPLETE", "")
-	for _, name := range []string{"01_alpha.md", "02_beta.md"} {
-		if err := os.Remove(filepath.Join(opts.Root, phasesDir, name)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for name, body := range phases {
-		put(t, opts.Root, phasesDir+"/"+name+".md", name+"\n"+body)
-	}
-	gitOK(t, opts.Root, "add", "-A")
-	gitOK(t, opts.Root, "commit", "-m", "phases")
 	exe, err := filepath.Abs(os.Args[0])
 	if err != nil {
 		t.Fatal(err)
