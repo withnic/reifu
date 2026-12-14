@@ -323,9 +323,21 @@ func put(t *testing.T, root, name, body string) {
 	}
 }
 
-func fixture(t *testing.T, withGit bool) (Options, *bytes.Buffer) {
-	t.Setenv("CODEX_HOME", t.TempDir())
+// skipMedium skips a Medium test (spec 043 §2.12): one that starts a child
+// process (Git, the helper agent built from this test binary, a shell).
+func skipMedium(t *testing.T) {
 	t.Helper()
+	if testing.Short() {
+		t.Skip("medium: starts processes")
+	}
+}
+
+// fixture prepares the helper agents (this test binary), so every test that
+// uses it is Medium.
+func fixture(t *testing.T, withGit bool) (Options, *bytes.Buffer) {
+	t.Helper()
+	skipMedium(t)
+	t.Setenv("CODEX_HOME", t.TempDir())
 	t.Setenv("REIFU_HELPER_AGENT", "1")
 	t.Setenv("REIFU_HELPER_MODE", "")
 	root := t.TempDir()
@@ -360,6 +372,7 @@ func fixture(t *testing.T, withGit bool) (Options, *bytes.Buffer) {
 
 func gitOK(t *testing.T, root string, args ...string) string {
 	t.Helper()
+	skipMedium(t)
 	out, err := git(context.Background(), root, args...)
 	if err != nil {
 		t.Fatal(err)
@@ -1062,6 +1075,7 @@ func directoryLink(t *testing.T, target, path string) {
 		if runtime.GOOS != "windows" || !errors.Is(err, syscall.Errno(1314)) {
 			t.Fatal(err)
 		}
+		skipMedium(t) // a junction starts cmd.exe
 		output, err := exec.Command("cmd.exe", "/d", "/c", "mklink", "/J", path, target).CombinedOutput()
 		if err != nil {
 			t.Fatalf("create junction: %v (%s)", err, output)
@@ -2020,6 +2034,7 @@ func testSizeFixture(t *testing.T, phases map[string]string) (Options, *bytes.Bu
 // once gate-ok exists.
 func helperGate(t *testing.T, tag string) []string {
 	t.Helper()
+	skipMedium(t)
 	exe, err := filepath.Abs(os.Args[0])
 	if err != nil {
 		t.Fatal(err)

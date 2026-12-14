@@ -28,6 +28,15 @@ func writeVerifyFile(t *testing.T, path, content string, mode os.FileMode) {
 	}
 }
 
+// skipMedium skips a Medium test (spec 043 §2.12): one that starts a child
+// process (Git, a shell, a built binary).
+func skipMedium(t *testing.T) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("medium: starts processes")
+	}
+}
+
 func makeOutsideRedirect(t *testing.T, targetDir, targetFile, linkPath string) {
 	t.Helper()
 	err := os.Symlink(targetFile, linkPath)
@@ -37,6 +46,7 @@ func makeOutsideRedirect(t *testing.T, targetDir, targetFile, linkPath string) {
 	if runtime.GOOS != "windows" || !errors.Is(err, syscall.Errno(1314)) {
 		t.Fatal(err)
 	}
+	skipMedium(t) // a junction starts cmd.exe
 	cmd := exec.Command("cmd.exe", "/d", "/c", "mklink", "/J", linkPath, targetDir)
 	if out, jerr := cmd.CombinedOutput(); jerr != nil {
 		t.Fatalf("create junction: %v (%s)", jerr, out)
@@ -169,6 +179,7 @@ func TestResolveVerifyCommand(t *testing.T) {
 }
 
 func TestHookVerifyRelativeWrapperExecution(t *testing.T) {
+	skipMedium(t)
 	t.Run("executes project wrapper from another working directory", func(t *testing.T) {
 		root := t.TempDir()
 		otherDir := t.TempDir()
@@ -312,6 +323,7 @@ type skipProject struct {
 // committed repository whose tracked.txt says "orig".
 func newSkipProject(t *testing.T, git bool, config func(*model.ReifuConfig)) *skipProject {
 	t.Helper()
+	skipMedium(t)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv(verifyForceEnv, "")
@@ -648,6 +660,7 @@ type sizeProject struct {
 // and a configuration whose steps call it.
 func newSizeProject(t *testing.T, config func(*model.ReifuConfig)) *sizeProject {
 	t.Helper()
+	skipMedium(t)
 	t.Setenv(model.TestSizeEnv, "")
 	t.Setenv(verifyForceEnv, "")
 	t.Setenv("UV_NO_SYNC", "")

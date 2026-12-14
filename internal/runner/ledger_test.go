@@ -603,6 +603,7 @@ func TestPhaseMarkAndListEdgeCases(t *testing.T) {
 			if runtime.GOOS != "windows" || !errors.Is(err, syscall.Errno(1314)) {
 				t.Fatal(err)
 			}
+			skipMedium(t) // a junction starts cmd.exe
 			cmd := exec.Command("cmd.exe", "/d", "/c", "mklink", "/J", link, outside)
 			if out, jErr := cmd.CombinedOutput(); jErr != nil {
 				t.Fatalf("create junction: %v (%s)", jErr, out)

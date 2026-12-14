@@ -292,6 +292,7 @@ func TestLimitedBuffer(t *testing.T) {
 // replacement) and as "implement" otherwise.
 func fakeCodexOnPath(t *testing.T) (dir string) {
 	t.Helper()
+	skipMedium(t)
 	dir = t.TempDir()
 	exe, err := filepath.Abs(os.Args[0])
 	if err != nil {

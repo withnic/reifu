@@ -191,6 +191,7 @@ func TestDenialAdviceSplitsToolsAndCommands(t *testing.T) {
 }
 
 func TestClaudeStreamRun(t *testing.T) {
+	skipMedium(t)
 	exe, err := filepath.Abs(os.Args[0])
 	if err != nil {
 		t.Fatal(err)

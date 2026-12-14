@@ -106,6 +106,7 @@ func TestLessonsAgentProcess(t *testing.T) {
 
 func lessonsCLI(t *testing.T, withGit bool) cliTest {
 	t.Helper()
+	skipMedium(t)
 	t.Setenv("REIFU_CLI_TEST_AGENT", "1")
 	t.Setenv("CODEX_HOME", t.TempDir())
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")

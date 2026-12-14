@@ -39,8 +39,18 @@ type fixture struct {
 	root, main, hub string
 }
 
+// skipMedium skips a Medium test (spec 043 §2.12): one that starts a child
+// process (Git, a shell, the hook built from this test binary).
+func skipMedium(t *testing.T) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("medium: starts processes")
+	}
+}
+
 func gitFixture(t *testing.T, bare bool) fixture {
 	t.Helper()
+	skipMedium(t)
 	root, err := sysenv.ResolvePath(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -69,6 +79,7 @@ func gitFixture(t *testing.T, bare bool) fixture {
 
 func gitTest(t *testing.T, dir string, args ...string) string {
 	t.Helper()
+	skipMedium(t)
 	out, err := git(context.Background(), dir, args...)
 	if err != nil {
 		t.Fatal(err)

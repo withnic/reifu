@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/withnic/reifu/internal/fsx"
+	"github.com/withnic/reifu/internal/jsonc"
 	"github.com/withnic/reifu/internal/limits"
 	"github.com/withnic/reifu/internal/model"
 )
@@ -617,5 +618,37 @@ func TestFeaturePromptMentionsTestSizes(t *testing.T) {
 				t.Errorf("%s contains %q", rel, old)
 			}
 		}
+	}
+}
+
+// TestReifuConfigTestSizes checks the configuration part of T14 of spec 043
+// (§2.12): reifu's own .reifu.jsonc runs its tests through test_sizes, and
+// verify_steps no longer runs go test.
+func TestReifuConfigTestSizes(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", ".reifu.jsonc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config model.ReifuConfig
+	if err := jsonc.Unmarshal(data, &config); err != nil {
+		t.Fatal(err)
+	}
+	want := model.TestSizes{
+		"small":  {{"go", "test", "-short", "-count=1", "./..."}},
+		"medium": {{"go", "test", "-count=1", "./..."}},
+	}
+	if !config.Workflow.TestSizes.Equal(want) {
+		t.Errorf("test_sizes = %q, want %q", config.Workflow.TestSizes, want)
+	}
+	if len(config.Workflow.GateTestSizes) != 0 {
+		t.Errorf("gate_test_sizes = %q, want none", config.Workflow.GateTestSizes)
+	}
+	for _, step := range config.Workflow.VerifySteps {
+		if len(step) >= 2 && step[0] == "go" && step[1] == "test" {
+			t.Errorf("verify_steps still runs %q", step)
+		}
+	}
+	if !strings.Contains(string(data), "仕様 040") {
+		t.Error(".reifu.jsonc lost the reason for -count=1 (spec 040)")
 	}
 }

@@ -88,6 +88,7 @@ func finishInvocation(exe, capture string) string {
 
 func startFinishCLI(t *testing.T, dir, stdout, envCommand string, args ...string) (*exec.Cmd, io.WriteCloser, string) {
 	t.Helper()
+	skipMedium(t)
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

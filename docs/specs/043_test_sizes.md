@@ -308,6 +308,17 @@
 4. 確かめられたパッケージと、`PATH` によらない起動（Windows の `ComSpec`・絶対パス）など確かめられなかった起動の種類を記録する。
 5. 結果を本節の下に書く。縮み幅が小さくても失敗にはしない（§1 の見込み）。
 
+**結果（Phase 59・Windows 11・2026-12-14）**
+
+* **`PATH` を空にした確かめ方**（`PATH` を空の一時ディレクトリだけにし、`C:\Program Files\Go\bin\go.exe` を絶対パスで指定、`CGO_ENABLED=0 go test -short -count=1 -json ./...`）: 失敗 0、所要約 32 秒。`"Action":"skip"` は 372 件で、そのうち 365 件が `medium: starts processes`（`cmd/reifu` 87・`internal/runner` 226・`internal/app` 27・`internal/worktree` 11・`internal/verifycache` 9・`internal/fsx` 3・`internal/agenttrust` 1・`internal/sysenv` 1）。残りの 7 件は Windows でシンボリックリンクの権限がない・ディレクトリを書き込み不可にできないことによる既存の飛ばし（`-short` によらない）。実行ファイルが見つからないことを理由に飛んだテストはなかった。
+* **通常の `PATH` の `go test -short -count=1 ./...`**: 全体 34.4 秒（`cmd/reifu` 33.2 秒・`internal/runner` 5.0 秒・`internal/app` 0.8 秒・`internal/worktree` 1.1 秒・`internal/verifycache` 1.1 秒）。`cmd/reifu` は Small のテスト（1 プロセスの中で一時ディレクトリに `init`・`sync`・`preset apply` を回すもの。1 件 0.5〜1.5 秒）が多く、パッケージの時間の大半はこれら。
+* **全体（`go run ./cmd/reifu hook verify --force`。`medium` ＝ `go test -count=1 ./...`）**: 4 分 10 秒（`internal/runner` 245.2 秒・`cmd/reifu` 140.4 秒・`internal/app` 28.9 秒・`internal/worktree` 17.6 秒・`internal/verifycache` 15.0 秒）。Small だけなら全体の約 1/7。
+* **確かめられた範囲**: Go の全 18 パッケージ（テストのあるもの）。`PATH` から探して起動し、見つからないと失敗または飛ばしになる子プロセス（`git`・`sh`・`cmd`・`go`・偽のエージェントを `PATH` に置くもの・`exec.LookPath` を通すもの）はすべて `-short` で起動しない。
+* **確かめられなかった起動の種類**:
+  * `PATH` によらず起動できるもの: テストの実行ファイル自身（`os.Args[0]`・`os.Executable()`）を絶対パスで起動するもの、Windows の `ComSpec`（`sysenv` の `command_windows.go`）、`SystemRoot` からの絶対パスで起動する `taskkill`（`process_windows.go`）、`cmd.exe` の `mklink /J`（ジャンクション。Windows はカレントディレクトリと System32 からも探す）。これらは目視で補助関数に Medium を入れた（`startFinishCLI`・`installFakeUV`・`helperGate`・`fakeCodexOnPath`・`TestClaudeStreamRun`・`TestKillDescendantsTerminatesGrandchildren`・各パッケージのジャンクションの補助）が、この方法では漏れを検出できない。
+  * 実行ファイルが見つからないエラーを無視するベストエフォートの `git` 判定: `agenttrust.ClaudeWorktreeKey`（`reifu status`・`reifu trust`・`internal/agenttrust` の Claude のテストから呼ばれる）と `runner.InspectStatus` 内の `IsGitRepo`（`reifu status --json`・`internal/runner` のログ／台帳のテストから呼ばれる）。空の `PATH` では `exec.ErrNotFound` を「Git リポジトリではない」として扱うため失敗せず、通常の `PATH` では一時ディレクトリに対しても `git rev-parse` を試みる。Git リポジトリを前提としないテスト自体は Small のまま残した。
+  * 仕様の一覧にない本番コードの起動として `internal/runner/codex_cache_dirs.go`（Codex のキャッシュディレクトリの確かめ。`exec.Command`・`sysenv.PrepareCommand`）が増えていた。これを呼ぶテスト（`TestCodexCacheDirsProbe` など）は `LookPath` と起動を偽物に差し替えるか Medium の補助（`fixture`・`fakeCodexOnPath`）を通るため、`-short` では起動しない（空の `PATH` でも失敗なし）。
+
 ### M2（実際のエージェント）
 
 1. 一時的な go-cli のプロジェクト（`reifu new`。本仕様の reifu を PATH の先頭に置く）で、`testing.Short()` で飛ぶ Medium のテストを 1 つ、Small のテストを 1 つ用意して最初のコミットを済ませる。

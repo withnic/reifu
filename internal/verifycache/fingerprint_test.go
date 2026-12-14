@@ -16,8 +16,18 @@ import (
 	"github.com/withnic/reifu/internal/scan"
 )
 
+// skipMedium skips a Medium test (spec 043 §2.12): one that starts a child
+// process (Git, a shell, a built binary).
+func skipMedium(t *testing.T) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("medium: starts processes")
+	}
+}
+
 func runCmd(t *testing.T, dir string, name string, args ...string) string {
 	t.Helper()
+	skipMedium(t)
 	cmd := exec.Command(name, args...)
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
@@ -106,6 +116,7 @@ func dirLink(t *testing.T, target, link string) {
 		return
 	}
 	if runtime.GOOS == "windows" {
+		skipMedium(t) // a junction starts cmd.exe
 		if out, err := exec.Command("cmd.exe", "/d", "/c", "mklink", "/J", link, target).CombinedOutput(); err == nil {
 			return
 		} else {

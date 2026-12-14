@@ -322,6 +322,15 @@ func assertNoTemps(t *testing.T, root string) {
 	}
 }
 
+// skipMedium skips a Medium test (spec 043 §2.12): one that starts a child
+// process (here, cmd.exe for a junction).
+func skipMedium(t *testing.T) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("medium: starts processes")
+	}
+}
+
 func makeDirectoryLink(t *testing.T, target, link string) {
 	t.Helper()
 	err := os.Symlink(target, link)
@@ -333,6 +342,7 @@ func makeDirectoryLink(t *testing.T, target, link string) {
 	}
 	// Creating a junction does not require the Windows symlink privilege.
 	// Both exercise the filesystem boundary with real redirections.
+	skipMedium(t)
 	cmd := exec.Command("cmd.exe", "/d", "/c", "mklink", "/J", link, target)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("create junction: %v (%s)", err, output)
@@ -518,6 +528,7 @@ func TestValidateExternalWritableDir(t *testing.T) {
 				if runtime.GOOS != "windows" {
 					t.Skipf("cannot create a symlink: %v", err)
 				}
+				skipMedium(t) // a junction starts cmd
 				if out, jerr := exec.Command("cmd", "/c", "mklink", "/J", path, link.target).CombinedOutput(); jerr != nil {
 					t.Skipf("cannot create a symlink or junction: %v: %s", jerr, out)
 				}

@@ -211,8 +211,20 @@ func TestPhaseAgentProcess(t *testing.T) {
 	os.Exit(0)
 }
 
+// skipMedium skips a Medium test (spec 043 §2.12): one that starts a child
+// process (Git, the agents built from this test binary, a shell).
+func skipMedium(t *testing.T) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("medium: starts processes")
+	}
+}
+
+// phaseCLI prepares a Git repository and helper agents, so every test that
+// uses it is Medium.
 func phaseCLI(t *testing.T) cliTest {
 	t.Helper()
+	skipMedium(t)
 	t.Setenv("CODEX_HOME", t.TempDir())
 	t.Setenv("REIFU_CLI_TEST_AGENT", "1")
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
@@ -251,6 +263,7 @@ func phaseCLI(t *testing.T) cliTest {
 
 func (s cliTest) git(args ...string) string {
 	s.t.Helper()
+	skipMedium(s.t)
 	cmd := exec.Command("git", args...)
 	cmd.Dir = s.root
 	out, err := cmd.CombinedOutput()
@@ -1737,6 +1750,7 @@ func TestInitImplicitDirGuard(t *testing.T) {
 }
 
 func TestHookVerify(t *testing.T) {
+	skipMedium(t) // hook verify starts Git and go
 	tmp := t.TempDir()
 	root := filepath.Join(tmp, "hook-app")
 	presets := filepath.Join(tmp, "presets")

@@ -65,6 +65,7 @@ func fakeUV(log string) int {
 // (uv.exe on Windows) and returns the log file it writes to.
 func installFakeUV(t *testing.T) string {
 	t.Helper()
+	skipMedium(t)
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

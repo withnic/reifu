@@ -145,6 +145,7 @@ func TestSpecReviewRejectsExternalLinks(t *testing.T) {
 
 func testSpecReviewExternalJunctions(t *testing.T, specification string) {
 	t.Helper()
+	skipMedium(t) // junctions start cmd.exe
 	// Junctions exercise the path guard on Windows without symlink privileges.
 	parent := t.TempDir()
 	put(t, parent, "outside/external.md", "Outside\n")
