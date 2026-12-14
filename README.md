@@ -118,7 +118,7 @@ reifu sync
 | `reifu preset list / export` | 内蔵・カスタムプリセットの一覧表示および書き出し |
 | `reifu preset apply <name> [dir]` | プリセットで決まる設定・`CORE.md`（古い構成では `AGENTS.md`）の Development commands・`.gitignore` だけを切り替え（`--dry-run`、`--json` 対応） |
 | `reifu subagent init [dir]` | オプトインで Antigravity サブエージェント（`.agents/agents/neon-specialist.md`）配置と `CORE.md`（古い構成では `AGENTS.md`）への委譲ルール追記（`--model`, `--effort`, `--force`, `--dry-run`, `--json` 対応） |
-| `reifu hook verify [--force] [dir]` | `.reifu.jsonc` の `workflow.verify_steps` をシェル非経由で検証実行。前回の合格から変更がなければ飛ばす（`--force` または `REIFU_VERIFY_FORCE` で必ず検証。`reifu run` のゲートでは必ず検証） |
+| `reifu hook verify [--force] [--size <small\|medium\|large\|full>] [dir]` | `.reifu.jsonc` の `workflow.verify_steps` と、続けて `workflow.test_sizes` から選んだ大きさのコマンド（`--size` → `REIFU_TEST_SIZE` → `full` の順で解決。`full` は `medium` までで、`large` は `--size large` 明示時のみ）をシェル非経由で検証実行。同じ大きさで前回の合格から変更がなければ飛ばす（`--force` または `REIFU_VERIFY_FORCE` で必ず検証。`reifu run` のゲートでは必ず検証） |
 | `reifu scan [dir]` | 作業ツリーや未 push のコミットの秘密情報・個人情報を検査（`--unpushed` / `--range` / `--json` / `--strict`） |
 | `reifu version` | バージョン・コミットハッシュ・ビルド情報を表示（`--json`、`-v` / `--version` 対応） |
 | `reifu version --check` | GitHub Releases で最新版を確認（`--json` 対応） |
@@ -184,7 +184,7 @@ Claude は `--permission-mode acceptEdits`（`read-only` のときは付けま�
 
 レビュー担当が返答の最後に `REIFU_REVIEW: pass` と書いたときだけ、そのフェーズを完了にして次へ進みます。`fail` や判定がないときは、コミットせずに止まります（[HOWTO](HOWTO.md#レビューの判定で止める)）。
 
-`.reifu.jsonc` の `workflow.gate_steps` に書いたコマンド（ゲート）は、実装・レビューのあと、コミットの前に reifu がサンドボックスの外で動かし、失敗したら `docs/prompts/stage1_local.md`〜`stage3_pivot.md` の段階的エスカレーションテンプレートと `FAIL_REASON:` 履歴を使って同じエージェントに直させます。`ts-electron` では `npm run test:e2e` が入ります。ゲートを変えたら、中身を確かめて `reifu gate approve` で承認してください。エージェントの 1 回の呼び出しの制限時間は `workflow.step_timeout` で、プリセットごとに決まっています（[HOWTO](HOWTO.md#コミットの前に-reifu-が検査するゲート)）。
+`.reifu.jsonc` の `workflow.gate_steps` やテストの大きさごとの `workflow.gate_test_sizes` に書いたコマンド（ゲート）は、実装・レビューのあと、コミットの前に reifu がサンドボックスの外で動かし、失敗したら `docs/prompts/stage1_local.md`〜`stage3_pivot.md` の段階的エスカレーションテンプレートと `FAIL_REASON:` 履歴を使って同じエージェントに直させます。`ts-electron` では `workflow.gate_test_sizes.medium` に `npm run test:e2e` が入り、`medium` 以上のフェーズと最後のフェーズで回ります（`small` のフェーズでは回りません）。ゲートを変えたら、中身を確かめて `reifu gate approve` で承認してください。フェーズごとのテストの大きさ（`workflow.test_sizes`・フェーズファイルの `* **テスト**:`）は `reifu hook verify` とゲートに引き継がれ、後ろに未完了のフェーズがない最後のフェーズで全体（`large` を除く）を回します（[HOWTO](HOWTO.md#テストの大きさ)）。エージェントの 1 回の呼び出しの制限時間は `workflow.step_timeout` で、プリセットごとに決まっています（[HOWTO](HOWTO.md#コミットの前に-reifu-が検査するゲート)）。
 
 エージェントごとの違いに合わせたいときは、入口のファイル（`CLAUDE.md`・`AGENTS.md`・`GEMINI.md`）か `docs/agents/<agent>.md` にそのエージェントだけへの命令を、`.reifu.jsonc` の `agents.overrides.<agent>` にそのエージェントだけの制限を書きます（[HOWTO](HOWTO.md#エージェントごとに命令と制限を足す)）。`ts-electron` では、Codex に Electron を起動させない設定が最初から入ります。`ts-electron` のコマンドは、開発者モードの `npm run dev`、起動の `npm start`、インストーラーを作る `npm run package`（electron-builder の NSIS で `release/` に作る）、アイコンは `build/icon.png` です。
 

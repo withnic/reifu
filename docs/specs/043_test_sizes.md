@@ -281,22 +281,22 @@
 
 ## 4. 受け入れ基準
 
-- [ ] `workflow.test_sizes`・`workflow.gate_test_sizes` を §2.2 の形で検証し、違反は位置つきのエラー、型の違う値は読み込みのエラーで止まる（T1）。
-- [ ] 大きさの解決が累積の規則に従い、`full` は `medium` まで、求める大きさ以下に何もなければ空、`large` の明示で `large` がなければエラー（T2）。
-- [ ] フェーズの `* **テスト**:` を読み、`large`・不正な値は Exit 1、行なしは `full`。開始時に記録し、再開では読み直さない（T7・T8）。
-- [ ] 後ろに未完了のフェーズがない最後のフェーズは、宣言によらず `full` で回る（T8・T9）。
-- [ ] `hook verify` が `--size` → `REIFU_TEST_SIZE` → `full` の順で大きさを決め、`verify_steps` のあとに解決したコマンドを回す。不正な環境変数は警告して `full` に倒れ、空の値は警告なしで `full`、設定の読み込みエラーは大きさの解決より優先し、`test_sizes` がなければ今と同じ（T4）。大きさに関わるテストは受け継いだ `REIFU_TEST_SIZE` に左右されない（§3 の差し替えるもの）。
-- [ ] 指紋に大きさが入り、小さい大きさの合格で大きい大きさの検証を飛ばさない（T5）。
-- [ ] `reifu run` がフェーズの手順のエージェントとゲートに `REIFU_TEST_SIZE` を渡し、ほかの起動からは継承した値を除く（T9）。
-- [ ] ゲートが `gate_steps` のあとに `gate_test_sizes` の解決したコマンドを回し、`gate_test_sizes` は承認の対象（空のオブジェクトはキーなしと同じ）（T3・T9・T13）。
-- [ ] 大きさが `full` でないフェーズのプロンプトに、解決した名前に合わせた大きさの節が入り、設定がないのに宣言したときとゲートが空のときに警告が出る（T10）。
-- [ ] `--dry-run` の人向けの出力に、大きさの設定か宣言があるときだけフェーズごとの大きさが、`gate_test_sizes` の大きさごとのゲートのコマンドが出て、どちらもない既存のプロジェクトでは今と同じ（T15）。
-- [ ] `test_sizes` の変更が `reifu sync` の警告に出る（T6）。
-- [ ] 各プリセットが §2.10 の既定値を持ち、`full` の範囲が今の `verify_steps` のテストと同じ（T11・T13）。
-- [ ] 生成する `CORE.md`・`03_architecture.md`・`add_feature.md`・`spec_review.md`・`review.md`・`phase0.md` が大きさの定義・分け方・フェーズの宣言・確かめる観点を含み、ts-electron の `codex.md`・`neon-specialist.md`、python-uv の `slow` の項、`prompts/README.md` に、テストの移動で古くなった文が残らない（T12）。
-- [ ] reifu 自身のプロンプトと `.reifu.jsonc` が更新され、子プロセスを起動するテストが `-short` で飛ぶ。確かめられた範囲と残りが記録されている（T14・M1）。
+- [x] `workflow.test_sizes`・`workflow.gate_test_sizes` を §2.2 の形で検証し、違反は位置つきのエラー、型の違う値は読み込みのエラーで止まる（T1）。
+- [x] 大きさの解決が累積の規則に従い、`full` は `medium` まで、求める大きさ以下に何もなければ空、`large` の明示で `large` がなければエラー（T2）。
+- [x] フェーズの `* **テスト**:` を読み、`large`・不正な値は Exit 1、行なしは `full`。開始時に記録し、再開では読み直さない（T7・T8）。
+- [x] 後ろに未完了のフェーズがない最後のフェーズは、宣言によらず `full` で回る（T8・T9）。
+- [x] `hook verify` が `--size` → `REIFU_TEST_SIZE` → `full` の順で大きさを決め、`verify_steps` のあとに解決したコマンドを回す。不正な環境変数は警告して `full` に倒れ、空の値は警告なしで `full`、設定の読み込みエラーは大きさの解決より優先し、`test_sizes` がなければ今と同じ（T4）。大きさに関わるテストは受け継いだ `REIFU_TEST_SIZE` に左右されない（§3 の差し替えるもの）。
+- [x] 指紋に大きさが入り、小さい大きさの合格で大きい大きさの検証を飛ばさない（T5）。
+- [x] `reifu run` がフェーズの手順のエージェントとゲートに `REIFU_TEST_SIZE` を渡し、ほかの起動からは継承した値を除く（T9）。
+- [x] ゲートが `gate_steps` のあとに `gate_test_sizes` の解決したコマンドを回し、`gate_test_sizes` は承認の対象（空のオブジェクトはキーなしと同じ）（T3・T9・T13）。
+- [x] 大きさが `full` でないフェーズのプロンプトに、解決した名前に合わせた大きさの節が入り、設定がないのに宣言したときとゲートが空のときに警告が出る（T10）。
+- [x] `--dry-run` の人向けの出力に、大きさの設定か宣言があるときだけフェーズごとの大きさが、`gate_test_sizes` の大きさごとのゲートのコマンドが出て、どちらもない既存のプロジェクトでは今と同じ（T15）。
+- [x] `test_sizes` の変更が `reifu sync` の警告に出る（T6）。
+- [x] 各プリセットが §2.10 の既定値を持ち、`full` の範囲が今の `verify_steps` のテストと同じ（T11・T13）。
+- [x] 生成する `CORE.md`・`03_architecture.md`・`add_feature.md`・`spec_review.md`・`review.md`・`phase0.md` が大きさの定義・分け方・フェーズの宣言・確かめる観点を含み、ts-electron の `codex.md`・`neon-specialist.md`、python-uv の `slow` の項、`prompts/README.md` に、テストの移動で古くなった文が残らない（T12）。
+- [x] reifu 自身のプロンプトと `.reifu.jsonc` が更新され、子プロセスを起動するテストが `-short` で飛ぶ。確かめられた範囲と残りが記録されている（T14・M1）。
 - [ ] 実際のエージェントで、`small` のフェーズが small を、最後のフェーズが全体を回すことを手動で確かめた（M2）。
-- [ ] `HOWTO.md`・`README.md`・`CORE.md`・`docs/design/02`・`03`・ADR-035 が本仕様と一致する（M3）。
+- [x] `HOWTO.md`・`README.md`・`CORE.md`・`docs/design/02`・`03`・ADR-035 が本仕様と一致する（M3）。
 
 ## 5. 手動確認の手順
 
