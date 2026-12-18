@@ -28,6 +28,7 @@ type AddOptions struct {
 	SetupFunc                     SetupFunc
 	StartFunc                     StartFunc
 	HookOutput                    io.Writer
+	Warnings                      io.Writer
 }
 
 type copyPlan struct {
@@ -135,6 +136,13 @@ func Add(ctx context.Context, opts AddOptions) (model.WorktreeAddResult, error) 
 			result.CopiedFiles = append(result.CopiedFiles, copy.name)
 		}
 		result.Trusted = effectiveTrust(opts.Trust, cfg.Worktree.Trust)
+		statusUpdated, err := syncStatusFile(repo.BareRoot, true, nil, func(s string) (string, bool) {
+			return upsertStatusRow(s, result.Name, result.Branch)
+		})
+		if err != nil {
+			return result, fmt.Errorf("update %s: %w", statusFileName, err)
+		}
+		result.StatusUpdated = statusUpdated
 		return result, nil
 	}
 
@@ -151,6 +159,13 @@ func Add(ctx context.Context, opts AddOptions) (model.WorktreeAddResult, error) 
 		return result, err
 	}
 	result.CreatedBranch = !exists
+	statusUpdated, err := syncStatusFile(repo.BareRoot, false, opts.Warnings, func(s string) (string, bool) {
+		return upsertStatusRow(s, result.Name, result.Branch)
+	})
+	if err != nil {
+		return result, fmt.Errorf("update %s: %w", statusFileName, err)
+	}
+	result.StatusUpdated = statusUpdated
 	for _, copy := range copies {
 		copied, err := copyFile(result.Path, copy)
 		if err != nil {

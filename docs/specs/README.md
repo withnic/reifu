@@ -59,3 +59,4 @@
 | 047 | `047_parallel_tests_and_default_gate_linters.md` | テスト並列化ガイドとプリセット既定ゲート（リンター）の追加 |
 | 048 | `048_gate_tests_and_review_reuse.md` | プリセット既定ゲートへのフェーズ別テスト組み込みと指摘のみレビューの再実行抑止 |
 | 049 | `049_metrics_and_slim_retries.md` | プロンプトサイズ・トークン使用量の可視化、差し戻しプロンプトのスリム化、Small 優先フェーズ分割指針 |
+| 050 | `050_worktree_status_handoff.md` | bare 親ディレクトリの状態管理・引き継ぎ・知見整理（`STATUS.md` / `HANDOFF.md` / `INDEX.md` / `knowledge/`） |

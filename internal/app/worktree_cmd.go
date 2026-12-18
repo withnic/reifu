@@ -104,6 +104,7 @@ func (c CLI) worktreeAdd(args []string) error {
 	opts.Dir, opts.Name = dir, name
 	opts.SetupFunc = c.setupWorktree
 	opts.HookOutput = c.Stdout
+	opts.Warnings = c.Stderr
 	if *asJSON {
 		opts.HookOutput = c.Stderr
 	}
@@ -121,6 +122,13 @@ func (c CLI) worktreeAdd(args []string) error {
 	_, err = fmt.Fprintf(c.Stdout, "%s %s (branch %s)\nCopied: %s\nSkipped: %s\nLink: %t  Sync: %t  Trust: %t  Hook ran: %t  Opened: %t\n",
 		action, result.Path, result.Branch, strings.Join(result.CopiedFiles, ", "), strings.Join(result.SkippedFiles, ", "),
 		result.Linked, result.Synced, result.Trusted, result.HookRan, result.Opened)
+	if err == nil && result.StatusUpdated {
+		if result.DryRun {
+			_, err = fmt.Fprintln(c.Stdout, "Would update STATUS.md")
+		} else {
+			_, err = fmt.Fprintln(c.Stdout, "Updated STATUS.md")
+		}
+	}
 	if err == nil && result.DryRun && len(result.HookCommand) != 0 {
 		_, err = fmt.Fprintf(c.Stdout, "Would run post_create: %q\n", result.HookCommand)
 	}
@@ -227,6 +235,7 @@ func (c CLI) worktreeRemove(args []string) error {
 		return err
 	}
 	opts.Dir, opts.Name = dir, name
+	opts.Warnings = c.Stderr
 	result, err := worktree.Remove(context.Background(), opts)
 	if *asJSON {
 		return errors.Join(err, writeJSON(c.Stdout, result))
@@ -239,6 +248,13 @@ func (c CLI) worktreeRemove(args []string) error {
 		action = "Would remove"
 	}
 	_, err = fmt.Fprintf(c.Stdout, "%s %s (branch %s, delete branch: %t)\n", action, result.Path, result.Branch, result.BranchDeleted)
+	if err == nil && result.StatusUpdated {
+		if result.DryRun {
+			_, err = fmt.Fprintln(c.Stdout, "Would update STATUS.md")
+		} else {
+			_, err = fmt.Fprintln(c.Stdout, "Updated STATUS.md")
+		}
+	}
 	return err
 }
 
@@ -291,5 +307,8 @@ func (c CLI) worktreeSyncRoot(args []string) error {
 	}
 	_, err = fmt.Fprintf(c.Stdout, "%s %s\nFiles: %s\nSkills: %s\n",
 		action, result.BareRoot, strings.Join(result.WrittenFiles, ", "), strings.Join(result.LinkedSkills, ", "))
+	if err == nil && len(result.CreatedDirs) > 0 {
+		_, err = fmt.Fprintf(c.Stdout, "Dirs: %s\n", strings.Join(result.CreatedDirs, ", "))
+	}
 	return err
 }

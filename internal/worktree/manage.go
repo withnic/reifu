@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"os/exec"
@@ -20,6 +21,7 @@ import (
 type RemoveOptions struct {
 	Dir, Name                   string
 	DryRun, Force, DeleteBranch bool
+	Warnings                    io.Writer
 }
 
 func Remove(ctx context.Context, opts RemoveOptions) (model.WorktreeRemoveResult, error) {
@@ -77,6 +79,13 @@ func Remove(ctx context.Context, opts RemoveOptions) (model.WorktreeRemoveResult
 	}
 	if opts.DryRun {
 		result.BranchDeleted = deleteBranch
+		statusUpdated, err := syncStatusFile(repo.BareRoot, true, nil, func(s string) (string, bool) {
+			return markStatusRemoved(s, entry.Name, entry.Branch)
+		})
+		if err != nil {
+			return result, fmt.Errorf("update %s: %w", statusFileName, err)
+		}
+		result.StatusUpdated = statusUpdated
 		return result, nil
 	}
 	unlinked, err := removeSkillLinks(target)
@@ -109,6 +118,13 @@ func Remove(ctx context.Context, opts RemoveOptions) (model.WorktreeRemoveResult
 		}
 		result.BranchDeleted = true
 	}
+	statusUpdated, err := syncStatusFile(repo.BareRoot, false, opts.Warnings, func(s string) (string, bool) {
+		return markStatusRemoved(s, entry.Name, entry.Branch)
+	})
+	if err != nil {
+		return result, fmt.Errorf("update %s: %w", statusFileName, err)
+	}
+	result.StatusUpdated = statusUpdated
 	return result, nil
 }
 

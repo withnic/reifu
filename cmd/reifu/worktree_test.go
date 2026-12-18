@@ -172,10 +172,18 @@ func TestWorktreeCLI(t *testing.T) {
 				var synced model.WorktreeSyncRootResult
 				parseCLIJSON(t, out, &synced)
 				if !planned.DryRun || synced.DryRun || synced.BareRoot != hub || synced.SourceWorktree != source ||
-					!slices.Equal(synced.WrittenFiles, planned.WrittenFiles) || !slices.Equal(synced.LinkedSkills, []string{"example"}) {
+					!slices.Equal(synced.WrittenFiles, planned.WrittenFiles) ||
+					!slices.Equal(synced.CreatedDirs, []string{"knowledge"}) ||
+					!slices.Equal(synced.CreatedDirs, planned.CreatedDirs) ||
+					!slices.Equal(synced.LinkedSkills, []string{"example"}) {
 					t.Fatalf("unexpected root sync: plan=%+v result=%+v", planned, synced)
 				}
 				contains(t, s.read("AGENTS.md"), "CORE.md")
+				contains(t, s.read("AGENTS.md"), "STATUS.md")
+				contains(t, s.read("AGENTS.md"), "HANDOFF.md")
+				contains(t, s.read("STATUS.md"), "| `topic` | `feat/topic` | 作業中 |")
+				contains(t, s.read("HANDOFF.md"), "## 直近の進捗")
+				contains(t, s.read("INDEX.md"), "knowledge/")
 				contains(t, s.read(".reifu.state.json"), "version")
 			} else {
 				_, stderr = s.run(1, "worktree", "sync-root")
@@ -193,8 +201,11 @@ func TestWorktreeCLI(t *testing.T) {
 			contains(t, child.read(".env"), "EXAMPLE=local")
 			out, _ = s.run(0, "worktree", "remove", "feat/topic", "--delete-branch", "--json")
 			parseCLIJSON(t, out, &removed)
-			if removed.DryRun || !removed.BranchDeleted || removed.Path != dest {
+			if removed.DryRun || !removed.BranchDeleted || removed.Path != dest || (hub != "" && !removed.StatusUpdated) {
 				t.Fatalf("unexpected remove result: %+v", removed)
+			}
+			if hub != "" {
+				contains(t, s.read("STATUS.md"), "| `topic` | `feat/topic` | 完了 |")
 			}
 			if entries, err := os.ReadDir(dest); err == nil {
 				t.Fatalf("worktree directory remains after removal: %v", entries)

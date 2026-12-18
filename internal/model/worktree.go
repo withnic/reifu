@@ -79,6 +79,7 @@ type WorktreeAddResult struct {
 	HookCommand   []string `json:"hook_command"`
 	HookRan       bool     `json:"hook_ran"`
 	Opened        bool     `json:"opened"`
+	StatusUpdated bool     `json:"status_updated,omitempty"`
 	TrustErrors   []string `json:"trust_errors,omitempty"`
 }
 
@@ -88,6 +89,7 @@ type WorktreeRemoveResult struct {
 	Path          string `json:"path"`
 	Branch        string `json:"branch"`
 	BranchDeleted bool   `json:"branch_deleted"`
+	StatusUpdated bool   `json:"status_updated,omitempty"`
 }
 
 type WorktreeOpenResult struct {
@@ -102,5 +104,6 @@ type WorktreeSyncRootResult struct {
 	BareRoot       string   `json:"bare_root"`
 	SourceWorktree string   `json:"source_worktree"`
 	WrittenFiles   []string `json:"written_files"`
+	CreatedDirs    []string `json:"created_dirs,omitempty"`
 	LinkedSkills   []string `json:"linked_skills"`
 }

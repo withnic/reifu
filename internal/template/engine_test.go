@@ -961,6 +961,7 @@ func TestRenderCoreLayout(t *testing.T) {
 		"## 4. テストの回し方", "実時間を待たない", "## Development commands",
 		"**エージェント共通構成**", "Claude Code は `CLAUDE.md`、Codex CLI は `AGENTS.md`、Gemini CLI は `GEMINI.md`",
 		"`docs/agents/agy.md` から `reifu sync` で書き出す `.agents/rules/reifu-agent.md`",
+		"ワークツリー運用の状態管理・引き継ぎ・完了後処理", "STATUS.md", "HANDOFF.md", "INDEX.md", "knowledge/",
 	} {
 		if !strings.Contains(core, want) {
 			t.Errorf("CORE.md missing %q:\n%s", want, core)
