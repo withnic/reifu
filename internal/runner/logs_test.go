@@ -491,3 +491,68 @@ func TestValidateRunStateCarriedArtifacts(t *testing.T) {
 		})
 	}
 }
+
+type stagedFollowWriter struct {
+	bytes.Buffer
+	onWrite func(content string) error
+}
+
+func (w *stagedFollowWriter) Write(p []byte) (int, error) {
+	n, err := w.Buffer.Write(p)
+	if err == nil && w.onWrite != nil {
+		err = w.onWrite(w.String())
+	}
+	return n, err
+}
+
+func TestFollowLogWaitsForInitialSnapshotAcrossPolls(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	const runID = "20261218T125633Z-a162227b8d62a5aa"
+	running := makeRunFixture(runID, time.Date(2026, 12, 18, 12, 56, 33, 0, time.UTC),
+		model.PhaseRunRecord{Name: "01_alpha", Status: model.PhaseImplementing},
+	)
+	// Publish only the checkpoint first (run.json not created yet).
+	writeRunFixture(t, root, checkpoint, running)
+	logPath := filepath.Join(root, filepath.FromSlash(running.Phases[0].ImplementLog))
+	if err := os.MkdirAll(filepath.Dir(logPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(logPath, []byte("line 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	step := 0
+	out := &stagedFollowWriter{
+		onWrite: func(content string) error {
+			switch step {
+			case 0:
+				if strings.Contains(content, "line 1\n") {
+					step = 1
+					// Append a second line while run.json is still absent so
+					// FollowLog must fall back to checkpoint across polls.
+					return os.WriteFile(logPath, []byte("line 1\nline 2\n"), 0o644)
+				}
+			case 1:
+				if strings.Contains(content, "line 2\n") {
+					step = 2
+					done := running
+					done.Phases = slices.Clone(running.Phases)
+					done.Phases[0].Status = model.PhaseCompleted
+					writeRunFixture(t, root, done.RunDir+"/run.json", done)
+					writeRunFixture(t, root, checkpoint, done)
+				}
+			}
+			return nil
+		},
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := FollowLog(ctx, root, running, "01_alpha", time.Millisecond, out); err != nil {
+		t.Fatalf("FollowLog failed while waiting for initial run.json: %v", err)
+	}
+	if got := out.String(); got != "line 1\nline 2\n" {
+		t.Fatalf("output = %q, want %q", got, "line 1\nline 2\n")
+	}
+}

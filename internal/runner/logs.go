@@ -376,9 +376,12 @@ func FollowLog(ctx context.Context, root string, run model.RunState, phaseName s
 	defer ticker.Stop()
 	offsets := make(map[string]int64)
 	first := -1
+	seenSnapshot := false
 	for {
 		current, err := LoadRun(root, run.RunID)
-		if errors.Is(err, os.ErrNotExist) && first == -1 {
+		if err == nil {
+			seenSnapshot = true
+		} else if errors.Is(err, os.ErrNotExist) && !seenSnapshot {
 			// The latest checkpoint can be visible before its initial snapshot.
 			current, err = loadState(root, checkpoint)
 			if err == nil && current.RunID != run.RunID {

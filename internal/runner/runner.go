@@ -852,10 +852,12 @@ func (e *execution) save() error {
 		return err
 	}
 	data = append(data, '\n')
-	if err := fsx.WriteFileAtomic(e.Root, checkpoint, data); err != nil {
+	// Write the run snapshot before the latest checkpoint so readers that
+	// discover the run via checkpoint can immediately open run.json.
+	if err := fsx.WriteFileAtomic(e.Root, e.run.RunDir+"/run.json", data); err != nil {
 		return err
 	}
-	return fsx.WriteFileAtomic(e.Root, e.run.RunDir+"/run.json", data)
+	return fsx.WriteFileAtomic(e.Root, checkpoint, data)
 }
 
 func (e *execution) execute(ctx context.Context) (runErr error) {
