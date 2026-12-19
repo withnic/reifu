@@ -94,7 +94,7 @@
   "sandbox": {
     // "workspace-write" | "read-only" | "danger-full-access"
     "mode": "workspace-write",
-    // "never" | "on-request" | "untrusted"（省略時は "never"。danger-full-access との併用不可）
+    // "never" | "on-request" | "untrusted"（省略時は "never"）
     "approval_policy": "never",
     // 内蔵プリセットでは true。キーを省略すると false
     "network_access": true
@@ -249,7 +249,7 @@ type ReifuConfig struct {
 6. **`sandbox.mode` / `sandbox.approval_policy`**:
    * `sandbox.mode` は `workspace-write` / `read-only` / `danger-full-access` 以外はエラー（空時は `workspace-write`）。
    * `sandbox.approval_policy` は `never` / `on-request` / `untrusted` 以外はエラー（空時は `never`）。
-   * **危険構成ガード**: `sandbox.mode == "danger-full-access"` かつ `sandbox.approval_policy == "never"` の同時指定は、完全無確認・無サンドボックス暴走を防ぐためバリデーションエラーとする。
+   * Codex の実効設定が `danger-full-access` と `never` の組み合わせになる場合、`reifu sync` は Docker 内での Codex の実行を推奨する警告を出して同期を続ける。
 7. **インジェクション防止（改行・制御文字禁止）**: `allow_commands`、`deny_commands`、`deny_paths`、`hooks.verify_command*`、`project.name` に改行文字（`\r`, `\n`）や NUL バイト（`\x00`）が含まれる場合はエラーとする。
 8. **`runner`**:
    * `runner.agent` / `runner.implementer`（エイリアス） / `runner.reviewer`: 省略または空文字許容。指定時は `^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$` に一致すること。`runner.agent` と `runner.implementer` の同時指定はエラー。

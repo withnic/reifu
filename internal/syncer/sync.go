@@ -381,6 +381,9 @@ func (s projectSnapshot) plan(options Options, skills skillPlan, instructions in
 		}
 		// Each agent gets the shared settings with its agents.overrides applied.
 		agentCfg := cfg.ForAgent(agent)
+		if agent == model.AgentCodex && agentCfg.Sandbox.Mode == model.SandboxDangerFullAccess && agentCfg.Sandbox.ApprovalPolicy == model.ApprovalNever {
+			result.Warnings = append(result.Warnings, "warning: Codex uses danger-full-access with approval_policy=never. Commands can run without sandbox restrictions or approval. Running Codex in Docker is recommended.")
+		}
 		command := ""
 		if agent != model.AgentCodex {
 			command = compiler.ResolveVerifyCommand(cfg.Hooks, options.TargetOS, options.NoHooks)

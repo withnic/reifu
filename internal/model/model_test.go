@@ -22,10 +22,6 @@ func TestConfigValidation(t *testing.T) {
 		{"links.mode", func(c *ReifuConfig) { c.Links.Mode = "invalid" }},
 		{"sandbox.mode", func(c *ReifuConfig) { c.Sandbox.Mode = "invalid" }},
 		{"sandbox.approval_policy", func(c *ReifuConfig) { c.Sandbox.ApprovalPolicy = "invalid" }},
-		{"sandbox.approval_policy", func(c *ReifuConfig) { c.Sandbox.Mode = SandboxDangerFullAccess }},
-		{"sandbox.approval_policy", func(c *ReifuConfig) {
-			c.Sandbox = SandboxModel{Mode: SandboxDangerFullAccess, ApprovalPolicy: ApprovalNever}
-		}},
 		{"permissions.allow_commands[0]", func(c *ReifuConfig) { c.Permissions.AllowCommands = []string{"go\nbuild"} }},
 		{"permissions.allow_commands[0]", func(c *ReifuConfig) { c.Permissions.AllowCommands = []string{"  "} }},
 		{"permissions.strict_allow_commands[0]", func(c *ReifuConfig) { c.Permissions.StrictAllowCommands = []string{"go\ntest"} }},
@@ -68,7 +64,7 @@ func TestConfigValidation(t *testing.T) {
 	}
 	base.Links.Targets = []string{"nested/CLAUDE.md", "./GEMINI.md", "agent..md"}
 	base.Agents.Targets = []AgentName{AgentCodex}
-	base.Sandbox = SandboxModel{Mode: SandboxDangerFullAccess, ApprovalPolicy: ApprovalOnRequest}
+	base.Sandbox = SandboxModel{Mode: SandboxDangerFullAccess, ApprovalPolicy: ApprovalNever}
 	if err := base.Validate(); err != nil {
 		t.Fatal(err)
 	}

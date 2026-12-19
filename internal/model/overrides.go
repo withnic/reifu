@@ -144,10 +144,6 @@ func (c ReifuConfig) validateOverrides() error {
 				return invalid(field+".sandbox.mode", fmt.Errorf("unknown mode %q", *s.Mode))
 			}
 		}
-		effective := c.ForAgent(agent)
-		if effective.Sandbox.Mode == SandboxDangerFullAccess && effective.Sandbox.ApprovalPolicy == ApprovalNever {
-			return invalid(field+".sandbox.mode", fmt.Errorf("%q requires an approval policy other than %q", effective.Sandbox.Mode, ApprovalNever))
-		}
 	}
 	return nil
 }

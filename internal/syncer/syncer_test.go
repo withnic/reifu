@@ -483,6 +483,46 @@ func TestSyncDropsTheRemovedAgyGuardWithoutAMasterChange(t *testing.T) {
 	}
 }
 
+func TestSyncWarnsOnCodexSandboxWithoutApproval(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, sandbox, override string
+		warn                    bool
+	}{
+		{"shared", `{"mode":"danger-full-access","approval_policy":"never"}`, "{}", true},
+		{"override", "{}", `{"codex":{"sandbox":{"mode":"danger-full-access"}}}`, true},
+		{"restricted override", `{"mode":"danger-full-access"}`, `{"codex":{"sandbox":{"mode":"read-only"}}}`, false},
+		{"approval", `{"mode":"danger-full-access","approval_policy":"on-request"}`, "{}", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			writeFixture(t, root, MasterPath, `{"version":1,"project":{"preset":"minimal"},
+				"agents":{"targets":["codex"],"create_missing":true,"overrides":`+tc.override+`},
+				"sandbox":`+tc.sandbox+`}`)
+			for _, dryRun := range []bool{true, false, false} {
+				var warnings bytes.Buffer
+				_, err := Sync(root, Options{TargetOS: "linux", DryRun: dryRun, Warnings: &warnings})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if count := strings.Count(warnings.String(), "Codex uses danger-full-access with approval_policy=never"); count > 1 || (count == 1) != tc.warn {
+					t.Fatalf("dry run=%t: unexpected warnings %q", dryRun, warnings.String())
+				}
+				if tc.warn && !strings.Contains(warnings.String(), "Running Codex in Docker is recommended.") {
+					t.Fatalf("dry run=%t: missing Docker recommendation in %q", dryRun, warnings.String())
+				}
+			}
+			if tc.warn {
+				got := string(readFixture(t, root, ".codex/config.toml"))
+				if !strings.Contains(got, `sandbox_mode = "danger-full-access"`) || !strings.Contains(got, `approval_policy = "never"`) {
+					t.Fatalf("unexpected Codex config:\n%s", got)
+				}
+			}
+		})
+	}
+}
+
 func TestSyncWarnsOnTestSizesChange(t *testing.T) {
 	master := func(command, verifySteps, testSizes string) string {
 		workflow := `"verify_steps": ` + verifySteps

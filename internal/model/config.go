@@ -292,9 +292,6 @@ func (c ReifuConfig) Validate() error {
 	default:
 		return invalid("sandbox.approval_policy", fmt.Errorf("unknown policy %q", c.Sandbox.ApprovalPolicy))
 	}
-	if c.Sandbox.Mode == SandboxDangerFullAccess && c.Sandbox.ApprovalPolicy == ApprovalNever {
-		return invalid("sandbox.approval_policy", fmt.Errorf("%q requires an approval policy other than %q", c.Sandbox.Mode, ApprovalNever))
-	}
 	if err := c.validateOverrides(); err != nil {
 		return err
 	}

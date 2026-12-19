@@ -278,11 +278,25 @@ func TestCodexRejectsInjection(t *testing.T) {
 	for _, sandbox := range []model.SandboxModel{
 		{Mode: "workspace-write\"\n[unexpected]"},
 		{ApprovalPolicy: "never\r\nnetwork_access=true"},
-		{Mode: model.SandboxDangerFullAccess, ApprovalPolicy: model.ApprovalNever},
 	} {
 		if out, err := CompileCodex(nil, model.ReifuConfig{Sandbox: sandbox}); err == nil || out != nil {
 			t.Fatalf("accepted invalid sandbox %+v", sandbox)
 		}
+	}
+}
+
+func TestCodexAllowsFullAccessWithoutApproval(t *testing.T) {
+	t.Parallel()
+	cfg := model.ReifuConfig{Sandbox: model.SandboxModel{
+		Mode: model.SandboxDangerFullAccess, ApprovalPolicy: model.ApprovalNever,
+	}}
+	out, err := CompileCodex(nil, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(out, []byte("sandbox_mode = \"danger-full-access\"")) ||
+		!bytes.Contains(out, []byte("approval_policy = \"never\"")) {
+		t.Fatalf("unexpected Codex config:\n%s", out)
 	}
 }
 

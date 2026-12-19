@@ -3,7 +3,6 @@ package model
 import (
 	"encoding/json"
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -66,7 +65,7 @@ func TestOverridesRejectUnknownKeysAndBadValues(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"version":1,"project":{"preset":"minimal"},"agents":{"overrides":{"codex":{"sandbox":{"mode":"danger-full-access"}}}}}`), &cfg); err != nil {
 		t.Fatal(err)
 	}
-	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "approval policy") {
+	if err := cfg.Validate(); err != nil {
 		t.Fatalf("danger-full-access with approval never: %v", err)
 	}
 	if _, err := overrideConfig(t, `{"agy":{"permissions":{"add_deny_commands":["npm run dev"]}}}`); err != nil {
