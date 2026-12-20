@@ -54,7 +54,7 @@ reifu help
 プロジェクト作成から設計・全フェーズの自動実装＆レビュー完了まで、次の流れで完結できます。
 
 ```sh
-# 1. 新規プロジェクトを作成して Git 初期化（内蔵プリセット: minimal / go-cli / ts-web / ts-electron / rust-cli / python-uv / kotlin-android）
+# 1. 新規プロジェクトを作成して Git 初期化（内蔵プリセット: minimal / go-cli / ts-web / ts-electron / rust-cli / python-uv / kotlin-android / go-library / go-wails / rust-tauri / rust-rune）
 #    既定は allow_commands: ["*"] ＋破壊コマンド deny 構成。厳格ホワイトリスト運用にしたい場合は --strict を付与
 reifu new my-app --preset go-cli
 cd my-app && git init
@@ -186,7 +186,7 @@ Claude は `--permission-mode acceptEdits`（`read-only` のときは付けま�
 
 `.reifu.jsonc` の `workflow.gate_steps` やテストの大きさごとの `workflow.gate_test_sizes` に書いたコマンド（ゲート）は、実装・レビューのあと、コミットの前に reifu がサンドボックスの外で動かし、失敗したら `docs/prompts/stage1_local.md`〜`stage3_pivot.md` の段階的エスカレーションテンプレートと `FAIL_REASON:` 履歴を使って同じエージェントに直させます。`ts-electron` では `workflow.gate_test_sizes.medium` に `npm run test:e2e` が入り、`medium` 以上のフェーズと最後のフェーズで回ります（`small` のフェーズでは回りません）。ゲートを変えたら、中身を確かめて `reifu gate approve` で承認してください。フェーズごとのテストの大きさ（`workflow.test_sizes`・フェーズファイルの `* **テスト**:`）は `reifu hook verify` とゲートに引き継がれ、後ろに未完了のフェーズがない最後のフェーズで全体（`large` を除く）を回します（[HOWTO](HOWTO.md#テストの大きさ)）。エージェントの 1 回の呼び出しの制限時間は `workflow.step_timeout` で、プリセットごとに決まっています（[HOWTO](HOWTO.md#コミットの前に-reifu-が検査するゲート)）。
 
-エージェントごとの違いに合わせたいときは、入口のファイル（`CLAUDE.md`・`AGENTS.md`・`GEMINI.md`）か `docs/agents/<agent>.md` にそのエージェントだけへの命令を、`.reifu.jsonc` の `agents.overrides.<agent>` にそのエージェントだけの制限を書きます（[HOWTO](HOWTO.md#エージェントごとに命令と制限を足す)）。`ts-electron` では、Codex に Electron を起動させない設定が最初から入ります。`ts-electron` のコマンドは、開発者モードの `npm run dev`、起動の `npm start`、インストーラーを作る `npm run package`（electron-builder の NSIS で `release/` に作る）、アイコンは `build/icon.png` です。
+エージェントごとの違いに合わせたいときは、入口のファイル（`CLAUDE.md`・`AGENTS.md`・`GEMINI.md`）か `docs/agents/<agent>.md` にそのエージェントだけへの命令を、`.reifu.jsonc` の `agents.overrides.<agent>` にそのエージェントだけの制限を書きます（[HOWTO](HOWTO.md#エージェントごとに命令と制限を足す)）。`ts-electron` では、Codex に Electron を起動させない設定が最初から入ります。`go-wails`・`rust-tauri`・`rust-rune` にも、Codex に GUI を起動させない設定が同じように入ります（始め方は [HOWTO](HOWTO.md#ライブラリと-gui-のプリセットで作る)）。`ts-electron` のコマンドは、開発者モードの `npm run dev`、起動の `npm start`、インストーラーを作る `npm run package`（electron-builder の NSIS で `release/` に作る）、アイコンは `build/icon.png` です。
 
 何を作るかが決まっていないときは `minimal` で作ります。`minimal` の Phase 0 では、エージェントが技術の方針に合う組み込みプリセットを勧め、決めた名前を `docs/design/01_project_overview.md` に `<!-- reifu:preset=<name> -->` として記録します。`reifu status` に勧めのプリセットが表示されたら、内容を確認してから `reifu preset apply <name>` で切り替えます。名前・エージェント・リンク・`sandbox`・`scan`・`runner` は残り、元の設定は `.reifu.jsonc.bak` に保存されます。
 
