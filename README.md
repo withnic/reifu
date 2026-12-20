@@ -251,6 +251,17 @@ go test ./...
 CGO_ENABLED=0 go build ./cmd/reifu
 ```
 
+### リリース
+
+`main` で `release.ps1` を実行すると、最新のタグから次の版を決め、タグ `v<バージョン>` を打って push します。版はタグだけで決まるので、書き換えるファイルはありません。
+
+```sh
+pwsh ./release.ps1 minor -DryRun   # 次の版と、前の版からのコミットを表示するだけ
+pwsh ./release.ps1 patch           # 例: v0.19.1 → v0.19.2（minor / major も可）
+```
+
+タグの push で Release ワークフローが動き、GitHub Releases に**すぐ公開されます**（下書きにはなりません）。未コミットの変更がある、`main` 以外にいる、`origin/main` とずれている、そのコミットの CI が通っていない、のどれかなら、タグを打たずに止まります。CI の確認に GitHub CLI（`gh`）を使います。
+
 ---
 
 ## ライセンス
