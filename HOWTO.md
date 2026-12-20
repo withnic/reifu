@@ -88,7 +88,7 @@ reifu init --preset ts-web
 
 | フラグ | 説明 |
 | :---- | :---- |
-| `--preset <name>` | プリセット名（省略時: `minimal`、内蔵: `minimal` / `go-cli` / `ts-web` / `ts-electron` / `rust-cli` / `python-uv` / `kotlin-android`） |
+| `--preset <name>` | プリセット名（省略時: `minimal`、内蔵: `minimal` / `go-cli` / `ts-web` / `ts-electron` / `rust-cli` / `python-uv` / `kotlin-android` / `go-library` / `go-wails` / `rust-tauri` / `rust-rune`） |
 | `--name <str>` | プロジェクト名（省略時はディレクトリ名） |
 | `--spec <file>` | 既存仕様書を `docs/specs/000_source_spec.md` へ取り込む（`--no-docs` と併用不可） |
 | `--agents <csv>` | 対象エージェントを絞る（例: `--agents claude,codex`） |
@@ -276,9 +276,9 @@ Claude Code 専用スキルは、共有スキルとは別の名前で `.claude/s
 
 何を作るかが決まっていないときは、`reifu new <dir> --preset minimal` で作って Phase 0 を始めます。
 
-1. `minimal` の Phase 0 では、エージェントが技術の方針に合う組み込みプリセット（`go-cli`・`rust-cli`・`python-uv`・`ts-web`・`ts-electron`・`kotlin-android`）を勧め、決めた名前を `docs/design/01_project_overview.md` に `<!-- reifu:preset=<name> -->` として記録します。エージェントはプリセットを切り替えません。
+1. `minimal` の Phase 0 では、エージェントが技術の方針に合う組み込みプリセット（`go-cli`・`rust-cli`・`python-uv`・`ts-web`・`ts-electron`・`kotlin-android`・`go-library`・`go-wails`・`rust-tauri`・`rust-rune`）を勧め、決めた名前を `docs/design/01_project_overview.md` に `<!-- reifu:preset=<name> -->` として記録します。エージェントはプリセットを切り替えません。
 2. `reifu status` に「Phase 0 で勧めたプリセット」が出たら、`reifu preset apply <name> --dry-run` で変わるファイルとキーを確認します。
-3. `reifu preset apply <name>` で切り替えます。プリセットで決まる設定（`project.preset`、許可コマンド、`hooks`、`workflow`）が新しくなり、`deny_commands` は今の設定と新しいプリセットを合わせたものになります。`deny_paths` と `sandbox` は今の値のまま残ります。許可コマンドは `--strict` 由来や手書きの限定リストでも、切り替え先の値（内蔵プリセットでは `["*"]`）に置き換わります（限定運用を続けるときは下の「Python（`python-uv`）で作る」の復元手順を参照）。`CORE.md` は `## Development commands` の節だけを置き換え（`CORE.md` に節がなく `AGENTS.md` にある古い構成では `AGENTS.md` の節を置き換えて `links.targets` のリンクを張り直し、切り替え先の描画から節を取り出せないときはスキップ）、入口のファイル（`CLAUDE.md`・`AGENTS.md`・`GEMINI.md`）は書き換えず、`.gitignore` には足りない行だけを足します。`prompts/add_feature.md`・`prompts/spec_review.md`・`prompts/README.md` は現行バイナリで切り替え前のプリセットを描いた内容と一致すれば描き直し、直してあれば残して注意を出します。`reifu subagent init` で導入済みの `.agents/agents/neon-specialist.md` と委譲ルールの節（`CORE.md`、ファイルがない古い構成では `AGENTS.md`）は、それぞれが切り替え前のプリセットの描画と一致するときだけ切り替え先のものに描き直し、カスタマイズしてあれば残します。プリセット固有の `docs/agents/<agent>.md`（`ts-electron` の `docs/agents/codex.md` など）は、ないときだけ作り、既存のファイルは書き換えません（既存ファイルの古い文の直し方は下の「テストの大きさ」を参照）。`prompts/phase0.md`・作成済みの実装フェーズ・`docs/design/04_architecture_rules.md` は更新しません。`CORE.md` のコメントのルール（§5）の追加と `docs/adr/` の作成も行いません。元の `.reifu.jsonc` は `.reifu.jsonc.bak` に保存されます。
+3. `reifu preset apply <name>` で切り替えます。プリセットで決まる設定（`project.preset`、許可コマンド、`hooks`、`workflow`）が新しくなり、`deny_commands` は今の設定と新しいプリセットを合わせたものになります。`deny_paths` と `sandbox` は今の値のまま残ります。許可コマンドは `--strict` 由来や手書きの限定リストでも、切り替え先の値（内蔵プリセットでは `["*"]`）に置き換わります（限定運用を続けるときは下の「Python（`python-uv`）で作る」の復元手順を参照）。`CORE.md` は `## Development commands` の節だけを置き換え（`CORE.md` に節がなく `AGENTS.md` にある古い構成では `AGENTS.md` の節を置き換えて `links.targets` のリンクを張り直し、切り替え先の描画から節を取り出せないときはスキップ）、入口のファイル（`CLAUDE.md`・`AGENTS.md`・`GEMINI.md`）は書き換えず、`.gitignore` には足りない行だけを足します。`prompts/add_feature.md`・`prompts/spec_review.md`・`prompts/README.md` は現行バイナリで切り替え前のプリセットを描いた内容と一致すれば描き直し、直してあれば残して注意を出します。`reifu subagent init` で導入済みの `.agents/agents/neon-specialist.md` と委譲ルールの節（`CORE.md`、ファイルがない古い構成では `AGENTS.md`）は、それぞれが切り替え前のプリセットの描画と一致するときだけ切り替え先のものに描き直し、カスタマイズしてあれば残します。プリセット固有の `docs/agents/<agent>.md`（`ts-electron`・`go-wails`・`rust-tauri`・`rust-rune` の `docs/agents/codex.md`）は、ないときだけ作り、既存のファイルは書き換えません（既存ファイルの古い文の直し方は下の「テストの大きさ」、GUI のプリセットへ切り替えたときの直し方は「ライブラリと GUI のプリセットで作る」を参照）。`prompts/phase0.md`・作成済みの実装フェーズ・`docs/design/04_architecture_rules.md` は更新しません。`CORE.md` のコメントのルール（§5）の追加と `docs/adr/` の作成も行いません。元の `.reifu.jsonc` は `.reifu.jsonc.bak` に保存されます。
 4. 変更を確認して、設計と一緒にコミットします。
 
 合うプリセットがない場合は `minimal` のまま進め、必要なら `.reifu.jsonc` の `workflow.verify_steps` を自分で設定してください。
@@ -354,6 +354,139 @@ Phase 0 は初期化を行わず、次の作業を Phase 1 の同じ作業単位
 * **機密スキャン**: スキャナーは `credentials.json`・`token.json` をファイル名だけでは拒否しません。また `pyproject.toml` がない間は、フックはスキャンの前に Exit 0 で戻ります。
 * **既存プロジェクト**: `preset apply` は `deny_paths` を保持します。Claude Code の拒否を使うときは、上の 4 種の名前のルート直下（`/名前`）とネスト用（`/**/名前`）のパターン、Antigravity 用のリテラルを既存の `deny_paths` に追記して `reifu sync` を実行します。次の内蔵 agy セッションから新しい正本が使われます。
 
+### ライブラリと GUI のプリセットで作る
+
+Go のライブラリは `go-library`、デスクトップアプリは `go-wails`（Wails v3）・`rust-tauri`（Tauri 2）・`rust-rune`（Rune）で作ります（仕様 051・ADR-036）。reifu はアプリの雛形のコードを生成せず、ツールチェーンや CLI も入れません。詳しい手順は、生成された `.reifu.jsonc` の `workflow.setup_note` と `CORE.md` の「〜の決まり」にあります。
+
+**GUI の 3 つに共通の始め方**
+
+1. `reifu new <dir> --preset <name>` でプロジェクトを作ります。
+2. プロジェクトの外の空の一時ディレクトリで、各ツールの雛形を作ります。`reifu new` の直後のルートは空でないので、ルートでは直接作りません。
+3. 雛形の中身（隠しファイルを含み、`.git/` は除く）をプロジェクトのルートへ移します。`README.md`・`.gitignore` などルートに既にあるファイルは上書きせず、`.gitignore` は足りない行だけを足します（`.reifu/` などの行を失わないため）。
+4. 下のプリセットごとの直しをして、Setup を動かします。
+
+`workflow.require_files` のファイルがルートから見て揃うまで、`reifu hook verify` は検証を飛ばします。
+
+| プリセット | `require_files` | クローンやワークツリーの直後に動かす Setup |
+| :---- | :---- | :---- |
+| `go-library` | `go.mod` | `go mod download` |
+| `go-wails` | `go.mod`・`frontend/package.json` | `go mod download` と `npm --prefix frontend install` |
+| `rust-tauri` | `Cargo.toml`・`src-tauri/Cargo.toml`・`package.json` | `npm install` |
+| `rust-rune` | `Cargo.toml` | `cargo fetch` |
+
+`node_modules` は自動では入りません。`go-wails` と `rust-tauri` で Setup を忘れると、検証の最初のステップ（フロントエンドのビルド）が失敗します。
+
+**フロントエンドを先にビルドする理由**
+
+`go-wails` と `rust-tauri` の検証とゲートは、最初にフロントエンドをビルドします。`go-wails` の `main.go` は `frontend/dist` を埋め込み、`rust-tauri` は `frontendDist`（`dist`）がないと設定やビルドの種類によってコンパイルに失敗します。どちらも Git に入らないので、クローンの直後でも通るよう、Go / Rust のコンパイルより先に作ります。検証を通さずに `go vet` や `cargo clippy` を直接使うときも、先に 1 回ビルドしてください。
+
+**`go-library`**
+
+* `go mod init <公開する module path>` で始めます。公開パッケージはルート（必要なら用途別のサブパッケージ）、実装の詳細は `internal/` に置きます。
+* 3 層と `features/` は求めません。ほかのプリセットから `preset apply` で切り替えても、`docs/design/03_architecture.md`・`docs/design/04_architecture_rules.md`・`prompts/phase0.md` は描き直されず、3 層を求める文が残ります。切り替えで入る `CORE.md` の「Go ライブラリの決まり」の読み替えが、それらの記述より優先します。
+
+**`go-wails`**
+
+1. `wails3 doctor` で OS ごとの前提を確かめます。Linux / WSL2 では GTK / WebKitGTK の開発用パッケージがないと、GUI を起動しない `go vet` もコンパイルで失敗します。
+2. プロジェクトの外の空の一時ディレクトリで雛形を作り、できた `<name>/` の中身をルートへ移します。
+
+   ```sh
+   wails3 init -n <name> -t <TypeScript の雛形> -mod <module path>
+   ```
+
+   `-n` は必須で、その名前のサブディレクトリに作られます。`-mod` を省くと module path が `changeme` になり、バインディングの import のパスにも入ります。TypeScript の雛形は `vanilla`・`react`・`svelte`・`vue` です（`-js` が付くものは JavaScript）。`vanilla-ts` のような無い名前を渡すと、Git の URL とみなされて `invalid remote git URL` で失敗します。
+3. `frontend/package.json` を `"private": true` にし、`build`・`typecheck`（`tsc --noEmit`。vue は `vue-tsc --noEmit`、svelte は `svelte-check`）・`test`（Vitest なら `vitest run`）を定義します。雛形に `typecheck` と `test` はありません。`vitest run` は 0 件だと失敗するので、テストを 1 件置きます。vanilla の雛形は `typescript` を 5 系に上げます。
+4. `go.mod` に `ignore ./frontend/node_modules` を足します。整形は `go fmt ./...` を使います（`gofmt -w .` は `node_modules` の中の Go のファイルまで書き換えます）。
+5. Setup の 2 つを動かした直後に、バインディングを 1 回作って `frontend/bindings` をコミットします。雛形には入っておらず、ないとフロントエンドのビルドが失敗します。Go のサービスを変えるたびに、同じコマンドで作り直します。
+
+   ```sh
+   wails3 task common:generate:bindings
+   ```
+
+   引数なしの `wails3 generate bindings` は、JavaScript を出して既存の `.ts` を消すので使いません。
+
+**`rust-tauri`**
+
+* 始める前に [Tauri 公式の前提条件](https://v2.tauri.app/start/prerequisites/)を OS ごとに満たします。Linux / WSL2 では WebKitGTK などの開発用パッケージがないと、GUI を起動しない `cargo clippy` もコンパイルで失敗します。
+* Tauri 2 の雛形（Vite + TypeScript）をルートへ移したら、ルートに Cargo workspace の `Cargo.toml` を置き、`src-tauri/` をそのメンバーにします。`package.json` は `"private": true` にして、`dev`・`build`（フロントエンドだけ。`tauri build` は含めない）・`typecheck`・`test`（テストを 1 件置く）・`tauri` を定義します。`tauri.conf.json` の値は `setup_note` にあります。
+* `npm run test:medium` と `npm run test:large` は、未定義なら `reifu hook verify` が飛ばします。
+* **`preset apply` で切り替えたとき**: `deny_paths` は今の値のまま残るので、署名鍵の拒否は入りません。`.reifu.jsonc` の `permissions.deny_paths` に次を手で足し、`reifu sync` を動かします（`.gitignore` の行は自動で足されます）。
+
+  ```jsonc
+  "*.key", "**/*.key", "*.pfx", "**/*.pfx", "*.p12", "**/*.p12"
+  ```
+
+  この拒否はファイルツールの誤操作への防御で、シェルからの読み取りは防げません。署名鍵はリポジトリの外に置いてください。
+
+**`rust-rune`**
+
+* crates.io の `rune` は別物（組み込みスクリプト言語）です。`cargo add rune` は使いません。
+* Rune はプレリリースでタグがないので、Git の rev を調べて 40 桁の SHA で固定します。関連クレートも同じ URL・同じ rev に揃えます。
+
+  ```sh
+  git ls-remote https://github.com/anomalyco/rune refs/heads/dev
+  ```
+
+  ```toml
+  rune = { git = "https://github.com/anomalyco/rune", rev = "<40 桁の SHA>" }
+  ```
+
+* `rust-toolchain.toml` は、固定した rev のリポジトリのものに合わせます。`rune new` の雛形には入っていないので、自分で置きます。API が変わりうるので、その rev の README と `examples/hello` を正とします。Windows は MSVC ツールチェーンを使います。
+* CLI は任意です。入れるなら `cargo install --git https://github.com/anomalyco/rune --rev <rev> rune-cli` を使い、プロジェクトの外で `rune new <name>` を動かして雛形をルートへ移します。雛形は整形されていないことがあるので、移したら `cargo fmt --all` を 1 回かけます（かけないと最初の `reifu hook verify` が整形の検査で失敗します）。使わないなら `cargo init` で始めます。検証とゲートは cargo だけで通ります。
+* 画面は `cargo run -- --snap target/snap.png --scene <name>` で PNG と要素ツリーに出して確かめます。
+
+**既に Codex の上書きがあるプロジェクトを GUI の 3 つに切り替えたとき**
+
+`preset apply` は、`agents.overrides.codex` が既にあるとプリセットの上書きを足さず、既存の `docs/agents/codex.md` も書き換えません。たとえば `ts-electron` から `go-wails` に切り替えると、Electron 用の拒否と指示が残り、`wails3 dev` などの拒否は入りません。次の手順で直します。
+
+1. `.reifu.jsonc` の `agents.overrides.codex` を、切り替え先の値に直します。前のプリセットの値は消し、自分で足した値は残します。
+
+   `go-wails`:
+
+   ```jsonc
+   "codex": {
+     "permissions": {
+       "add_deny_commands": ["wails3 dev*", "wails3 task dev*", "wails3 task run*", "wails3 task windows:run*", "wails3 task darwin:run*", "wails3 task linux:run*", "go run*"],
+       "remove_allow_commands": ["wails3 dev -config ./build/config.yml"]
+     }
+   }
+   ```
+
+   `rust-tauri`:
+
+   ```jsonc
+   "codex": {
+     "permissions": {
+       "add_deny_commands": ["npm run tauri dev*", "npm run tauri -- dev*", "npx tauri dev*", "cargo tauri dev*", "cargo run*"],
+       "remove_allow_commands": ["npm run tauri dev"]
+     }
+   }
+   ```
+
+   `rust-rune`:
+
+   ```jsonc
+   "codex": {
+     "permissions": {
+       "add_deny_commands": ["rune dev*"]
+     }
+   }
+   ```
+
+2. プロジェクトの外に `reifu new <作業用ディレクトリ> --preset <name> --no-settings` で雛形を作り、その `docs/agents/codex.md` で自分のものを差し替えます。自分で足した文は残します。済んだら作業用ディレクトリを片付けます。
+3. `reifu sync` を動かします。
+
+**実機での確認（リリース前に人が行う）**
+
+実際のツールチェーンとネットワークが要るため、reifu の自動テストには入っていません。使い捨ての場所で `reifu new <dir> --preset <name>` を実行し、`git init` のあと、プリセットごとに次を確かめます。依存のダウンロードと初回のコンパイルは先に済ませておきます。
+
+1. `go-library`: `go mod init example.com/lib` を動かし、関数 1 つと `Example` テストを書きます。`reifu hook verify` が通ることを確かめます。
+2. `go-wails`: 上の手順 1〜5 を `-mod example.com/app` で行い、コミットします。`frontend/dist` を消してから `reifu hook verify --force` が通ることを確かめます。続けて `wails3 build` を動かし、`git status` で `frontend/bindings` に差分が出ないことを見ます。
+3. `rust-tauri`: 雛形をルートへ移して上の構成に直し、`npm install` を動かします。`dist` を消してから `reifu hook verify --force` が通ることを確かめます。
+4. `rust-rune`: `dev` の SHA を調べて固定し、`rune new` の雛形をルートへ移します。`rune` を PATH から外した状態で `reifu hook verify` が通ることと、`--snap` のコマンドで PNG ができることを確かめます。
+
+`--force` を付けるのは、検証の指紋が Git の無視するファイルを見ないためです。付けないと、一度通ったあとに `dist` を消しても `skipped` で成功になります。
+
 ### エージェントごとに命令と制限を足す
 
 共通の決まりは `CORE.md` と `.reifu.jsonc` に書きます。エージェントの違い（サンドボックスの有無など）に合わせたいときは、そのエージェントだけへの追加を足します。
@@ -387,6 +520,8 @@ Phase 0 は初期化を行わず、次の作業を Phase 1 の同じ作業単位
 
 `ts-electron` で作ると、Codex には Electron を起動しない指示（`docs/agents/codex.md`）と、`npm run dev`・`npm start`・`npm run test:e2e`・`npm run package` を止める上書きが入ります。Codex の Windows サンドボックスの中では Electron の `sandbox: true` が起動できないためです。Claude Code など、サンドボックスのないエージェントは今までどおり起動して確かめられます。
 
+`go-wails`・`rust-tauri`・`rust-rune` にも、Codex だけに GUI を起動しない指示と上書きが入ります。止めるのは `wails3 dev`・`wails3 task run`・`go run` など（`go-wails`）、`npm run tauri dev`・`cargo run` など（`rust-tauri`）、`rune dev`（`rust-rune`。`cargo run` は `--snap` に使うので rules では止めず、引数なしで起動しないよう指示します）です。Codex のサンドボックスでこれらの GUI が動くかは未確認なので、起動を伴う確認は手動確認に回します。
+
 `ts-electron` のコマンドは、開発者モードの `npm run dev`、配るときと同じ読み込み方で起動する `npm start`（`npm run build` のあと `electron .`）、インストーラーを作る `npm run package`（electron-builder の NSIS で `release/` に `<productName> Setup <version>.exe`）です。Phase 1 でエージェントがこの形で `package.json` を作ります。アイコンは `build/icon.png`（256×256 以上の正方形の PNG）で、exe・インストーラー・開発中のウィンドウに使われます（ないときは Electron の既定のアイコン）。shikiban からも差し替えられます。
 
 ### エージェントの利用の上限
@@ -411,13 +546,13 @@ reifu はレビュー担当に、返答の最後の行へ `REIFU_REVIEW: pass` �
 
 Codex のサンドボックスの中では動かない検査（Electron の E2E など）は、`.reifu.jsonc` の `workflow.gate_steps` またはテストの大きさごとの `workflow.gate_test_sizes` に書くと、`reifu run` が実装・レビューのあと、コミットの前にサンドボックスの外で動かします（`gate_steps` のあとに、そのフェーズの大きさに対応する `gate_test_sizes` のコマンドを回します）。`ts-electron` では `workflow.gate_test_sizes.medium` に `[["npm", "run", "test:e2e"]]` が入り（`gate_steps` は空）、`medium` 以上のフェーズと最後のフェーズだけで回ります（`small` のフェーズでは回りません）。
 
-* 失敗したら、プロジェクトの `docs/prompts/stage1_local.md`〜`stage3_pivot.md`（未存在時は内蔵テンプレートへフォールバック）へタスク仕様・変更ファイル一覧・過去の失敗履歴・ゲート出力を展開して、そのステップの担当にもう一度直させます。既定で 9 回（`CORE.md`（古い構成では `AGENTS.md`）の段階的エスカレーション修復と同じ 3 段階 × 最大 3 回）まで直させ、`workflow.gate_retries`（0〜9）で変えられます。エージェントが最終行に `FAIL_REASON:` を出力したか同一エラーが続いた場合は失敗履歴を引き継いで即座に次 Level へ昇格し、Level 3 で `FAIL_REASON:` が出た場合は早期打ち切りします。1 コマンドの制限時間は `workflow.gate_timeout`（既定 15 分）です。
+* 失敗したら、プロジェクトの `docs/prompts/stage1_local.md`〜`stage3_pivot.md`（未存在時は内蔵テンプレートへフォールバック）へタスク仕様・変更ファイル一覧・過去の失敗履歴・ゲート出力を展開して、そのステップの担当にもう一度直させます。既定で 9 回（`CORE.md`（古い構成では `AGENTS.md`）の段階的エスカレーション修復と同じ 3 段階 × 最大 3 回）まで直させ、`workflow.gate_retries`（0〜9）で変えられます。エージェントが最終行に `FAIL_REASON:` を出力したか同一エラーが続いた場合は失敗履歴を引き継いで即座に次 Level へ昇格し、Level 3 で `FAIL_REASON:` が出た場合は早期打ち切りします。1 コマンドの制限時間は `workflow.gate_timeout`（既定 15 分。`rust-tauri`・`rust-rune` のプリセットは 30 分）です。
 * 直しきれなければ、そのフェーズは `gate_failed` で止まり、変更はコミットせずに残ります。直してから `reifu run --resume` で、ゲートからやり直せます。
 * ゲートはサンドボックスの外で動くので、エージェントが書き換えたゲートは動かしません。`workflow.gate_steps` と `workflow.gate_test_sizes` はどちらも承認の対象です。`reifu gate` で中身と承認の状態を確かめ、`reifu gate approve` で承認します。プリセットで入ったゲートは最初から承認済みです。承認は `%LOCALAPPDATA%\reifu\gate-approvals.json`（macOS・Linux はユーザーのキャッシュのフォルダーの `reifu/`）に残ります。
 * `reifu run --dry-run` と `reifu status` にもゲート（`gate_steps` と `gate_test_sizes`）が出ます。
 * `workflow.verify_steps` と `workflow.test_sizes` はエージェントへの指示で、reifu は検査しません。`verify_steps` か `test_sizes` があって、`gate_steps` と `gate_test_sizes` がどちらも空のときは、`reifu run` の始まりに警告が出ます。検証をコミットの条件にしたいときは、同じコマンドを `gate_steps` または `gate_test_sizes` にも書いて承認してください。なお、`gate_steps` に `reifu hook verify` を書いた場合、その中の `verify_steps` と `test_sizes` は承認なしにサンドボックスの外で動きます（承認は `gate_steps` のコマンド文字列だけを対象とするため。ADR-017・ADR-035）。
 
-エージェントの 1 回の呼び出し（実装・レビュー・ゲートの直し）の制限時間は `workflow.step_timeout` です。プリセットの既定は minimal・go-cli・rust-cli・python-uv が 30 分、ts-web が 45 分、ts-electron・kotlin-android が 60 分です。時間切れで止まったフェーズは `timeout` として記録されるので、`reifu run --resume --timeout 90m` のように時間を延ばして続けます。Phase 0・機能追加のプロンプトは、この時間に収まる大きさにフェーズを分けるよう指示します。
+エージェントの 1 回の呼び出し（実装・レビュー・ゲートの直し）の制限時間は `workflow.step_timeout` です。プリセットの既定は minimal・go-cli・go-library・rust-cli・python-uv が 30 分、ts-web が 45 分、ts-electron・kotlin-android・go-wails・rust-tauri・rust-rune が 60 分です。時間切れで止まったフェーズは `timeout` として記録されるので、`reifu run --resume --timeout 90m` のように時間を延ばして続けます。Phase 0・機能追加のプロンプトは、この時間に収まる大きさにフェーズを分けるよう指示します。
 
 ### Codex でプロジェクトを信頼する
 
@@ -440,7 +575,7 @@ Codex の sandbox は、既定ではワークスペースの外に書けませ�
 ```
 
 * **名前を選ぶだけ**: 書けるのは reifu の固定の表にある名前だけです（今は `GOCACHE`・`GOMODCACHE`・`GOTMPDIR`。場所は `go env <名前>` で調べます）。任意のコマンドは書けません。調べるコマンドは reifu が sandbox の外で動かし、`workspace-write` の Codex は `.reifu.jsonc` を書き換えられるので、任意のコマンドを書けると承認のない sandbox の出口になるためです。表にない名前・重複は検証のエラー、文字列でない要素（オブジェクトなど）は設定の読み込みのエラーで止まります。
-* **プリセット**: go-cli の既定に上の 3 つが入っています。既存の go-cli のプロジェクトでは `reifu preset apply go-cli` で入れるか、手で `cache_dirs` を足してコミットします。ほかの言語（Rust の `CARGO_HOME`、npm・pip・uv のキャッシュなど）は表にまだありません。実機で確かめてから別の仕様で足します。
+* **プリセット**: go-cli・go-library・go-wails の既定に上の 3 つが入っています。既存の go-cli のプロジェクトでは `reifu preset apply go-cli` で入れるか、手で `cache_dirs` を足してコミットします。ほかの言語（Rust の `CARGO_HOME`、npm・pip・uv のキャッシュなど）は表にまだありません。実機で確かめてから別の仕様で足します。
 * **調べ方**: 組み込みの `codex` を使う実行（`run`・`feature`・`spec review`・`lessons extract`。dry-run を除く）の開始時に 1 回だけ、`go` を PATH から探し（PATH の相対の項目・プロジェクトルートの中の `go` は使いません）、`GOTOOLCHAIN=local` を足してホームを作業ディレクトリに動かします。`--resume` では再開した実行の開始時に調べ直します。
 * **役割ごとの引数**:
   * 実装担当（`-s workspace-write`）: `-c sandbox_workspace_write.writable_roots=["<dir>",...]`。この引数は、利用者の `~/.codex/config.toml` の `writable_roots` をランの中では置き換えます（ランの中だけ、そこに書いたほかの場所には書けなくなります）。
@@ -453,7 +588,7 @@ Codex の sandbox は、既定ではワークスペースの外に書けませ�
 * **キャッシュのディレクトリがまだないとき**: 新しい端末や依存のないプロジェクトでは、`warning: codex sandbox cannot use cache GOMODCACHE: directory does not exist` が出ます（reifu はディレクトリを作りません）。sandbox の外で一度 `go mod download` を実行するか、`go env GOMODCACHE` の場所にディレクトリを作ると消えます。
 * **レビュー担当への注意**: 使えないキャッシュ（Windows 以外の読み取り専用の担当では書けるキャッシュも含む）があり、`run` のレビュー担当が組み込みの `codex` なら、フェーズのレビューと最終レビューのプロンプトの末尾に「reifu からの注意（Codex の sandbox）」の節が入り、実行できなかった確認を「未確認」として、コマンドと理由を書くよう伝えます。生成するレビューのプロンプト（`prompts/review.md`）にも同じ決まりがあります（既存のプロジェクトは `preset apply` まで変わりません）。
 * **共有されるキャッシュを汚す危険**: `GOCACHE`（コンパイル済みの出力・テストの結果。Go は中身を確かめずに使います）と `GOMODCACHE`（展開済みのモジュールとツールチェーン）は、ほかのプロジェクト、sandbox の外の gate や `reifu hook verify`、利用者のビルドも使います。sandbox の中のエージェントがここに書けるので、悪意のある項目を置かれると sandbox の外のビルドやテストが汚れるおそれがあります。疑わしいランのあとは、gate を動かす前に `go clean -cache`（次のビルドは時間がかかります）・`go mod verify`・`go clean -modcache`（ツールチェーンも消えます）で確かめ、戻してください。
-* **`preset apply` で一覧が消えたとき**: `preset apply` は `workflow` を丸ごと置き換えるので、go-cli 以外のプリセットで手で足した `cache_dirs` は消えます（警告は出ず、Codex の中の `go vet` が再び失敗します）。切り替える前に `reifu preset apply <name> --dry-run` で確かめ、適用したら `cache_dirs` を足し直してコミットします（`reifu run --dry-run` が名前を検証します）。ランの途中なら、足し直してから `--resume` します。
+* **`preset apply` で一覧が消えたとき**: `preset apply` は `workflow` を丸ごと置き換えるので、この 3 つ（go-cli・go-library・go-wails）以外のプリセットで手で足した `cache_dirs` は消えます（警告は出ず、Codex の中の `go vet` が再び失敗します）。切り替える前に `reifu preset apply <name> --dry-run` で確かめ、適用したら `cache_dirs` を足し直してコミットします（`reifu run --dry-run` が名前を検証します）。ランの途中なら、足し直してから `--resume` します。
 * **Codex が起動しなくなったら**: 権限プロファイルを知らない古い Codex などで起動しなくなったとき、または読み取り専用の担当がワークスペースに書いたと疑われるときは、`workflow.cache_dirs` を消すと今の引数（`-s read-only` を含む）に戻ります。
 * **ACL が残る**: Windows の elevated sandbox は、渡したディレクトリに `CodexSandboxUsers` などの変更の ACL を足し、終わっても残します（ワークスペースと `%TEMP%` と同じ、Codex 自身の仕組みです）。reifu は消しません。渡さずに動かした sandbox からは、残った ACL だけでは書けません。
 
@@ -476,7 +611,7 @@ Codex 以外のエージェントも、信頼していないフォルダーで�
 
 ## 3. クロスプラットフォーム検証フック（`reifu hook verify`）
 
-`go-cli` / `ts-web` / `ts-electron` / `rust-cli` / `python-uv` / `kotlin-android` プリセットでは、Claude Code の `Stop` フックおよび Gemini CLI の `AfterAgent` フックに `"reifu hook verify"` が設定されます。
+`go-cli` / `ts-web` / `ts-electron` / `rust-cli` / `python-uv` / `kotlin-android` / `go-library` / `go-wails` / `rust-tauri` / `rust-rune` プリセットでは、Claude Code の `Stop` フックおよび Gemini CLI の `AfterAgent` フックに `"reifu hook verify"` が設定されます。
 
 * `.reifu.jsonc` の `workflow.verify_steps`（コマンド＋引数配列）と、続けて `workflow.test_sizes` から選んだ大きさのコマンドをシェル非経由で直接実行するため、Windows（PowerShell / cmd / Git Bash）・WSL2・macOS・Linux すべてで同一動作します（先頭要素に `./gradlew` のようなプロジェクトルート相対ラッパーを含む場合はルート境界を検証したうえで解決し、Windows で拡張子省略時は同一ルート内の `.bat` / `.cmd` / `.exe` を検証付きで補完して起動します）。
 * すべてのコマンド出力を `stderr` へ流し、`stdout` を汚染しません。
@@ -484,7 +619,7 @@ Codex 以外のエージェントも、信頼していないフォルダーで�
   * 標準入力 JSON に `"stop_hook_active": true` が含まれる（無限ループ防止）
   * プロジェクト直下に `BLOCKED_REPORT.md` が存在する
   * `workflow.require_files`（例: `go.mod` / `package.json` / `pyproject.toml`）がまだ存在しない
-  * Node 系コマンドで `package.json` の `scripts` に該当スクリプトが未定義（または `npm init` のダミー）
+  * Node 系コマンドで `package.json` の `scripts` に該当スクリプトが未定義（または `npm init` のダミー）。`npm --prefix frontend run …` の形（`go-wails`）は対象外で、未定義なら失敗します
 * 検証に失敗した場合のみ Exit `2` でエージェントへ差し戻します。
 * Windows で `go test ./...` が始まるまでに何分もかかるときは、`workflow.test_sizes`（または `verify_steps`）の `go test` に `-count=1` を付けてください。テストが一時ディレクトリなどを毎回作り直すと、Go のテスト結果キャッシュは必ず外れるのに、前回のテストが触れたファイルをすべて確かめ直す判定は毎回走ります。Windows ではこの判定が特に遅くなります。`-count=1` はキャッシュを使わず、この判定を飛ばします。reifu 自身もこの設定にしています。
 
@@ -517,7 +652,7 @@ Codex 以外のエージェントも、信頼していないフォルダーで�
   * 解決した大きさが `full` の解決結果と違うとき（`small` のフェーズなど）だけ、標準エラーに `reifu hook verify: test size small (run with --size full for the full tests)` を 1 行出します（標準出力は空のまま）。
 * **最後のフェーズで全体を回す**: `reifu run` はフェーズファイルの `* **テスト**:`（または `* **Tests**:`）に従い、フェーズの手順のエージェントとゲートへ `REIFU_TEST_SIZE` を渡します。選んだフェーズの最後の 1 つで、フェーズファイルの並びにその後ろの未完了フェーズがないときは、宣言によらず `full`（全体。`large` は含まない）を回します（書き方は「[6. フェーズの自動実行・台帳管理・ログ閲覧](#6-フェーズの自動実行台帳管理ログ閲覧reifu-run--reifu-phase--reifu-logs)」を参照）。
 * **プリセットの変化と注意点**:
-  * `minimal` を除く内蔵プリセット（`go-cli`・`rust-cli`・`ts-web`・`ts-electron`・`python-uv`・`kotlin-android`）は `verify_steps` からテストのコマンドを外し、`test_sizes` に移しました（`preset apply` で既存プロジェクトにも反映されます）。
+  * `minimal` を除く内蔵プリセット（`go-cli`・`rust-cli`・`ts-web`・`ts-electron`・`python-uv`・`kotlin-android`・`go-library`・`go-wails`・`rust-tauri`・`rust-rune`）は、テストのコマンドを `verify_steps` ではなく `test_sizes` に持ちます（`preset apply` で既存プロジェクトにも反映されます）。
   * `ts-electron` の E2E（`npm run test:e2e`）は `gate_steps` から `gate_test_sizes.medium` に移り、`gate_steps` は空になりました。`small` のフェーズでは回らず、`medium` 以上のフェーズと最後のフェーズだけで回ります。
   * `rust-cli` の既定（`cargo test -- --skip medium_`）は結合テストのビルドを省けないため、ビルドの重い結合テストを分けたい場合は Cargo の feature（例: `#![cfg(feature = "medium")]`）の後ろに置き、`test_sizes.medium` を `cargo test --features medium` に変えてください。
   * `python-uv` の `test_sizes.large` に含まれる `--extra slow` は、`slow` extra が未定義のプロジェクトでは uv がエラーにします。使わない場合は `--extra slow` を省いてください。

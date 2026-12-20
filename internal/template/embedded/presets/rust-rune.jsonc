@@ -1,0 +1,122 @@
+{
+  "version": 1,
+  "project": {
+    "name": "",
+    "preset": "rust-rune"
+  },
+  "agents": {
+    "targets": [
+      "claude",
+      "codex",
+      "gemini"
+    ],
+    "create_missing": false,
+    "gemini_context_file": "GEMINI.md",
+    // Codex must not start the GUI (docs/agents/codex.md). The rules match token prefixes.
+    "overrides": {
+      "codex": {
+        "permissions": {
+          "add_deny_commands": ["rune dev*"]
+        }
+      }
+    }
+  },
+  "links": {
+    "mode": "auto",
+    "targets": []
+  },
+  "permissions": {
+    "allow_commands": [
+      "*"
+    ],
+    "strict_allow_commands": [
+      "cargo fetch",
+      "cargo check *",
+      "cargo run *",
+      "cargo fmt *",
+      "cargo clippy *",
+      "cargo test *",
+      "cargo build *",
+      "rune check",
+      "rune doctor",
+      "reifu version",
+      "reifu status*",
+      "reifu link --check",
+      "reifu hook verify"
+    ],
+    "deny_commands": [
+      "reifu codex trust*", "reifu trust*", "reifu limits clear*", "reifu gate approve*",
+      "reifu preset apply*",
+      "reifu update*",
+      "git push *",
+      "git push*",
+      "git reset --hard*",
+      "git clean*",
+      "git checkout -- *",
+      "git branch -D*",
+      "rm -rf *",
+      "Remove-Item*-Recurse*",
+      "rd /s*",
+      "rmdir /s*",
+      "del /s*",
+      "cargo publish*"
+    ],
+    "deny_paths": [
+      ".env",
+      ".env.*",
+      "**/.env",
+      "**/.env.*"
+    ]
+  },
+  "sandbox": {
+    "mode": "workspace-write",
+    "approval_policy": "never",
+    "network_access": true
+  },
+  "hooks": {
+    "verify_command": "reifu hook verify"
+  },
+  "workflow": {
+    "step_timeout": "60m",
+    // 初回の依存のコンパイルが既定の 15 分を超えうるため
+    "gate_timeout": "30m",
+    "stack": "Rust / Rune（anomalyco/rune）",
+    "linter": "cargo fmt --all --check / cargo clippy --workspace --all-targets -- -D warnings",
+    "setup_note": "crates.io の `rune` は別物（組み込みスクリプト言語）なので、`cargo add rune` を使いません。Step 1 または Phase 1 で、次の順に構成を作ります。(1) `git ls-remote https://github.com/anomalyco/rune refs/heads/dev` で rev（40 桁の SHA）を調べます。(2) CLI は任意です（検証とゲートは cargo だけで通ります）。入れるなら `cargo install --git https://github.com/anomalyco/rune --rev <rev> rune-cli` を使います。`rune new <name>` が雛形を作りますが、既存のルートに直接作れるかは未確認なので、プロジェクトの外の空の一時ディレクトリで作ります。できた雛形の中身（隠しファイルを含み、`.git/` は除く）を、`Cargo.toml` がルートから見て揃うようにプロジェクトのルートへ移します。`README.md`・`.gitignore` などルートに既にあるファイルは上書きせず、`.gitignore` は足りない行だけを足します。CLI を使わないなら `cargo init` で `Cargo.toml` を作ります。(3) 依存は `rune = { git = \"https://github.com/anomalyco/rune\", rev = \"<40 桁の SHA>\" }` の形で固定し、関連クレートも同じ URL・同じ rev に揃えます。(4) `rust-toolchain.toml` を、固定した rev のリポジトリのものに合わせます（2026-12-20 時点は 1.99.1）。`rune new` の雛形には入っていないので、自分で置きます。雛形は整形されていないことがあるので、移したら `cargo fmt --all` を 1 回かけます（かけないと最初の `reifu hook verify` が整形の検査で失敗します）。Windows は MSVC ツールチェーンを使います。プレリリースで API が変わりうるので、固定した rev の README と `examples/hello` を正とします。ドメイン処理は Rune に依存しないクレート（`crates/<app>-core`。ルートの `Cargo.toml` の `[workspace]` の `members` に加える）に分け、GUI なしで試験します。",
+    "require_files": [
+      "Cargo.toml"
+    ],
+    "commands": [
+      { "step": "Setup",     "run": "cargo fetch" },
+      { "step": "Run",       "run": "cargo run" },
+      { "step": "Snapshot",  "run": "cargo run -- --snap target/snap.png --scene <name>" },
+      { "step": "Format",    "run": "cargo fmt --all" },
+      { "step": "Lint",      "run": "cargo clippy --workspace --all-targets -- -D warnings" },
+      { "step": "Test",      "run": "cargo test --workspace" },
+      { "step": "Build",     "run": "cargo build --release" }
+    ],
+    "verify_steps": [
+      ["cargo", "fmt", "--all", "--check"],
+      ["cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"]
+    ],
+    // コミット前に reifu がサンドボックスの外で回す非破壊の検査とフェーズ別テスト（reifu gate approve の承認対象）。GUI は起動しない
+    "gate_steps": [
+      ["cargo", "fmt", "--all", "--check"],
+      ["cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"]
+    ],
+    "gate_test_sizes": {
+      "small": [["cargo", "test", "--workspace", "--", "--skip", "medium_"]],
+      "medium": [["cargo", "test", "--workspace"]]
+    },
+    // hook verify が verify_steps のあとに回すテスト（大きさごとに、その大きさ以下を全部回すコマンド。仕様 043）
+    "test_sizes": {
+      "small": [["cargo", "test", "--workspace", "--", "--skip", "medium_"]],
+      "medium": [["cargo", "test", "--workspace"]],
+      "large": [["cargo", "test", "--workspace", "--", "--include-ignored"]]
+    },
+    "gitignore": [
+      "target/",
+      "*.pdb"
+    ]
+  }
+}

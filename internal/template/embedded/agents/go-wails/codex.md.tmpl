@@ -1,0 +1,8 @@
+# Codex だけへの追加の指示
+
+このファイルは共通の行動規範（`CORE.md`）に足す、Codex だけへの指示です（`reifu sync` で各エージェントに反映されます）。
+
+* GUI の起動はサンドボックスの中で確かめません。`wails3 dev`・`wails3 task dev`・`wails3 task run`（`windows:run` など OS ごとのものを含む）・`go run` は実行しないでください。
+* これらは Codex の rules でも拒否しますが、rules はコマンドの先頭の一致だけを見るので、すべての形は止まりません。止まらない場合も、ビルドした実行ファイル（`bin/` の中など）の直接の起動を含め、どの形でも GUI を起動しないでください。
+* `wails3 build`・`wails3 package`・`wails3 task common:generate:bindings` は GUI を起動しないので使えます。
+* GUI の起動を伴う確認は、手順と期待する結果を `docs/design/03_architecture.md` の「5. テスト戦略」に手動確認として書き、ほかの検査（`reifu hook verify`）が通れば完了にしてください。GUI を起動できないことを理由に BLOCKED にしないでください。

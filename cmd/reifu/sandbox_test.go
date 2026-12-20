@@ -174,7 +174,7 @@ func TestSandboxNetworkHomeDir(t *testing.T) {
 }
 
 func TestRunNetworkNotice(t *testing.T) {
-	for _, preset := range []string{"minimal", "go-cli", "rust-cli", "ts-web", "ts-electron", "python-uv", "kotlin-android"} {
+	for _, preset := range []string{"minimal", "go-cli", "go-library", "go-wails", "rust-cli", "rust-tauri", "rust-rune", "ts-web", "ts-electron", "python-uv", "kotlin-android"} {
 		t.Run(preset, func(t *testing.T) {
 			s := phaseCLI(t)
 			s.write(networkMaster, strings.Replace(s.read(networkMaster), `"preset":"minimal"`, `"preset":"`+preset+`"`, 1))
@@ -236,4 +236,78 @@ func TestKotlinAndroidPresetCLI(t *testing.T) {
 	si := cliTest{t: t, root: initRoot, workDir: initRoot, homeDir: tmp, presets: s.presets}
 	si.run(0, "init", "--preset", "kotlin-android")
 	contains(t, si.read(".reifu.jsonc"), `"preset":"kotlin-android"`)
+}
+
+// TestLibraryAndGUIPresetCLI checks T7 of spec 051: new, init and export work
+// and --strict writes the limited command list.
+func TestLibraryAndGUIPresetCLI(t *testing.T) {
+	for _, tc := range []struct {
+		preset, timeout string
+		core            string
+		allowed         []string // in the --strict Claude settings
+		notAllowed      []string
+		ignored         string
+		hasCodex        bool
+	}{
+		{preset: "go-library", timeout: "30m", core: "### Go ライブラリの決まり",
+			allowed: []string{"Bash(go doc *)", "Bash(gofmt *)"}, notAllowed: []string{"go run"}, ignored: "coverage.out"},
+		{preset: "go-wails", timeout: "60m", core: "### Wails の決まり",
+			allowed:    []string{"Bash(go fmt *)", "Bash(npm --prefix frontend run build)", "Bash(wails3 build)", "Bash(wails3 dev -config ./build/config.yml)"},
+			notAllowed: []string{"npm --prefix frontend *", "npm run *", "wails3 *", "go run", "gofmt"}, ignored: "frontend/dist/", hasCodex: true},
+		{preset: "rust-tauri", timeout: "60m", core: "### Tauri の決まり",
+			allowed:    []string{"Bash(cargo clippy *)", "Bash(npm run build)", "Bash(npm run tauri dev)", "Bash(npm run tauri build)"},
+			notAllowed: []string{"npm run *", "cargo run"}, ignored: "src-tauri/gen/schemas/", hasCodex: true},
+		{preset: "rust-rune", timeout: "60m", core: "### Rune の決まり",
+			allowed:    []string{"Bash(cargo run *)", "Bash(rune check)", "Bash(rune doctor)"},
+			notAllowed: []string{"npm", "rune *", "rune dev"}, ignored: "*.pdb", hasCodex: true},
+	} {
+		t.Run(tc.preset, func(t *testing.T) {
+			tmp := t.TempDir()
+			t.Setenv("CODEX_HOME", t.TempDir())
+			newCLI := func(name string) cliTest {
+				return cliTest{t: t, root: filepath.Join(tmp, name), workDir: tmp, homeDir: tmp, presets: filepath.Join(tmp, "presets")}
+			}
+
+			s := newCLI("default")
+			s.run(0, "new", s.root, "--preset", tc.preset)
+			contains(t, s.read(".claude/settings.json"), "Bash(*)")
+			contains(t, s.read("CORE.md"), tc.core)
+			contains(t, s.read(".gitignore"), tc.ignored)
+			if cfg := presetConfig(t, s.read(".reifu.jsonc")); cfg.Project.Preset != tc.preset || cfg.Workflow.StepTimeout != tc.timeout {
+				t.Errorf("new config: preset %q, step_timeout %q", cfg.Project.Preset, cfg.Workflow.StepTimeout)
+			}
+			_, err := os.Stat(filepath.Join(s.root, "docs", "agents", "codex.md"))
+			if (err == nil) != tc.hasCodex {
+				t.Errorf("docs/agents/codex.md exists = %v, want %v", err == nil, tc.hasCodex)
+			}
+
+			strict := newCLI("strict")
+			strict.run(0, "new", strict.root, "--preset", tc.preset, "--strict")
+			settings := strict.read(".claude/settings.json")
+			for _, want := range tc.allowed {
+				contains(t, settings, want)
+			}
+			for _, unwanted := range append([]string{"Bash(*)"}, tc.notAllowed...) {
+				if strings.Contains(settings, unwanted) {
+					t.Errorf("--strict settings have %q:\n%s", unwanted, settings)
+				}
+			}
+
+			exported := filepath.Join(tmp, "exported")
+			s.run(0, "preset", "export", tc.preset, "--out", exported)
+			raw, err := os.ReadFile(filepath.Join(exported, tc.preset+".jsonc"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			contains(t, string(raw), `"step_timeout": "`+tc.timeout+`"`)
+
+			existing := newCLI("existing")
+			if err := os.MkdirAll(existing.root, 0755); err != nil {
+				t.Fatal(err)
+			}
+			existing.workDir = existing.root
+			existing.run(0, "init", "--preset", tc.preset)
+			contains(t, existing.read(".reifu.jsonc"), `"preset":"`+tc.preset+`"`)
+		})
+	}
 }

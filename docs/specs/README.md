@@ -60,3 +60,4 @@
 | 048 | `048_gate_tests_and_review_reuse.md` | プリセット既定ゲートへのフェーズ別テスト組み込みと指摘のみレビューの再実行抑止 |
 | 049 | `049_metrics_and_slim_retries.md` | プロンプトサイズ・トークン使用量の可視化、差し戻しプロンプトのスリム化、Small 優先フェーズ分割指針 |
 | 050 | `050_worktree_status_handoff.md` | bare 親ディレクトリの状態管理・引き継ぎ・知見整理（`STATUS.md` / `HANDOFF.md` / `INDEX.md` / `knowledge/`） |
+| 051 | `051_library_and_gui_presets.md` | ライブラリと GUI のプリセット（`go-library` / `go-wails` / `rust-tauri` / `rust-rune`） |
