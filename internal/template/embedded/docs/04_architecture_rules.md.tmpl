@@ -78,6 +78,8 @@ project-root/
 └── Cargo.toml
 ```
 - **Rust固有ルール:** コアロジックを `lib.rs` 配下に置くことで、`tests/` ディレクトリからの結合テストや将来的な別バイナリ（GUI/Tauri等）からの再利用を容易にする。
+- **Tauri の配置（デスクトップアプリ）:** ルートの `Cargo.toml` を Cargo workspace にし、`src-tauri/`（アプリのクレート。起動・DI と、1 層目として薄く保つ command）と `crates/<app>-core/`（Tauri に依存しない Core。`features/` の縦割り）に分ける。フロントエンドはルートの `package.json` と `src/` に「C. TypeScript」の形で置き、Rust の処理は command を通して呼ぶ。
+- **Rune の配置（ネイティブアプリ）:** ルートのパッケージをアプリのクレート（`src/main.rs` は起動と DI だけ。画面と `rune::Runtime` の状態は 1 層目）にし、同じ `Cargo.toml` の `[workspace]` に Rune に依存しない Core の `crates/<app>-core/`（`features/` の縦割り）を加える。
 
 ### C. TypeScript（Web Fullstack / Next.js / Node CLI / Electron 共通）
 TypeScriptエコシステム標準の `src/` 構成をベースに、機能ごとの縦割りディレクトリ（`src/features/`）へUI/Handler・Service・Repositoryを集約する。
@@ -185,6 +187,7 @@ project-root/
 * Core（`features/*/service.rs`・`model.rs` にあたるもの）を Cargo workspace の別クレート（例: `crates/<app>-core`）に分ける。Core のクレートの `Cargo.toml` には UI・CLI（`clap`）・DB（`rusqlite`・`sqlx`）・HTTP（`reqwest`）などのクレートを書かない（書かなければ import できない）。
 * Core のクレートの直下に `clippy.toml` を置き、`disallowed-methods`・`disallowed-types`・`disallowed-macros` で `std::fs::*`・`std::process::Command`・`std::net::*`・`std::io::stdout`・`println!`・`eprintln!`・`print!` などを禁止する。clippy は型を解決して検査するので、`use ... as` の別名でも取りこぼさない。
 * Presentation（`src/cli/`・`routes/`・`main.rs`）は本体のクレートに置き、DB・SQL のクライアントや外部コマンドの実行は Infra（別クレートまたは本体の `infra` モジュール）を通す。
+* **Tauri・Rune:** 上の検査に加え、Core のクレートが `tauri`（`tauri-*` を含む）・`rune`（関連クレートを含む）に依存していないことを確かめる。`crates/<app>-core/tests/architecture.rs` で `env!("CARGO_MANIFEST_DIR")` の `Cargo.toml` を読み、依存の節（`dev-dependencies`・`build-dependencies`・`target` ごとの依存を含む）にこれらの名前があれば失敗させる（`package = "..."` で付けた別名も見る）。`cargo test --workspace` で回る。
 * 小規模で 1 クレートのままにする場合は、`tests/architecture.rs` で Core のファイルの文字列を検査してよい（別名やマクロ内は取りこぼすため、近似の検査であることを 03 に書く）。
 
 ### C. TypeScript — dependency-cruiser（Biome / ESLint のどちらでも使える。`npm run lint` で `depcruise src` も回す）

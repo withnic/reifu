@@ -1,0 +1,150 @@
+{
+  "version": 1,
+  "project": {
+    "name": "",
+    "preset": "rust-tauri"
+  },
+  "agents": {
+    "targets": [
+      "claude",
+      "codex",
+      "gemini"
+    ],
+    "create_missing": false,
+    "gemini_context_file": "GEMINI.md",
+    // Codex must not start the GUI (docs/agents/codex.md). The rules match token prefixes.
+    "overrides": {
+      "codex": {
+        "permissions": {
+          "add_deny_commands": ["npm run tauri dev*", "npm run tauri -- dev*", "npx tauri dev*", "cargo tauri dev*", "cargo run*"],
+          "remove_allow_commands": ["npm run tauri dev"]
+        }
+      }
+    }
+  },
+  "links": {
+    "mode": "auto",
+    "targets": []
+  },
+  "permissions": {
+    "allow_commands": [
+      "*"
+    ],
+    "strict_allow_commands": [
+      "cargo fetch",
+      "cargo check *",
+      "cargo fmt *",
+      "cargo clippy *",
+      "cargo test *",
+      "cargo build *",
+      "npm install",
+      "npm run build",
+      "npm run typecheck",
+      "npm test",
+      "npm run test:medium",
+      "npm run test:large",
+      "npm run tauri dev",
+      "npm run tauri build",
+      "reifu version",
+      "reifu status*",
+      "reifu link --check",
+      "reifu hook verify"
+    ],
+    "deny_commands": [
+      "reifu codex trust*", "reifu trust*", "reifu limits clear*", "reifu gate approve*",
+      "reifu preset apply*",
+      "reifu update*",
+      "git push *",
+      "git push*",
+      "git reset --hard*",
+      "git clean*",
+      "git checkout -- *",
+      "git branch -D*",
+      "rm -rf *",
+      "Remove-Item*-Recurse*",
+      "rd /s*",
+      "rmdir /s*",
+      "del /s*",
+      "cargo publish*"
+    ],
+    "deny_paths": [
+      ".env",
+      ".env.*",
+      "**/.env",
+      "**/.env.*",
+      "*.key",
+      "**/*.key",
+      "*.pfx",
+      "**/*.pfx",
+      "*.p12",
+      "**/*.p12"
+    ]
+  },
+  "sandbox": {
+    "mode": "workspace-write",
+    "approval_policy": "never",
+    "network_access": true
+  },
+  "hooks": {
+    "verify_command": "reifu hook verify"
+  },
+  "workflow": {
+    "step_timeout": "60m",
+    // 初回の依存のコンパイルが既定の 15 分を超えうるため
+    "gate_timeout": "30m",
+    "stack": "Rust / Tauri 2 / TypeScript (Vite)",
+    "linter": "cargo fmt --all --check / cargo clippy --workspace --all-targets -- -D warnings / tsc --noEmit（npm run typecheck）",
+    "setup_note": "始める前に Tauri 公式の前提条件（Prerequisites）を OS ごとに満たします。Linux / WSL2 では WebKitGTK などの開発用パッケージがないと、GUI を起動しない `cargo clippy` もコンパイルで失敗します。Step 1 または Phase 1 で、次の順に構成を作ります。(1) Tauri 2 の雛形（Vite + TypeScript）を使うなら、プロジェクトの外の空の一時ディレクトリで作ります。プロジェクトのルートは空でないので、直接は作りません。できた雛形の中身（隠しファイルを含み、`.git/` は除く）を、`src-tauri/Cargo.toml` と `package.json` がルートから見て揃うようにプロジェクトのルートへ移します。`README.md`・`.gitignore` などルートに既にあるファイルは上書きせず、`.gitignore` は足りない行だけを足します。(2) ルートに Cargo workspace の `Cargo.toml`（`members` に `src-tauri` と `crates/<app>-core`、`resolver = \"2\"`）、`src-tauri/` にアプリのクレート、ルートに `package.json`（TypeScript + Vite）を置く構成に直します。(3) `package.json` を `\"private\": true` にし、`scripts` に `dev`（Vite の開発サーバー）・`build`（フロントエンドだけ。`tauri build` は含めない）・`typecheck`（`tsc --noEmit`）・`test`（1 回で終わる形。Vitest なら `vitest run`）・`tauri` を定義します。`vitest run` はテストが 0 件だと失敗するので、最初のテストを 1 件置きます。(4) `src-tauri/tauri.conf.json` の `build` は、`frontendDist` を `../dist`、`devUrl` を Vite の開発サーバーの URL（Vite 側は `strictPort: true` でポートを固定）、`beforeDevCommand` を `npm run dev`、`beforeBuildCommand` を `npm run build` にします。(5) Setup の `npm install` を動かします。クローンやワークツリーの直後も、検証の前に 1 回動かします（`node_modules` は自動では入りません）。ドメイン処理は Tauri に依存しないクレート（`crates/<app>-core`）に分け、GUI なしで試験します。capabilities / permissions は必要最小限にし、CSP を設定し（`null` にしない）、command の引数は Rust 側で検証します。署名鍵（`TAURI_SIGNING_PRIVATE_KEY` の値と鍵ファイル）はコミットせず、リポジトリの外に置きます。",
+    "require_files": [
+      "Cargo.toml",
+      "src-tauri/Cargo.toml",
+      "package.json"
+    ],
+    "commands": [
+      { "step": "Setup",           "run": "npm install" },
+      { "step": "Run",             "run": "npm run tauri dev" },
+      { "step": "Format",          "run": "cargo fmt --all" },
+      { "step": "Lint",            "run": "cargo clippy --workspace --all-targets -- -D warnings" },
+      { "step": "Typecheck",       "run": "npm run typecheck" },
+      { "step": "Test",            "run": "cargo test --workspace" },
+      { "step": "Test frontend",   "run": "npm test" },
+      { "step": "Build frontend",  "run": "npm run build" },
+      { "step": "Build",           "run": "npm run tauri build" }
+    ],
+    // frontendDist（dist）がないとコンパイルで失敗しうるので、Rust のコンパイルより先にフロントエンドをビルドする（ADR-036）
+    "verify_steps": [
+      ["npm", "run", "build"],
+      ["npm", "run", "typecheck"],
+      ["cargo", "fmt", "--all", "--check"],
+      ["cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"]
+    ],
+    // コミット前に reifu がサンドボックスの外で回す非破壊の検査とフェーズ別テスト（reifu gate approve の承認対象）。GUI は起動しない
+    "gate_steps": [
+      ["npm", "run", "build"],
+      ["npm", "run", "typecheck"],
+      ["cargo", "fmt", "--all", "--check"],
+      ["cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"]
+    ],
+    "gate_test_sizes": {
+      "small": [["cargo", "test", "--workspace", "--", "--skip", "medium_"], ["npm", "test"]],
+      "medium": [["cargo", "test", "--workspace"], ["npm", "test"]]
+    },
+    // hook verify が verify_steps のあとに回すテスト（大きさごとに、その大きさ以下を全部回すコマンド。仕様 043）
+    "test_sizes": {
+      "small": [["cargo", "test", "--workspace", "--", "--skip", "medium_"], ["npm", "test"]],
+      "medium": [["cargo", "test", "--workspace"], ["npm", "test"], ["npm", "run", "test:medium"]],
+      "large": [["cargo", "test", "--workspace", "--", "--include-ignored"], ["npm", "test"], ["npm", "run", "test:medium"], ["npm", "run", "test:large"]]
+    },
+    "gitignore": [
+      "target/",
+      "node_modules/",
+      "dist/",
+      "src-tauri/gen/schemas/",
+      "coverage/",
+      "*.pdb",
+      "*.key",
+      "*.pfx",
+      "*.p12"
+    ]
+  }
+}

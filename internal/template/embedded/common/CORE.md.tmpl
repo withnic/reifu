@@ -81,9 +81,12 @@
 [[ if eq .Preset "go-cli" "go-library" "go-wails" ]]* **分け方**: Medium のテストは先頭で `if testing.Short() { t.Skip("medium: starts processes") }` を呼ぶ（共通の補助関数の中で呼べば、それを使うテストがまとめて Medium になる）。Large のテストは `//go:build large` のファイルに置く。
 * **並列実行**: 共有状態（`t.Setenv`・`os.Chdir`・パッケージ変数）を書き換えない独立テスト・サブテストには `t.Parallel()` を付ける。
 [[ if eq .Preset "go-wails" ]]* **フロントエンドのテスト**: `frontend/` のテストは Small だけにし、別プロセスやブラウザーを使うテストは置かない（Medium は Go 側に書き、画面を通す確認は手動確認に回す）。
-[[ end ]][[ else if eq .Preset "rust-cli" ]]* **分け方**: Medium のテストは名前（関数かモジュール）を `medium_` で始める。Large のテストには `#[ignore = "large"]` を付ける。
-* **ビルドの重い結合テスト**: `cargo test -- --skip medium_` はすべてのテストのバイナリをビルドしてから実行を飛ばすだけなので、ビルドの重さは減らない。ビルドの重い結合テスト（`tests/`）は Cargo の feature（例 `medium`。`Cargo.toml` の `[features]` に `medium = []`）の後ろに置き（ファイルの先頭に `#![cfg(feature = "medium")]`）、そのプロジェクトの `workflow.test_sizes.medium` を `cargo test --features medium`（`large` は `cargo test --features medium -- --include-ignored`）にする。
-[[ else if eq .Preset "ts-web" ]]* **分け方**: `npm test` には Small のテストだけを入れ、Medium・Large のテストは `package.json` の `test:medium`・`test:large` のスクリプトに分ける（未定義のスクリプトは `reifu hook verify` が省く）。
+[[ end ]][[ else if eq .Preset "rust-cli" "rust-tauri" "rust-rune" ]]* **分け方**: Medium のテストは名前（関数かモジュール）を `medium_` で始める。Large のテストには `#[ignore = "large"]` を付ける。
+[[ if eq .Preset "rust-cli" ]]* **ビルドの重い結合テスト**: `cargo test -- --skip medium_` はすべてのテストのバイナリをビルドしてから実行を飛ばすだけなので、ビルドの重さは減らない。ビルドの重い結合テスト（`tests/`）は Cargo の feature（例 `medium`。`Cargo.toml` の `[features]` に `medium = []`）の後ろに置き（ファイルの先頭に `#![cfg(feature = "medium")]`）、そのプロジェクトの `workflow.test_sizes.medium` を `cargo test --features medium`（`large` は `cargo test --features medium -- --include-ignored`）にする。
+[[ else ]]* **ビルドの重い結合テスト**: `cargo test --workspace -- --skip medium_` はすべてのテストのバイナリをビルドしてから実行を飛ばすだけなので、ビルドの重さは減らない。ビルドの重い結合テスト（`tests/`）は、それを置くクレートの Cargo の feature（例 `medium`。`Cargo.toml` の `[features]` に `medium = []`）の後ろに置き（ファイルの先頭に `#![cfg(feature = "medium")]`）、そのプロジェクトの `workflow.test_sizes.medium` の Cargo のコマンドを `cargo test --workspace --features medium`（`large` は `cargo test --workspace --features medium -- --include-ignored`）にする。
+[[ if eq .Preset "rust-tauri" ]]* **フロントエンドのテスト**: `npm test` には Small のテストだけを入れ、Medium・Large のテストは `package.json` の `test:medium`・`test:large` のスクリプトに分ける（未定義のスクリプトは `reifu hook verify` が省く）。画面を通す確認は手動確認に回す。
+[[ else ]]* **画面のテスト**: `rune::Runtime` の単体テスト（frame・find・pointer_down で状態と位置を確かめる）は Small とする。デバッグビルドの実行ファイルを `--snap` で起動するテストは別プロセスなので Medium とし、名前を `medium_` で始めて、一時ディレクトリに出力する。
+[[ end ]][[ end ]][[ else if eq .Preset "ts-web" ]]* **分け方**: `npm test` には Small のテストだけを入れ、Medium・Large のテストは `package.json` の `test:medium`・`test:large` のスクリプトに分ける（未定義のスクリプトは `reifu hook verify` が省く）。
 [[ else if eq .Preset "ts-electron" ]]* **分け方**: `npm test` には Small のテストだけを入れ、Medium・Large のテストは `package.json` の `test:medium`・`test:large` のスクリプトに分ける（未定義のスクリプトは `reifu hook verify` が省く）。
 * **Electron の E2E**: Electron を起動する E2E は `npm run test:e2e` に分けたままにする（サンドボックスの中では Electron を起動できないため）。reifu のゲートが `workflow.gate_test_sizes` の `medium` として、`medium` 以上のフェーズと最後のフェーズで回す（`small` のフェーズでは回らない）。
 [[ else if eq .Preset "python-uv" ]]* **分け方**: 既存の `slow` マーカー（実モデル・GPU・ネットワーク・長時間）のテストを Large とする。Medium が要るプロジェクトは pytest に `medium` マーカーを登録し、`workflow.test_sizes` の `small` を `-m "not slow and not medium"` に、`medium` に `-m "not slow"` のコマンドを足す。`slow` extra（`[project.optional-dependencies].slow`）を定義していなければ、`workflow.test_sizes.large` から `--extra slow` を省く。
@@ -124,4 +127,24 @@ uv 0.8.0 以降を対象とする。セットアップは `uv --version` で確�
 * **境界**: `//go:embed` はルートの `main.go` だけに置き、ドメイン処理は Wails に依存しない `internal/` のパッケージに分ける。
 * **整形**: `go fmt ./...` を使う。`gofmt -w .` は `frontend/node_modules` の Go のファイルまで書き換えるので使わない。
 * **OS の開発用パッケージの不足**: ヘッダーやライブラリ（GTK / WebKitGTK など）が見つからないコンパイルエラーは、コードを変えずに不足しているものを報告する。
+[[ else if eq .Preset "rust-tauri" ]]
+### Tauri の決まり
+
+初期セットアップは `.reifu.jsonc` の `workflow.setup_note` に従う。
+
+* **クローンやワークツリーの直後**: 検証の前に `npm install` を 1 回動かす（`node_modules` は自動では入らない）。
+* **フロントエンドのビルド**: `npm run build` はフロントエンドだけをビルドし、`tauri build` を含めない。`dist/` は Git に入らないので、`cargo` を直接使う前にも 1 回動かす。
+* **境界**: ドメイン処理は Tauri に依存しないクレート（`crates/<app>-core`）に分け、GUI なしで試験する。`src-tauri/` の command は薄く保ち、引数は Rust 側で検証する。
+* **権限と CSP**: capabilities / permissions は必要最小限にし、CSP を `null` にしない。
+* **署名鍵**: `TAURI_SIGNING_PRIVATE_KEY` の値と鍵ファイルをコミットしない。鍵はリポジトリの外に置く。
+* **OS の開発用パッケージの不足**: ヘッダーやライブラリ（WebKitGTK など）が見つからないコンパイルエラーは、コードを変えずに不足しているものを報告する。
+[[ else if eq .Preset "rust-rune" ]]
+### Rune の決まり
+
+初期セットアップは `.reifu.jsonc` の `workflow.setup_note` に従う。
+
+* **依存**: crates.io の `rune` は別物なので `cargo add rune` を使わない。`https://github.com/anomalyco/rune` の Git 依存を 40 桁の rev で固定し、関連クレートも同じ URL・同じ rev に揃える。
+* **API の参照先**: プレリリースで API が変わりうるので、固定した rev の README と `examples/hello` を正とする。
+* **境界**: ドメイン処理は Rune に依存しないクレート（`crates/<app>-core`）に分け、画面の状態の更新から呼ぶ。
+* **画面の確認**: 画面を変えたら Snapshot のコマンド（`cargo run -- --snap target/snap.png --scene <name>`）で PNG と要素ツリーを出し、自分で見て確かめる。
 [[ end ]][[ end ]]

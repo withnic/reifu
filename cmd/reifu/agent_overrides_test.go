@@ -93,6 +93,12 @@ func TestGUIPresetCodexOverrides(t *testing.T) {
 				`["wails3", "task", "darwin:run"]`, `["wails3", "task", "linux:run"]`, `["go", "run"]`},
 			usable:  []string{`["wails3"]`, `["wails3", "task"]`, `["wails3", "build"`, `["wails3", "package"`, `["wails3", "task", "common:generate:bindings"`},
 			removed: []string{"wails3 dev -config ./build/config.yml"}},
+		{preset: "rust-tauri",
+			denied: []string{`["npm", "run", "tauri", "dev"]`, `["npm", "run", "tauri", "--", "dev"]`, `["npx", "tauri", "dev"]`,
+				`["cargo", "tauri", "dev"]`, `["cargo", "run"]`},
+			usable:  []string{`["npm"]`, `["npm", "run"]`, `["npm", "run", "tauri"]`, `["npm", "run", "tauri", "build"`, `["cargo"]`, `["cargo", "tauri"]`},
+			removed: []string{"npm run tauri dev"}},
+		{preset: "rust-rune", denied: []string{`["rune", "dev"]`}, usable: []string{`["cargo", "run"`, `["cargo"]`, `["rune"]`}},
 	} {
 		t.Run(tc.preset, func(t *testing.T) {
 			parent := t.TempDir()
@@ -124,8 +130,10 @@ func TestGUIPresetCodexOverrides(t *testing.T) {
 				t.Error("claude settings have no deny rules")
 			}
 			for _, deny := range settings.Permissions.Deny {
-				if strings.Contains(deny, "wails3") || strings.Contains(deny, "go run") {
-					t.Errorf("claude settings got the codex-only deny %q", deny)
+				for _, codexOnly := range []string{"wails3", "go run", "tauri", "cargo run", "rune"} {
+					if strings.Contains(deny, codexOnly) {
+						t.Errorf("claude settings got the codex-only deny %q", deny)
+					}
 				}
 			}
 

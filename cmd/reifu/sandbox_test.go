@@ -174,7 +174,7 @@ func TestSandboxNetworkHomeDir(t *testing.T) {
 }
 
 func TestRunNetworkNotice(t *testing.T) {
-	for _, preset := range []string{"minimal", "go-cli", "go-library", "go-wails", "rust-cli", "ts-web", "ts-electron", "python-uv", "kotlin-android"} {
+	for _, preset := range []string{"minimal", "go-cli", "go-library", "go-wails", "rust-cli", "rust-tauri", "rust-rune", "ts-web", "ts-electron", "python-uv", "kotlin-android"} {
 		t.Run(preset, func(t *testing.T) {
 			s := phaseCLI(t)
 			s.write(networkMaster, strings.Replace(s.read(networkMaster), `"preset":"minimal"`, `"preset":"`+preset+`"`, 1))
@@ -254,6 +254,12 @@ func TestLibraryAndGUIPresetCLI(t *testing.T) {
 		{preset: "go-wails", timeout: "60m", core: "### Wails の決まり",
 			allowed:    []string{"Bash(go fmt *)", "Bash(npm --prefix frontend run build)", "Bash(wails3 build)", "Bash(wails3 dev -config ./build/config.yml)"},
 			notAllowed: []string{"npm --prefix frontend *", "npm run *", "wails3 *", "go run", "gofmt"}, ignored: "frontend/dist/", hasCodex: true},
+		{preset: "rust-tauri", timeout: "60m", core: "### Tauri の決まり",
+			allowed:    []string{"Bash(cargo clippy *)", "Bash(npm run build)", "Bash(npm run tauri dev)", "Bash(npm run tauri build)"},
+			notAllowed: []string{"npm run *", "cargo run"}, ignored: "src-tauri/gen/schemas/", hasCodex: true},
+		{preset: "rust-rune", timeout: "60m", core: "### Rune の決まり",
+			allowed:    []string{"Bash(cargo run *)", "Bash(rune check)", "Bash(rune doctor)"},
+			notAllowed: []string{"npm", "rune *", "rune dev"}, ignored: "*.pdb", hasCodex: true},
 	} {
 		t.Run(tc.preset, func(t *testing.T) {
 			tmp := t.TempDir()

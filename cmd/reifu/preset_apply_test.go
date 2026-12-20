@@ -841,6 +841,12 @@ func TestPresetApplyLibraryAndGUI(t *testing.T) {
 			core: []string{"### Wails の決まり", "`wails3 task common:generate:bindings`"}},
 		{from: "ts-electron", to: "go-wails", ignored: "frontend/dist/", codexDeny: "wails3 dev*", codexRule: `pattern = ["wails3", "dev"]`, keepCodex: true,
 			core: []string{"### Wails の決まり"}},
+		{from: "rust-cli", to: "rust-tauri", ignored: "src-tauri/gen/schemas/", codexDeny: "npm run tauri dev*", codexRule: `pattern = ["npm", "run", "tauri", "dev"]`,
+			core: []string{"### Tauri の決まり", "コードを変えずに不足しているものを報告する"}},
+		{from: "ts-electron", to: "rust-tauri", ignored: "src-tauri/gen/schemas/", codexDeny: "npm run tauri dev*", codexRule: `pattern = ["npm", "run", "tauri", "dev"]`, keepCodex: true,
+			core: []string{"### Tauri の決まり"}},
+		{from: "go-cli", to: "rust-rune", ignored: "*.pdb", codexDeny: "rune dev*", codexRule: `pattern = ["rune", "dev"]`,
+			core: []string{"### Rune の決まり", "`cargo add rune` を使わない"}},
 	} {
 		t.Run(tc.from+" to "+tc.to, func(t *testing.T) {
 			parent := t.TempDir()

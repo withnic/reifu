@@ -20,10 +20,10 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != 9 {
+	if len(list) != 11 {
 		t.Fatalf("unexpected builtin count: %+v", list)
 	}
-	for _, name := range []string{"go-cli", "go-library", "go-wails", "ts-web", "ts-electron", "rust-cli", "python-uv", "kotlin-android", "minimal"} {
+	for _, name := range []string{"go-cli", "go-library", "go-wails", "ts-web", "ts-electron", "rust-cli", "rust-tauri", "rust-rune", "python-uv", "kotlin-android", "minimal"} {
 		t.Run(name, func(t *testing.T) {
 			_, cfg, err := presets.Load(name)
 			if err != nil {
@@ -124,7 +124,7 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 				t.Error("missing prompts/phases/.gitkeep")
 			}
 			// Phases are sized to the step timeout and, with a gate, its fixes (ADR-017).
-			timeout := map[string]string{"go-cli": "30m", "go-library": "30m", "go-wails": "60m", "rust-cli": "30m", "python-uv": "30m", "minimal": "30m", "ts-web": "45m", "ts-electron": "60m", "kotlin-android": "60m"}[name]
+			timeout := map[string]string{"go-cli": "30m", "go-library": "30m", "go-wails": "60m", "rust-cli": "30m", "rust-tauri": "60m", "rust-rune": "60m", "python-uv": "30m", "minimal": "30m", "ts-web": "45m", "ts-electron": "60m", "kotlin-android": "60m"}[name]
 			if cfg.Workflow.StepTimeout != timeout {
 				t.Errorf("step_timeout = %q, want %q", cfg.Workflow.StepTimeout, timeout)
 			}
@@ -164,6 +164,8 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 					"go-library":     "ゲート（`go vet ./...`・`go test -short ./...`（`small` 以上のフェーズと最後のフェーズ）・`go test ./...`（`medium` 以上のフェーズと最後のフェーズ））を",
 					"go-wails":       "ゲート（`npm --prefix frontend run build`・`npm --prefix frontend run typecheck`・`go vet ./...`・`go test -short ./...`（`small` 以上のフェーズと最後のフェーズ）・`npm --prefix frontend test`（`small` 以上のフェーズと最後のフェーズ）・`go test ./...`（`medium` 以上のフェーズと最後のフェーズ））を",
 					"rust-cli":       "ゲート（`cargo fmt --check`・`cargo clippy --all-targets`・`cargo test -- --skip medium_`（`small` 以上のフェーズと最後のフェーズ）・`cargo test`（`medium` 以上のフェーズと最後のフェーズ））を",
+					"rust-tauri":     "ゲート（`npm run build`・`npm run typecheck`・`cargo fmt --all --check`・`cargo clippy --workspace --all-targets -- -D warnings`・`cargo test --workspace -- --skip medium_`（`small` 以上のフェーズと最後のフェーズ）・`npm test`（`small` 以上のフェーズと最後のフェーズ）・`cargo test --workspace`（`medium` 以上のフェーズと最後のフェーズ））を",
+					"rust-rune":      "ゲート（`cargo fmt --all --check`・`cargo clippy --workspace --all-targets -- -D warnings`・`cargo test --workspace -- --skip medium_`（`small` 以上のフェーズと最後のフェーズ）・`cargo test --workspace`（`medium` 以上のフェーズと最後のフェーズ））を",
 					"ts-web":         "ゲート（`npm run lint`・`npm test`（`small` 以上のフェーズと最後のフェーズ））を",
 					"ts-electron":    "ゲート（`npm run lint`・`npm run typecheck`・`npm test`（`small` 以上のフェーズと最後のフェーズ）・`npm run test:e2e`（`medium` 以上のフェーズと最後のフェーズ））を",
 					"python-uv":      "ゲート（`uv run --project . --no-env-file --locked --isolated --no-default-groups --group reifu-verify ruff format --check .`・`uv run --project . --no-env-file --locked --isolated --no-default-groups --group reifu-verify ruff check .`・`uv run --project . --no-env-file --locked --isolated --no-default-groups --group reifu-verify pytest -m not slow`（`small` 以上のフェーズと最後のフェーズ））を",
@@ -236,6 +238,8 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 				"go-library":     "「A. Go」のライブラリの読み替え",
 				"go-wails":       "「A. Go」（Wails の配置）、フロントエンド（`frontend/src/`）は「C. TypeScript」",
 				"rust-cli":       "「B. Rust」",
+				"rust-tauri":     "「B. Rust」（Tauri の配置）、フロントエンド（ルートの `src/`）は「C. TypeScript」",
+				"rust-rune":      "「B. Rust」（Rune の配置）",
 				"ts-electron":    "「C. TypeScript」",
 				"ts-web":         "「C. TypeScript」",
 				"python-uv":      "「D. Python」",
@@ -294,8 +298,20 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 						t.Errorf("%s docs leaked unrelated stack keyword %q", name, unwanted)
 					}
 				}
+			case "rust-tauri":
+				for _, unwanted := range []string{"go mod", "go.mod", "gofmt", "Electron", "gradlew", "wails"} {
+					if strings.Contains(joinedDocs, unwanted) {
+						t.Errorf("rust-tauri docs leaked unrelated stack keyword %q", unwanted)
+					}
+				}
+			case "rust-rune":
+				for _, unwanted := range []string{"npm", "package.json", "TypeScript", "go mod", "go.mod", "gofmt", "gradlew", "tauri"} {
+					if strings.Contains(joinedDocs, unwanted) {
+						t.Errorf("rust-rune docs leaked unrelated stack keyword %q", unwanted)
+					}
+				}
 			case "rust-cli":
-				for _, unwanted := range []string{"npm init", "package.json", "TypeScript", "go mod", "go.mod", "gofmt", "gradlew", "Jetpack Compose"} {
+				for _, unwanted := range []string{"npm init", "package.json", "TypeScript", "go mod", "go.mod", "gofmt", "gradlew", "Jetpack Compose", "tauri", "anomalyco"} {
 					if strings.Contains(joinedDocs, unwanted) {
 						t.Errorf("rust-cli docs leaked unrelated stack keyword %q", unwanted)
 					}
@@ -359,7 +375,7 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 					t.Errorf("docs=false missing %s", entry)
 				}
 			}
-			if slices.Contains([]string{"ts-electron", "go-wails"}, name) {
+			if slices.Contains([]string{"ts-electron", "go-wails", "rust-tauri", "rust-rune"}, name) {
 				// docs/agents/codex.md
 				want = 9
 				if _, ok := noDocs["docs/agents/codex.md"]; !ok {
@@ -501,7 +517,7 @@ func TestPythonUVPreset(t *testing.T) {
 	if strings.Contains(section, "\n## Python") || !strings.Contains(section, "\n### Python（uv / ruff / pytest）の決まり\n") {
 		t.Errorf("python-uv rules must be a ### subsection of Development commands:\n%s", section)
 	}
-	for _, other := range []string{"go-cli", "go-library", "go-wails", "rust-cli", "ts-web", "ts-electron", "minimal"} {
+	for _, other := range []string{"go-cli", "go-library", "go-wails", "rust-cli", "rust-tauri", "rust-rune", "ts-web", "ts-electron", "minimal"} {
 		_, otherCfg, err := presets.Load(other)
 		if err != nil {
 			t.Fatal(err)
@@ -680,7 +696,7 @@ func TestRenderSourceSpecMode(t *testing.T) {
 
 func TestPhase0PresetRecommendationTemplate(t *testing.T) {
 	presets := Presets{Dir: t.TempDir()}
-	for _, name := range []string{"minimal", "go-cli", "go-library", "go-wails", "rust-cli", "python-uv", "ts-web", "ts-electron", "kotlin-android"} {
+	for _, name := range []string{"minimal", "go-cli", "go-library", "go-wails", "rust-cli", "rust-tauri", "rust-rune", "python-uv", "ts-web", "ts-electron", "kotlin-android"} {
 		t.Run(name, func(t *testing.T) {
 			_, cfg, err := presets.Load(name)
 			if err != nil {
@@ -698,7 +714,7 @@ func TestPhase0PresetRecommendationTemplate(t *testing.T) {
 			}
 			for _, text := range []string{
 				"`go-library` — 他プロジェクトから import される Go のライブラリ", "`go-wails` — Wails v3 のデスクトップアプリ（Go + TypeScript）",
-				"`go-cli` — Go の CLI", "`rust-cli` — Rust の CLI", "`python-uv` — Python",
+				"`go-cli` — Go の CLI", "`rust-cli` — Rust の CLI", "`rust-tauri` — Tauri 2 のデスクトップアプリ（Rust + TypeScript）", "`rust-rune` — GUI フレームワーク Rune", "`python-uv` — Python",
 				"`ts-web` — TypeScript の Web アプリ", "`ts-electron` — TypeScript / Electron",
 				"`kotlin-android` — Kotlin / Android アプリ（Jetpack Compose / Gradle）",
 				"ユーザーと決めてください", "合うものがなければ", "先頭の見出しの直後",
@@ -866,6 +882,16 @@ func TestRenderNeonSpecialistSubagent(t *testing.T) {
 			forbid: []string{"goroutine", "`go test", "TypeScript", "Promise", "Electron", "Coroutines", "gradlew"},
 		},
 		{
+			preset: "rust-tauri",
+			wants:  []string{"name: neon-specialist", "model: pro", "effort: medium", "subagent: true", "Rust / Tauri 2 / TypeScript における", "あなたは Rust / Tauri 2 / TypeScript の", "Send` / `Sync`", "capabilities / permissions の過不足", "Core のクレートへの Tauri 依存の混入", "`cargo test --workspace`・`npm test`"},
+			forbid: []string{"goroutine", "`go test", "Electron", "IPC", "Wails", "Coroutines", "gradlew"},
+		},
+		{
+			preset: "rust-rune",
+			wants:  []string{"name: neon-specialist", "model: pro", "effort: medium", "subagent: true", "Rust / Rune における", "あなたは Rust / Rune の", "Send` / `Sync`", "`rune::Runtime` の状態の更新", "Core のクレートへの Rune 依存の混入", "全体テスト（`cargo test --workspace`）"},
+			forbid: []string{"goroutine", "`go test", "TypeScript", "npm", "Promise", "Electron", "Tauri", "Coroutines", "gradlew"},
+		},
+		{
 			preset: "kotlin-android",
 			wants:  []string{"name: neon-specialist", "model: pro", "effort: medium", "subagent: true", "Kotlin / Android", "Coroutines", "StateFlow", "./gradlew :app:testDebugUnitTest --tests <TestClass>", "lintDebug"},
 			forbid: []string{"goroutine", "`go test", "TypeScript", "Promise", "Electron", "Rust", "cargo test"},
@@ -933,6 +959,8 @@ func TestRenderNeonSpecialistSubagent(t *testing.T) {
 			ruleWants := map[string][]string{
 				"python-uv":  {"Python の公開関数・クラス・`Protocol`・パッケージ境界のシグネチャ", "`asyncio` のタスク・スレッドのデッドロック", "型・import のエラー"},
 				"rust-cli":   {"Rust の `trait`"},
+				"rust-tauri": {"Rust の `trait`", "command と capabilities"},
+				"rust-rune":  {"Rust の `trait`", "`rune::Runtime` の状態"},
 				"go-cli":     {"Go の `interface`"},
 				"go-library": {"公開 API（Go の `interface`", "公開パッケージと `internal/` の境界"},
 				"go-wails":   {"Go の `interface`", "サービスとバインディング"},
@@ -1106,7 +1134,7 @@ func TestRenderEntryFileHooks(t *testing.T) {
 
 func TestBuiltinPresetsUseCoreLayout(t *testing.T) {
 	presets := Presets{Dir: filepath.Join(t.TempDir(), "presets")}
-	for _, name := range []string{"minimal", "go-cli", "go-library", "go-wails", "rust-cli", "python-uv", "ts-web", "ts-electron", "kotlin-android"} {
+	for _, name := range []string{"minimal", "go-cli", "go-library", "go-wails", "rust-cli", "rust-tauri", "rust-rune", "python-uv", "ts-web", "ts-electron", "kotlin-android"} {
 		_, cfg, err := presets.Load(name)
 		if err != nil {
 			t.Fatal(err)
@@ -1123,7 +1151,7 @@ func TestBuiltinPresetsUseCoreLayout(t *testing.T) {
 // TestPresetCacheDirs checks T7 of spec 042: only the Go presets name the Go caches.
 func TestPresetCacheDirs(t *testing.T) {
 	presets := Presets{Dir: filepath.Join(t.TempDir(), "presets")}
-	for _, name := range []string{"go-cli", "go-library", "go-wails", "minimal", "rust-cli", "python-uv", "ts-web", "ts-electron", "kotlin-android"} {
+	for _, name := range []string{"go-cli", "go-library", "go-wails", "minimal", "rust-cli", "rust-tauri", "rust-rune", "python-uv", "ts-web", "ts-electron", "kotlin-android"} {
 		_, cfg, err := presets.Load(name)
 		if err != nil {
 			t.Fatal(err)
@@ -1216,6 +1244,36 @@ func TestPresetTestSizes(t *testing.T) {
 				"medium": {{"cargo", "test"}},
 			},
 			oldTests: [][]string{{"cargo", "test"}},
+		},
+		{
+			name:   "rust-tauri",
+			verify: [][]string{{"npm", "run", "build"}, {"npm", "run", "typecheck"}, {"cargo", "fmt", "--all", "--check"}, {"cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"}},
+			sizes: model.TestSizes{
+				"small":  {{"cargo", "test", "--workspace", "--", "--skip", "medium_"}, {"npm", "test"}},
+				"medium": {{"cargo", "test", "--workspace"}, {"npm", "test"}, {"npm", "run", "test:medium"}},
+				"large":  {{"cargo", "test", "--workspace", "--", "--include-ignored"}, {"npm", "test"}, {"npm", "run", "test:medium"}, {"npm", "run", "test:large"}},
+			},
+			gateSteps: [][]string{{"npm", "run", "build"}, {"npm", "run", "typecheck"}, {"cargo", "fmt", "--all", "--check"}, {"cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"}},
+			gateSizes: model.TestSizes{
+				"small":  {{"cargo", "test", "--workspace", "--", "--skip", "medium_"}, {"npm", "test"}},
+				"medium": {{"cargo", "test", "--workspace"}, {"npm", "test"}},
+			},
+			oldTests: [][]string{{"cargo", "test", "--workspace"}, {"npm", "test"}, {"npm", "run", "test:medium"}},
+		},
+		{
+			name:   "rust-rune",
+			verify: [][]string{{"cargo", "fmt", "--all", "--check"}, {"cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"}},
+			sizes: model.TestSizes{
+				"small":  {{"cargo", "test", "--workspace", "--", "--skip", "medium_"}},
+				"medium": {{"cargo", "test", "--workspace"}},
+				"large":  {{"cargo", "test", "--workspace", "--", "--include-ignored"}},
+			},
+			gateSteps: [][]string{{"cargo", "fmt", "--all", "--check"}, {"cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"}},
+			gateSizes: model.TestSizes{
+				"small":  {{"cargo", "test", "--workspace", "--", "--skip", "medium_"}},
+				"medium": {{"cargo", "test", "--workspace"}},
+			},
+			oldTests: [][]string{{"cargo", "test", "--workspace"}},
 		},
 		{
 			name:   "ts-web",
@@ -1384,6 +1442,8 @@ func checkTestSizeDocs(t *testing.T, name string, files map[string][]byte, guide
 		"go-library": {"- small — `go test -short ./...`", "`if testing.Short() { t.Skip(", "`//go:build large`"},
 		"go-wails":   {"- small — `go test -short ./...`・`npm --prefix frontend test`", "`if testing.Short() { t.Skip(", "`//go:build large`", "`frontend/` のテストは Small だけ"},
 		"rust-cli":   {"- small — `cargo test -- --skip medium_`", "`medium_` で始める", "`#[ignore = \"large\"]`", "`#![cfg(feature = \"medium\")]`", "`cargo test --features medium`"},
+		"rust-tauri": {"- small — `cargo test --workspace -- --skip medium_`・`npm test`", "- medium — `cargo test --workspace`・`npm test`・`npm run test:medium`", "`medium_` で始める", "`#[ignore = \"large\"]`", "`cargo test --workspace --features medium`", "`test:medium`・`test:large` のスクリプト"},
+		"rust-rune":  {"- small — `cargo test --workspace -- --skip medium_`", "`medium_` で始める", "`#[ignore = \"large\"]`", "`cargo test --workspace --features medium`", "`rune::Runtime` の単体テスト"},
 		"ts-web":     {"- medium — `npm test`・`npm run test:medium`", "`test:medium`・`test:large` のスクリプト"},
 		"ts-electron": {"- medium — `npm test`・`npm run test:medium`", "`test:medium`・`test:large` のスクリプト",
 			"- small — `npm test`", "- medium — `npm test`・`npm run test:e2e`", "`workflow.gate_test_sizes` の `medium`", "`small` のフェーズでは回らない"},
@@ -1414,7 +1474,7 @@ func checkTestSizeDocs(t *testing.T, name string, files map[string][]byte, guide
 func TestPresetParallelTestGuidance(t *testing.T) {
 	t.Parallel()
 	presets := Presets{Dir: filepath.Join(t.TempDir(), "presets")}
-	for _, name := range []string{"go-cli", "go-library", "go-wails", "rust-cli", "ts-web", "ts-electron", "python-uv", "kotlin-android", "minimal"} {
+	for _, name := range []string{"go-cli", "go-library", "go-wails", "rust-cli", "rust-tauri", "rust-rune", "ts-web", "ts-electron", "python-uv", "kotlin-android", "minimal"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			_, cfg, err := presets.Load(name)
@@ -1468,6 +1528,8 @@ func TestGUIPresetVerifyOrder(t *testing.T) {
 	}{
 		{preset: "go-library", compiles: []string{"go vet", "go test"}},
 		{preset: "go-wails", build: "npm --prefix frontend run build", compiles: []string{"go vet", "go test", "go build"}},
+		{preset: "rust-tauri", build: "npm run build", compiles: []string{"cargo clippy", "cargo test", "cargo build"}},
+		{preset: "rust-rune", compiles: []string{"cargo clippy", "cargo test"}},
 	} {
 		t.Run(tc.preset, func(t *testing.T) {
 			t.Parallel()
@@ -1520,9 +1582,12 @@ func TestLibraryAndGUIPresetRules(t *testing.T) {
 	cases := []struct {
 		preset, heading string
 		stack, linter   string
+		gateTimeout     string // empty for the default
 		requireFiles    []string
 		commands        []string
 		strictAllow     []string // without the shared reifu commands
+		addDeny         []string // on top of go-cli's deny_commands
+		addDenyPaths    []string // on top of go-cli's deny_paths
 		gitignore       []string
 		setupNote       []string
 		files           map[string][]string // phrases each file must have
@@ -1585,6 +1650,63 @@ func TestLibraryAndGUIPresetRules(t *testing.T) {
 			},
 			forbidCommands: []string{"gofmt", "wails3 generate bindings", "go run"},
 		},
+		{
+			preset: "rust-tauri", heading: "### Tauri の決まり",
+			stack:        "Rust / Tauri 2 / TypeScript (Vite)",
+			linter:       "cargo fmt --all --check / cargo clippy --workspace --all-targets -- -D warnings / tsc --noEmit（npm run typecheck）",
+			gateTimeout:  "30m",
+			requireFiles: []string{"Cargo.toml", "src-tauri/Cargo.toml", "package.json"},
+			commands: []string{"Setup=npm install", "Run=npm run tauri dev", "Format=cargo fmt --all", "Lint=cargo clippy --workspace --all-targets -- -D warnings",
+				"Typecheck=npm run typecheck", "Test=cargo test --workspace", "Test frontend=npm test", "Build frontend=npm run build", "Build=npm run tauri build"},
+			strictAllow: []string{"cargo fetch", "cargo check *", "cargo fmt *", "cargo clippy *", "cargo test *", "cargo build *",
+				"npm install", "npm run build", "npm run typecheck", "npm test", "npm run test:medium", "npm run test:large", "npm run tauri dev", "npm run tauri build"},
+			addDeny:      []string{"cargo publish*"},
+			addDenyPaths: []string{"*.key", "**/*.key", "*.pfx", "**/*.pfx", "*.p12", "**/*.p12"},
+			gitignore:    []string{"target/", "node_modules/", "dist/", "src-tauri/gen/schemas/", "coverage/", "*.pdb", "*.key", "*.pfx", "*.p12"},
+			setupNote: []string{"プロジェクトの外の空の一時ディレクトリで作ります", "`.git/` は除く", "ルートに既にあるファイルは上書きせず、`.gitignore` は足りない行だけを足します",
+				"Cargo workspace の `Cargo.toml`", "`src-tauri/` にアプリのクレート", "`\"private\": true`", "`tauri build` は含めない", "`tsc --noEmit`", "`vitest run`", "最初のテストを 1 件",
+				"`frontendDist` を `../dist`", "`devUrl` を Vite の開発サーバーの URL", "`strictPort: true`", "`beforeDevCommand` を `npm run dev`", "`beforeBuildCommand` を `npm run build`",
+				"`crates/<app>-core`", "capabilities / permissions は必要最小限", "`null` にしない", "command の引数は Rust 側で検証", "`TAURI_SIGNING_PRIVATE_KEY`",
+				"前提条件（Prerequisites）を OS ごとに", "WebKitGTK", "`cargo clippy` もコンパイルで失敗"},
+			files: map[string][]string{
+				CorePath: {"コードを変えずに不足しているものを報告する", "`npm install` を 1 回動かす", "Tauri に依存しないクレート（`crates/<app>-core`）", "CSP を `null` にしない",
+					"`TAURI_SIGNING_PRIVATE_KEY` の値と鍵ファイルをコミットしない"},
+				archPath:  {"機能ごとの縦割りに従う"},
+				rulesPath: {"**Tauri の配置", "**Tauri・Rune:** 上の検査に加え、Core のクレートが `tauri`"},
+				codexPath: {"GUI の起動はサンドボックスの中で確かめません", "どの形でも GUI を起動しないでください", "`docs/design/03_architecture.md`", "BLOCKED にしない"},
+			},
+			absent: map[string][]string{
+				CorePath:  {"`cargo test --features medium`"},
+				codexPath: {"確認済み", "確認された", "Electron"},
+			},
+		},
+		{
+			preset: "rust-rune", heading: "### Rune の決まり",
+			stack: "Rust / Rune（anomalyco/rune）", linter: "cargo fmt --all --check / cargo clippy --workspace --all-targets -- -D warnings",
+			gateTimeout:  "30m",
+			requireFiles: []string{"Cargo.toml"},
+			commands: []string{"Setup=cargo fetch", "Run=cargo run", "Snapshot=cargo run -- --snap target/snap.png --scene <name>", "Format=cargo fmt --all",
+				"Lint=cargo clippy --workspace --all-targets -- -D warnings", "Test=cargo test --workspace", "Build=cargo build --release"},
+			strictAllow: []string{"cargo fetch", "cargo check *", "cargo run *", "cargo fmt *", "cargo clippy *", "cargo test *", "cargo build *", "rune check", "rune doctor"},
+			addDeny:     []string{"cargo publish*"},
+			gitignore:   []string{"target/", "*.pdb"},
+			setupNote: []string{"プロジェクトの外の空の一時ディレクトリで作ります", "`.git/` は除く", "ルートに既にあるファイルは上書きせず、`.gitignore` は足りない行だけを足します",
+				"`cargo add rune` を使いません", "rev = \"<40 桁の SHA>\"", "同じ URL・同じ rev", "`git ls-remote https://github.com/anomalyco/rune refs/heads/dev`",
+				"CLI は任意", "`cargo install --git https://github.com/anomalyco/rune --rev <rev> rune-cli`", "`rune new <name>`", "`examples/hello` を正とします",
+				"`rust-toolchain.toml`", "1.99.1", "MSVC"},
+			files: map[string][]string{
+				CorePath: {"`cargo add rune` を使わない", "40 桁の rev で固定", "`cargo run -- --snap target/snap.png --scene <name>`", "自分で見て確かめる",
+					"`rune::Runtime` の単体テスト", "`--snap` で起動するテストは別プロセスなので Medium"},
+				archPath:  {"機能ごとの縦割りに従う"},
+				rulesPath: {"**Rune の配置", "`rune`（関連クレートを含む）に依存していない"},
+				codexPath: {"GUI の起動はサンドボックスの中で確かめません", "引数なしの `cargo run` は実行しないでください", "`--snap`", "`docs/design/03_architecture.md`", "BLOCKED にしない"},
+			},
+			absent: map[string][]string{
+				CorePath:  {"`cargo test --features medium`"},
+				codexPath: {"確認済み", "確認された", "Electron"},
+			},
+			forbidCommands: []string{"rune check", "rune doctor", "rune dev"},
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.preset, func(t *testing.T) {
@@ -1593,6 +1715,9 @@ func TestLibraryAndGUIPresetRules(t *testing.T) {
 			w := cfg.Workflow
 			if w.Stack != tc.stack || w.Linter != tc.linter {
 				t.Errorf("stack = %q, linter = %q", w.Stack, w.Linter)
+			}
+			if w.GateTimeout != tc.gateTimeout {
+				t.Errorf("gate_timeout = %q, want %q", w.GateTimeout, tc.gateTimeout)
 			}
 			var commands, lines []string
 			for _, command := range w.Commands {
@@ -1604,17 +1729,18 @@ func TestLibraryAndGUIPresetRules(t *testing.T) {
 				"commands":              {commands, tc.commands},
 				"gitignore":             {w.Gitignore, tc.gitignore},
 				"strict_allow_commands": {cfg.Permissions.StrictAllowCommands, slices.Concat(tc.strictAllow, reifuAllow)},
-				"deny_commands":         {cfg.Permissions.DenyCommands, goCLICfg.Permissions.DenyCommands},
-				"deny_paths":            {cfg.Permissions.DenyPaths, goCLICfg.Permissions.DenyPaths},
+				"deny_commands":         {cfg.Permissions.DenyCommands, slices.Concat(goCLICfg.Permissions.DenyCommands, tc.addDeny)},
+				"deny_paths":            {cfg.Permissions.DenyPaths, slices.Concat(goCLICfg.Permissions.DenyPaths, tc.addDenyPaths)},
 			} {
 				if !slices.Equal(got[0], got[1]) {
 					t.Errorf("%s = %q, want %q", label, got[0], got[1])
 				}
 			}
 			// A wildcard here would allow publish, exec or any package and task.
+			// rust-rune keeps "cargo run *" because --snap needs it.
 			for _, allowed := range cfg.Permissions.StrictAllowCommands {
 				for _, tool := range []string{"npm", "wails3", "go run", "cargo run"} {
-					if strings.HasPrefix(allowed, tool) && strings.Contains(allowed, "*") {
+					if strings.HasPrefix(allowed, tool) && strings.Contains(allowed, "*") && !(tc.preset == "rust-rune" && tool == "cargo run") {
 						t.Errorf("strict_allow_commands has the wildcard %q", allowed)
 					}
 				}
@@ -1677,7 +1803,10 @@ func TestLibraryAndGUIPresetRules(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"minimal", "go-cli", "rust-cli"} {
-		_, files := renderBuiltin(t, name)
+		cfg, files := renderBuiltin(t, name)
+		if slices.Contains(cfg.Permissions.DenyCommands, "cargo publish*") {
+			t.Errorf("%s denies cargo publish", name)
+		}
 		for _, tc := range cases {
 			if strings.Contains(files[CorePath], tc.heading) {
 				t.Errorf("%s CORE.md has %q", name, tc.heading)
