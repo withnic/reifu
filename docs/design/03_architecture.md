@@ -169,6 +169,10 @@ reifu/
 │   │           ├── rust-cli.jsonc
 │   │           ├── python-uv.jsonc
 │   │           ├── kotlin-android.jsonc
+│   │           ├── go-library.jsonc
+│   │           ├── go-wails.jsonc
+│   │           ├── rust-tauri.jsonc
+│   │           ├── rust-rune.jsonc
 │   │           └── minimal.jsonc
 │   ├── sysenv/
 │   │   ├── detect.go
