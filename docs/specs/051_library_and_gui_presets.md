@@ -193,7 +193,7 @@ Codex のサンドボックスで Electron が起動しないことは実機で�
 - [x] A11: `npm --prefix frontend run <script>` は、ルートの `package.json` の有無や内容によらず省略されない
 - [x] A12: 既存 7 プリセットの定義と、既存のテストの期待値が変わらない（件数と一覧への追加を除く）
 - [x] A13: `README.md`・`HOWTO.md`・`docs/design/` が新しい一覧と既定値に一致する
-- [ ] A14: 実際のツールで、雛形の作成から `reifu hook verify` までが通る（手動）
+- [x] A14: 実際のツールで、雛形の作成から `reifu hook verify` までが通る（手動）
 
 ## 5. テスト設計
 

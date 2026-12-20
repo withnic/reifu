@@ -394,7 +394,7 @@ Go のライブラリは `go-library`、デスクトップアプリは `go-wails
    wails3 init -n <name> -t <TypeScript の雛形> -mod <module path>
    ```
 
-   `-n` は必須で、その名前のサブディレクトリに作られます。`-mod` を省くと module path が `changeme` になり、バインディングの import のパスにも入ります。
+   `-n` は必須で、その名前のサブディレクトリに作られます。`-mod` を省くと module path が `changeme` になり、バインディングの import のパスにも入ります。TypeScript の雛形は `vanilla`・`react`・`svelte`・`vue` です（`-js` が付くものは JavaScript）。`vanilla-ts` のような無い名前を渡すと、Git の URL とみなされて `invalid remote git URL` で失敗します。
 3. `frontend/package.json` を `"private": true` にし、`build`・`typecheck`（`tsc --noEmit`。vue は `vue-tsc --noEmit`、svelte は `svelte-check`）・`test`（Vitest なら `vitest run`）を定義します。雛形に `typecheck` と `test` はありません。`vitest run` は 0 件だと失敗するので、テストを 1 件置きます。vanilla の雛形は `typescript` を 5 系に上げます。
 4. `go.mod` に `ignore ./frontend/node_modules` を足します。整形は `go fmt ./...` を使います（`gofmt -w .` は `node_modules` の中の Go のファイルまで書き換えます）。
 5. Setup の 2 つを動かした直後に、バインディングを 1 回作って `frontend/bindings` をコミットします。雛形には入っておらず、ないとフロントエンドのビルドが失敗します。Go のサービスを変えるたびに、同じコマンドで作り直します。
@@ -431,8 +431,8 @@ Go のライブラリは `go-library`、デスクトップアプリは `go-wails
   rune = { git = "https://github.com/anomalyco/rune", rev = "<40 桁の SHA>" }
   ```
 
-* `rust-toolchain.toml` は、固定した rev のリポジトリのものに合わせます。API が変わりうるので、その rev の README と `examples/hello` を正とします。Windows は MSVC ツールチェーンを使います。
-* CLI は任意です。入れるなら `cargo install --git https://github.com/anomalyco/rune --rev <rev> rune-cli` を使い、プロジェクトの外で `rune new <name>` を動かして雛形をルートへ移します。使わないなら `cargo init` で始めます。検証とゲートは cargo だけで通ります。
+* `rust-toolchain.toml` は、固定した rev のリポジトリのものに合わせます。`rune new` の雛形には入っていないので、自分で置きます。API が変わりうるので、その rev の README と `examples/hello` を正とします。Windows は MSVC ツールチェーンを使います。
+* CLI は任意です。入れるなら `cargo install --git https://github.com/anomalyco/rune --rev <rev> rune-cli` を使い、プロジェクトの外で `rune new <name>` を動かして雛形をルートへ移します。雛形は整形されていないことがあるので、移したら `cargo fmt --all` を 1 回かけます（かけないと最初の `reifu hook verify` が整形の検査で失敗します）。使わないなら `cargo init` で始めます。検証とゲートは cargo だけで通ります。
 * 画面は `cargo run -- --snap target/snap.png --scene <name>` で PNG と要素ツリーに出して確かめます。
 
 **既に Codex の上書きがあるプロジェクトを GUI の 3 つに切り替えたとき**
