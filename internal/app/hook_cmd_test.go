@@ -851,3 +851,34 @@ func TestHookVerifySkipPerTestSize(t *testing.T) {
 	p.expect(model.ExitOK, true, "--size", "small")
 	p.expect(model.ExitOK, false, "--size", "small")
 }
+
+// TestSkipNodeScriptWithPrefix checks T6 of spec 051: a step with --prefix is
+// never skipped, so a missing frontend script fails instead of passing silently.
+func TestSkipNodeScriptWithPrefix(t *testing.T) {
+	t.Parallel()
+	build := []string{"npm", "--prefix", "frontend", "run", "build"}
+	test := []string{"npm", "--prefix", "frontend", "test"}
+	for _, tc := range []struct {
+		name    string
+		step    []string
+		scripts map[string]string
+		want    bool
+	}{
+		{"no root package.json", build, nil, false},
+		{"root without scripts", build, map[string]string{}, false},
+		{"root without the script", build, map[string]string{"lint": "eslint ."}, false},
+		{"root with the script", build, map[string]string{"build": "vite build"}, false},
+		{"test without the root script", test, map[string]string{}, false},
+		{"test with the npm placeholder", test, map[string]string{"test": "echo \"Error: no test specified\" && exit 1"}, false},
+		{"undefined script without --prefix", []string{"npm", "run", "build"}, map[string]string{}, true},
+		{"undefined test without --prefix", []string{"npm", "test"}, map[string]string{}, true},
+		{"defined script without --prefix", []string{"npm", "run", "build"}, map[string]string{"build": "vite build"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := shouldSkipNodeScript(tc.step, tc.scripts); got != tc.want {
+				t.Errorf("shouldSkipNodeScript(%q, %q) = %v, want %v", tc.step, tc.scripts, got, tc.want)
+			}
+		})
+	}
+}

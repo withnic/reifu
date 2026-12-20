@@ -186,11 +186,11 @@ Codex のサンドボックスで Electron が起動しないことは実機で�
 - [ ] A4: どの検証・ゲートにも GUI を起動するコマンドと `rune` CLI が入っていない
 - [ ] A5: 権限が §3.1〜3.5 のとおりで、`--strict` で限定リストが展開され、npm と `wails3` のワイルドカードの許可がなく、`preset apply` で既存の `deny_paths` が残る
 - [ ] A6: `setup_note` と `CORE.md` に §3.2〜3.5 の決まりが出て、`preset apply` のあとの `CORE.md` にも小節が入る
-- [ ] A7: `go-library` の生成物に `go run` と実行ファイル前提の記述がなく、3 層を求めない配置の説明が `CORE.md`・`03`・`04`・`phase0.md`・`neon-specialist` にある。`preset apply` で切り替えたあとの `CORE.md` にも読み替えが入る
+- [x] A7: `go-library` の生成物に `go run` と実行ファイル前提の記述がなく、3 層を求めない配置の説明が `CORE.md`・`03`・`04`・`phase0.md`・`neon-specialist` にある。`preset apply` で切り替えたあとの `CORE.md` にも読み替えが入る
 - [ ] A8: 新しい 4 つのうち GUI の 3 つだけに Codex の指示と拒否が入り、Claude の設定には入らない。`go-wails` は `go run`、`rust-tauri` は `cargo run` も拒否し、`rust-rune` の rules は `cargo run` を拒否しない。既存の Codex の上書きと `codex.md` は `preset apply` で変わらない
 - [ ] A9: 4 つの生成物に他スタックの語が漏れず、既存プリセットの漏れ検査は緩めずに通る
 - [ ] A10: `network_access: false` のとき、4 つで依存ダウンロードの注意が出る
-- [ ] A11: `npm --prefix frontend run <script>` は、ルートの `package.json` の有無や内容によらず省略されない
+- [x] A11: `npm --prefix frontend run <script>` は、ルートの `package.json` の有無や内容によらず省略されない
 - [ ] A12: 既存 7 プリセットの定義と、既存のテストの期待値が変わらない（件数と一覧への追加を除く）
 - [ ] A13: `README.md`・`HOWTO.md`・`docs/design/` が新しい一覧と既定値に一致する
 - [ ] A14: 実際のツールで、雛形の作成から `reifu hook verify` までが通る（手動）

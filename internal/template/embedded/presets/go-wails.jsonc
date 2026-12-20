@@ -1,0 +1,142 @@
+{
+  "version": 1,
+  "project": {
+    "name": "",
+    "preset": "go-wails"
+  },
+  "agents": {
+    "targets": [
+      "claude",
+      "codex",
+      "gemini"
+    ],
+    "create_missing": false,
+    "gemini_context_file": "GEMINI.md",
+    // Codex must not start the GUI (docs/agents/codex.md). The rules match token prefixes.
+    "overrides": {
+      "codex": {
+        "permissions": {
+          "add_deny_commands": ["wails3 dev*", "wails3 task dev*", "wails3 task run*", "wails3 task windows:run*", "wails3 task darwin:run*", "wails3 task linux:run*", "go run*"],
+          "remove_allow_commands": ["wails3 dev -config ./build/config.yml"]
+        }
+      }
+    }
+  },
+  "links": {
+    "mode": "auto",
+    "targets": []
+  },
+  "permissions": {
+    "allow_commands": [
+      "*"
+    ],
+    "strict_allow_commands": [
+      "go mod download",
+      "go fmt *",
+      "go vet *",
+      "go test *",
+      "go build *",
+      "npm --prefix frontend install",
+      "npm --prefix frontend run build",
+      "npm --prefix frontend run typecheck",
+      "npm --prefix frontend test",
+      "wails3 dev -config ./build/config.yml",
+      "wails3 task common:generate:bindings",
+      "wails3 build",
+      "wails3 package",
+      "wails3 doctor",
+      "reifu version",
+      "reifu status*",
+      "reifu link --check",
+      "reifu hook verify"
+    ],
+    "deny_commands": [
+      "reifu codex trust*", "reifu trust*", "reifu limits clear*", "reifu gate approve*",
+      "reifu preset apply*",
+      "reifu update*",
+      "git push *",
+      "git push*",
+      "git reset --hard*",
+      "git clean*",
+      "git checkout -- *",
+      "git branch -D*",
+      "rm -rf *",
+      "Remove-Item*-Recurse*",
+      "rd /s*",
+      "rmdir /s*",
+      "del /s*"
+    ],
+    "deny_paths": [
+      ".env",
+      ".env.*",
+      "**/.env",
+      "**/.env.*"
+    ]
+  },
+  "sandbox": {
+    "mode": "workspace-write",
+    "approval_policy": "never",
+    "network_access": true
+  },
+  "hooks": {
+    "verify_command": "reifu hook verify"
+  },
+  "workflow": {
+    "step_timeout": "60m",
+    "stack": "Go 1.26+ / Wails v3 / TypeScript",
+    "linter": "go fmt ./... / go vet ./... / tsc --noEmit（npm --prefix frontend run typecheck）",
+    "setup_note": "Wails は v3 を使います（v2 の `wails dev`・`wails.json` は使わない。CLI は `wails3`、ビルドの出力は `bin/`）。始める前に `wails3 doctor` で OS ごとの前提を確かめます。Linux / WSL2 では GTK / WebKitGTK の開発用パッケージがないと、GUI を起動しない `go vet` もコンパイルで失敗します。Step 1 または Phase 1 で、次の順に雛形を入れます。(1) プロジェクトの外の空の一時ディレクトリで `wails3 init -n <name> -t <TypeScript の雛形> -mod <module path>` を動かします。`wails3 init` は `-n` の名前のサブディレクトリに作り、空でない場所には作れないので、プロジェクトのルートには直接作れません。`-mod` を省くと module path が `changeme` になります。(2) できた `<name>/` の中身（隠しファイルを含み、`.git/` は除く）を、`go.mod` と `frontend/package.json` がルートから見て揃うようにプロジェクトのルートへ移します。`README.md`・`.gitignore` などルートに既にあるファイルは上書きせず、`.gitignore` は足りない行だけを足します。(3) `frontend/package.json` を `\"private\": true` にし、`scripts` に `build`・`typecheck`（`tsc --noEmit`。vue は `vue-tsc --noEmit`、svelte は `svelte-check`）・`test`（1 回で終わる形。Vitest なら `vitest run`）を定義します。雛形には `typecheck` と `test` がありません。`vitest run` はテストが 0 件だと失敗するので、最初のテストを 1 件置きます。vanilla の雛形は `typescript` を 5 系に上げます（4 系では雛形の `tsconfig.json` を読めない）。(4) `go.mod` に `ignore ./frontend/node_modules` を書き、npm のパッケージに含まれる Go のファイルを `./...` から外します。整形は `go fmt ./...` で行い、`ignore` が効かない `gofmt -w .` は使いません。(5) Setup の 2 つ（`go mod download`・`npm --prefix frontend install`）を動かした直後に `wails3 task common:generate:bindings` でバインディングを 1 回作り、`frontend/bindings` をコミットします。雛形には入っておらず、ないとフロントエンドのビルドが失敗します。Go のサービスを変えるたびに同じコマンドで作り直します。引数なしの `wails3 generate bindings` は JavaScript を出すので使いません。`//go:embed` はルートの `main.go` だけに置き、ドメイン処理は Wails に依存しない `internal/` のパッケージに分けます。クローンやワークツリーの直後は、検証の前に Setup の 2 つを 1 回動かします（`node_modules` は自動では入りません）。",
+    "require_files": [
+      "go.mod",
+      "frontend/package.json"
+    ],
+    "commands": [
+      { "step": "Setup",           "run": "go mod download" },
+      { "step": "Setup frontend",  "run": "npm --prefix frontend install" },
+      { "step": "Run",             "run": "wails3 dev -config ./build/config.yml" },
+      { "step": "Bindings",        "run": "wails3 task common:generate:bindings" },
+      { "step": "Format",          "run": "go fmt ./..." },
+      { "step": "Lint",            "run": "go vet ./..." },
+      { "step": "Typecheck",       "run": "npm --prefix frontend run typecheck" },
+      { "step": "Test",            "run": "go test ./..." },
+      { "step": "Test frontend",   "run": "npm --prefix frontend test" },
+      { "step": "Build",           "run": "wails3 build" },
+      { "step": "Package",         "run": "wails3 package" }
+    ],
+    // main.go が frontend/dist を埋め込むので、Go のコンパイルより先にフロントエンドをビルドする（ADR-036）
+    "verify_steps": [
+      ["npm", "--prefix", "frontend", "run", "build"],
+      ["npm", "--prefix", "frontend", "run", "typecheck"],
+      ["go", "fmt", "./..."],
+      ["go", "vet", "./..."]
+    ],
+    // コミット前に reifu がサンドボックスの外で回す非破壊の検査とフェーズ別テスト（reifu gate approve の承認対象）。GUI は起動しない
+    "gate_steps": [
+      ["npm", "--prefix", "frontend", "run", "build"],
+      ["npm", "--prefix", "frontend", "run", "typecheck"],
+      ["go", "vet", "./..."]
+    ],
+    "gate_test_sizes": {
+      "small": [["go", "test", "-short", "./..."], ["npm", "--prefix", "frontend", "test"]],
+      "medium": [["go", "test", "./..."], ["npm", "--prefix", "frontend", "test"]]
+    },
+    // hook verify が verify_steps のあとに回すテスト（大きさごとに、その大きさ以下を全部回すコマンド。仕様 043）
+    "test_sizes": {
+      "small": [["go", "test", "-short", "./..."], ["npm", "--prefix", "frontend", "test"]],
+      "medium": [["go", "test", "./..."], ["npm", "--prefix", "frontend", "test"]],
+      "large": [["go", "test", "-tags", "large", "./..."], ["npm", "--prefix", "frontend", "test"]]
+    },
+    "gitignore": [
+      ".task/",
+      "bin/",
+      "frontend/dist/",
+      "frontend/node_modules/",
+      "*.exe",
+      "*.test",
+      "*.out",
+      "coverage.out"
+    ],
+    // Codex の sandbox で書き込みを許す、言語のキャッシュ（仕様 042）。名前は reifu の固定の表から選ぶ
+    "cache_dirs": ["GOCACHE", "GOMODCACHE", "GOTMPDIR"]
+  }
+}

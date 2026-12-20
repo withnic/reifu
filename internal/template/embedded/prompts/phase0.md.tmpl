@@ -21,6 +21,8 @@
 技術の方針が決まったら、以下の組み込みプリセットから用途に合うものを勧め、ユーザーと決めてください。合うものがなければ `minimal` のまま進めます。
 
 * `go-cli` — Go の CLI
+* `go-library` — 他プロジェクトから import される Go のライブラリ
+* `go-wails` — Wails v3 のデスクトップアプリ（Go + TypeScript）
 * `rust-cli` — Rust の CLI
 * `python-uv` — Python（uv / ruff / pytest）のツール・機械学習
 * `ts-web` — TypeScript の Web アプリ
@@ -35,7 +37,7 @@
 要件が固まったら、以下のファイルを具体的に書き起こしてください：
 * `docs/design/01_project_overview.md`: 目的・全体ワークフロー・スコープ・非機能要件・受け入れ基準
 * `docs/design/02_data_modeling.md`: ドメイン用語・データ構造（ファイル / DB スキーマ含む）・バリデーション・状態遷移・終了コード（大きくなったら領域別に分割し、本ファイルを目次にする）
-* `docs/design/03_architecture.md`: コンポーネント分割・単方向依存ルール（`docs/design/04_architecture_rules.md` の 3 層と機能ごとの縦割りに従う。04 は書き換えない）・ディレクトリ構成・セキュリティ境界・テスト戦略・ハマりどころ・環境制約メモ
+* `docs/design/03_architecture.md`: コンポーネント分割・[[ if eq .Preset "go-library" ]]公開パッケージと `internal/` の境界（3 層と `features/` は求めない。`docs/design/04_architecture_rules.md` の「A. Go」のライブラリの読み替えによる。04 は書き換えない）[[ else ]]単方向依存ルール（`docs/design/04_architecture_rules.md` の 3 層と機能ごとの縦割りに従う。04 は書き換えない）[[ end ]]・ディレクトリ構成・セキュリティ境界・テスト戦略・ハマりどころ・環境制約メモ
 * `docs/adr/001_*.md` 〜: 初回の技術選定（言語・主要ライブラリ・データストアなど）のうち理由を残すべき判断（書き方は `docs/adr/README.md`）
 * `docs/specs/001_initial_mvp.md`: 初回 MVP の受け入れチェックリスト（`- [ ]` 形式）
 

@@ -55,6 +55,8 @@ project-root/
 └── go.mod
 ```
 - **Go固有ルール:** 1機能内のファイル数が少ない場合は `handler.go` まで同居させてよい。小規模CLIで機能分割が不要な場合は `internal/features/` を作らず `internal/core/` と `internal/infra/` の直下に配置してもよい。
+- **ライブラリの読み替え（他プロジェクトから import される、main のないモジュール）:** 3 層・`cmd/`・`features/` は求めない。公開パッケージをルート（必要なら用途別のサブパッケージ）に、実装の詳細を `internal/` に置く。公開 API を小さく保ち、`internal/` の型を公開 API に出さない。プロセスの終了と標準出力・標準エラーへの書き込みは呼び出し側に任せ、エラーを返す。
+- **Wails の配置（デスクトップアプリ）:** `cmd/` の代わりにルートの `main.go` を入口にし、`//go:embed all:frontend/dist` と起動・DI だけを置く。フロントエンドに公開するサービスは 1 層目として薄く保ち、Wails に依存しない `internal/features/` の Core を呼ぶ。フロントエンドは `frontend/src/` に「C. TypeScript」の形で置き、Go の処理は生成した `frontend/bindings/` を通して呼ぶ（手で書き換えない）。
 
 ### B. Rust（CLI / Web API / Tauri 共通）
 Rust標準の `src/main.rs`（薄いバイナリエントリー）＋ `src/lib.rs`（ライブラリクレート境界）を採用し、`lib.rs` 配下に機能ごとのモジュール（`mod.rs` または `<feature>.rs`）を配置する。
@@ -176,6 +178,8 @@ project-root/
 * `go/parser` で Core のファイルの import を読み、`os`・`os/exec`・`io/fs`・`path/filepath`・`net`・`net/http`・`database/sql`・`github.com/spf13/cobra` などに当たれば失敗させる。`go/ast` で `fmt.Print*`・`os.Stdout`・`os.Stderr` の使用も見る。
 * `internal/cli/`（または `transport/http/`）の import に `database/sql`・`os/exec` があれば失敗させる。
 * Go はパッケージ単位で import するため、同じ機能パッケージ内のファイルの区別はファイルごとの import で検査する。
+* **ライブラリ:** 3 層の向きの代わりに、テスト以外のコードで `os.Exit`・`log.Fatal*`・`fmt.Print*`・`os.Stdout`・`os.Stderr` を使っていないことを、同じ `internal/archtest/arch_test.go` で `go/ast` を使って確かめる。
+* **Wails:** 上の Core の検査に加え、Core のファイルが `github.com/wailsapp/wails` で始まるパッケージを import していれば失敗させる。走査の対象から `frontend/` を外す（`node_modules` に Go のファイルが入ることがあるため）。
 
 ### B. Rust — Core を別クレートに分け、`clippy.toml` で禁止する（追加のインストール不要。`cargo clippy` で回る）
 * Core（`features/*/service.rs`・`model.rs` にあたるもの）を Cargo workspace の別クレート（例: `crates/<app>-core`）に分ける。Core のクレートの `Cargo.toml` には UI・CLI（`clap`）・DB（`rusqlite`・`sqlx`）・HTTP（`reqwest`）などのクレートを書かない（書かなければ import できない）。

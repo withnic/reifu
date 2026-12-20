@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -74,5 +75,74 @@ func TestSandboxNetworkWarnsAboutAgentOverride(t *testing.T) {
 	contains(t, stderr, "agents.overrides sets sandbox.network_access for codex")
 	if config := s.read(".codex/config.toml"); !strings.Contains(config, "network_access = false") {
 		t.Fatalf("codex override lost after network on:\n%s", config)
+	}
+}
+
+// TestGUIPresetCodexOverrides checks T9 of spec 051: only Codex is denied the
+// commands that start the GUI. go-library, which has no GUI, gets no override.
+func TestGUIPresetCodexOverrides(t *testing.T) {
+	for _, tc := range []struct {
+		preset string
+		denied []string // as Codex rule patterns
+		// usable must not be denied; removed is dropped for Codex but stays allowed for Claude.
+		usable, removed []string
+	}{
+		{preset: "go-library", usable: []string{`["go", "run"`}},
+		{preset: "go-wails",
+			denied: []string{`["wails3", "dev"]`, `["wails3", "task", "dev"]`, `["wails3", "task", "run"]`, `["wails3", "task", "windows:run"]`,
+				`["wails3", "task", "darwin:run"]`, `["wails3", "task", "linux:run"]`, `["go", "run"]`},
+			usable:  []string{`["wails3"]`, `["wails3", "task"]`, `["wails3", "build"`, `["wails3", "package"`, `["wails3", "task", "common:generate:bindings"`},
+			removed: []string{"wails3 dev -config ./build/config.yml"}},
+	} {
+		t.Run(tc.preset, func(t *testing.T) {
+			parent := t.TempDir()
+			s := cliTest{t: t, root: filepath.Join(parent, "project"), workDir: parent, homeDir: parent, presets: t.TempDir()}
+			t.Setenv("CODEX_HOME", t.TempDir())
+			s.run(0, "new", s.root, "--preset", tc.preset, "--agents", "codex,claude", "--strict")
+			s.workDir = s.root
+
+			rules := s.read(".codex/rules/reifu.rules")
+			for _, want := range tc.denied {
+				contains(t, rules, "pattern = "+want)
+			}
+			for _, unwanted := range tc.usable {
+				if strings.Contains(rules, "pattern = "+unwanted) {
+					t.Errorf("codex rules deny %s:\n%s", unwanted, rules)
+				}
+			}
+
+			var settings struct {
+				Permissions struct{ Allow, Deny []string }
+			}
+			parseCLIJSON(t, s.read(".claude/settings.json"), &settings)
+			for _, want := range tc.removed {
+				if !slices.Contains(settings.Permissions.Allow, "Bash("+want+")") {
+					t.Errorf("claude allow lost %q: %q", want, settings.Permissions.Allow)
+				}
+			}
+			if len(settings.Permissions.Deny) == 0 {
+				t.Error("claude settings have no deny rules")
+			}
+			for _, deny := range settings.Permissions.Deny {
+				if strings.Contains(deny, "wails3") || strings.Contains(deny, "go run") {
+					t.Errorf("claude settings got the codex-only deny %q", deny)
+				}
+			}
+
+			cfg := presetConfig(t, s.read(".reifu.jsonc"))
+			override, ok := cfg.Agents.Overrides[model.AgentCodex]
+			if ok != (tc.denied != nil) || len(cfg.Agents.Overrides) > 1 {
+				t.Fatalf("overrides = %+v", cfg.Agents.Overrides)
+			}
+			if ok && !slices.Equal(override.Permissions.RemoveAllowCommands, tc.removed) {
+				t.Errorf("remove_allow_commands = %q, want %q", override.Permissions.RemoveAllowCommands, tc.removed)
+			}
+			var report model.StatusReport
+			out, _ := s.run(0, "status", "--json")
+			parseCLIJSON(t, out, &report)
+			if report.HasIssues {
+				t.Errorf("status = %s", out)
+			}
+		})
 	}
 }

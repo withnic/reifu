@@ -2,6 +2,7 @@ package template
 
 import (
 	"bytes"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,10 +20,10 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != 7 {
+	if len(list) != 9 {
 		t.Fatalf("unexpected builtin count: %+v", list)
 	}
-	for _, name := range []string{"go-cli", "ts-web", "ts-electron", "rust-cli", "python-uv", "kotlin-android", "minimal"} {
+	for _, name := range []string{"go-cli", "go-library", "go-wails", "ts-web", "ts-electron", "rust-cli", "python-uv", "kotlin-android", "minimal"} {
 		t.Run(name, func(t *testing.T) {
 			_, cfg, err := presets.Load(name)
 			if err != nil {
@@ -123,7 +124,7 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 				t.Error("missing prompts/phases/.gitkeep")
 			}
 			// Phases are sized to the step timeout and, with a gate, its fixes (ADR-017).
-			timeout := map[string]string{"go-cli": "30m", "rust-cli": "30m", "python-uv": "30m", "minimal": "30m", "ts-web": "45m", "ts-electron": "60m", "kotlin-android": "60m"}[name]
+			timeout := map[string]string{"go-cli": "30m", "go-library": "30m", "go-wails": "60m", "rust-cli": "30m", "python-uv": "30m", "minimal": "30m", "ts-web": "45m", "ts-electron": "60m", "kotlin-android": "60m"}[name]
 			if cfg.Workflow.StepTimeout != timeout {
 				t.Errorf("step_timeout = %q, want %q", cfg.Workflow.StepTimeout, timeout)
 			}
@@ -160,6 +161,8 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 				}
 				wantGate := map[string]string{
 					"go-cli":         "ゲート（`go vet ./...`・`go test -short ./...`（`small` 以上のフェーズと最後のフェーズ）・`go test ./...`（`medium` 以上のフェーズと最後のフェーズ））を",
+					"go-library":     "ゲート（`go vet ./...`・`go test -short ./...`（`small` 以上のフェーズと最後のフェーズ）・`go test ./...`（`medium` 以上のフェーズと最後のフェーズ））を",
+					"go-wails":       "ゲート（`npm --prefix frontend run build`・`npm --prefix frontend run typecheck`・`go vet ./...`・`go test -short ./...`（`small` 以上のフェーズと最後のフェーズ）・`npm --prefix frontend test`（`small` 以上のフェーズと最後のフェーズ）・`go test ./...`（`medium` 以上のフェーズと最後のフェーズ））を",
 					"rust-cli":       "ゲート（`cargo fmt --check`・`cargo clippy --all-targets`・`cargo test -- --skip medium_`（`small` 以上のフェーズと最後のフェーズ）・`cargo test`（`medium` 以上のフェーズと最後のフェーズ））を",
 					"ts-web":         "ゲート（`npm run lint`・`npm test`（`small` 以上のフェーズと最後のフェーズ））を",
 					"ts-electron":    "ゲート（`npm run lint`・`npm run typecheck`・`npm test`（`small` 以上のフェーズと最後のフェーズ）・`npm run test:e2e`（`medium` 以上のフェーズと最後のフェーズ））を",
@@ -230,6 +233,8 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 			}
 			section := map[string]string{
 				"go-cli":         "「A. Go」",
+				"go-library":     "「A. Go」のライブラリの読み替え",
+				"go-wails":       "「A. Go」（Wails の配置）、フロントエンド（`frontend/src/`）は「C. TypeScript」",
 				"rust-cli":       "「B. Rust」",
 				"ts-electron":    "「C. TypeScript」",
 				"ts-web":         "「C. TypeScript」",
@@ -266,9 +271,21 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 			joinedDocs := string(files["CORE.md"]) + "\n" + string(files["prompts/phase0.md"]) + "\n" + string(files["prompts/add_feature.md"]) + "\n" + string(files["docs/design/03_architecture.md"])
 			switch name {
 			case "go-cli":
-				for _, unwanted := range []string{"npm init", "package.json", "TypeScript", "ESLint", "Biome", "gradlew", "Jetpack Compose"} {
+				for _, unwanted := range []string{"npm init", "package.json", "TypeScript", "ESLint", "Biome", "gradlew", "Jetpack Compose", "wails3"} {
 					if strings.Contains(joinedDocs, unwanted) {
 						t.Errorf("go-cli docs leaked unrelated stack keyword %q", unwanted)
+					}
+				}
+			case "go-library":
+				for _, unwanted := range []string{"npm", "package.json", "TypeScript", "go run", "wails", "cargo ", "gradlew"} {
+					if strings.Contains(joinedDocs, unwanted) {
+						t.Errorf("go-library docs leaked unrelated stack keyword %q", unwanted)
+					}
+				}
+			case "go-wails":
+				for _, unwanted := range []string{"cargo ", "Cargo.toml", "Electron", "gradlew", "pyproject.toml"} {
+					if strings.Contains(joinedDocs, unwanted) {
+						t.Errorf("go-wails docs leaked unrelated stack keyword %q", unwanted)
 					}
 				}
 			case "ts-web", "ts-electron":
@@ -342,11 +359,11 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 					t.Errorf("docs=false missing %s", entry)
 				}
 			}
-			if name == "ts-electron" {
+			if slices.Contains([]string{"ts-electron", "go-wails"}, name) {
 				// docs/agents/codex.md
 				want = 9
 				if _, ok := noDocs["docs/agents/codex.md"]; !ok {
-					t.Fatalf("ts-electron should render docs/agents/codex.md")
+					t.Fatalf("%s should render docs/agents/codex.md", name)
 				}
 			}
 			if len(noDocs) != want {
@@ -484,7 +501,7 @@ func TestPythonUVPreset(t *testing.T) {
 	if strings.Contains(section, "\n## Python") || !strings.Contains(section, "\n### Python（uv / ruff / pytest）の決まり\n") {
 		t.Errorf("python-uv rules must be a ### subsection of Development commands:\n%s", section)
 	}
-	for _, other := range []string{"go-cli", "rust-cli", "ts-web", "ts-electron", "minimal"} {
+	for _, other := range []string{"go-cli", "go-library", "go-wails", "rust-cli", "ts-web", "ts-electron", "minimal"} {
 		_, otherCfg, err := presets.Load(other)
 		if err != nil {
 			t.Fatal(err)
@@ -663,7 +680,7 @@ func TestRenderSourceSpecMode(t *testing.T) {
 
 func TestPhase0PresetRecommendationTemplate(t *testing.T) {
 	presets := Presets{Dir: t.TempDir()}
-	for _, name := range []string{"minimal", "go-cli", "rust-cli", "python-uv", "ts-web", "ts-electron", "kotlin-android"} {
+	for _, name := range []string{"minimal", "go-cli", "go-library", "go-wails", "rust-cli", "python-uv", "ts-web", "ts-electron", "kotlin-android"} {
 		t.Run(name, func(t *testing.T) {
 			_, cfg, err := presets.Load(name)
 			if err != nil {
@@ -680,6 +697,7 @@ func TestPhase0PresetRecommendationTemplate(t *testing.T) {
 				t.Fatal("missing Phase 0 step boundaries")
 			}
 			for _, text := range []string{
+				"`go-library` — 他プロジェクトから import される Go のライブラリ", "`go-wails` — Wails v3 のデスクトップアプリ（Go + TypeScript）",
 				"`go-cli` — Go の CLI", "`rust-cli` — Rust の CLI", "`python-uv` — Python",
 				"`ts-web` — TypeScript の Web アプリ", "`ts-electron` — TypeScript / Electron",
 				"`kotlin-android` — Kotlin / Android アプリ（Jetpack Compose / Gradle）",
@@ -823,6 +841,16 @@ func TestRenderNeonSpecialistSubagent(t *testing.T) {
 			forbid: []string{"TypeScript", "Promise", "Electron", "Rust", "cargo test", "Coroutines", "gradlew"},
 		},
 		{
+			preset: "go-library",
+			wants:  []string{"name: neon-specialist", "model: pro", "effort: medium", "subagent: true", "Go ライブラリにおける", "あなたは Go ライブラリの", "go test -race", "公開パッケージと `internal/` の境界", "全体テスト（`go test ./...`）"},
+			forbid: []string{"3 層依存違反", "Infra〜Core", "TypeScript", "npm", "Wails", "Promise", "Electron", "Rust", "cargo test", "Coroutines", "gradlew"},
+		},
+		{
+			preset: "go-wails",
+			wants:  []string{"name: neon-specialist", "model: pro", "effort: medium", "subagent: true", "Go / Wails v3 / TypeScript における", "あなたは Go / Wails v3 / TypeScript の", "go test -race", "`frontend/bindings`", "`internal/` への Wails 依存の混入", "`npm --prefix frontend test`"},
+			forbid: []string{"Electron", "IPC", "Rust", "cargo test", "Coroutines", "gradlew"},
+		},
+		{
 			preset: "ts-web",
 			wants:  []string{"name: neon-specialist", "model: pro", "effort: medium", "subagent: true", "TypeScript（Web / Node.js）", "Promise", "ジェネリクス", "全体テスト（`npm test`）"},
 			forbid: []string{"goroutine", "`go test", "Electron", "Rust", "cargo test", "Coroutines", "gradlew"},
@@ -903,9 +931,11 @@ func TestRenderNeonSpecialistSubagent(t *testing.T) {
 				}
 			}
 			ruleWants := map[string][]string{
-				"python-uv": {"Python の公開関数・クラス・`Protocol`・パッケージ境界のシグネチャ", "`asyncio` のタスク・スレッドのデッドロック", "型・import のエラー"},
-				"rust-cli":  {"Rust の `trait`"},
-				"go-cli":    {"Go の `interface`"},
+				"python-uv":  {"Python の公開関数・クラス・`Protocol`・パッケージ境界のシグネチャ", "`asyncio` のタスク・スレッドのデッドロック", "型・import のエラー"},
+				"rust-cli":   {"Rust の `trait`"},
+				"go-cli":     {"Go の `interface`"},
+				"go-library": {"公開 API（Go の `interface`", "公開パッケージと `internal/` の境界"},
+				"go-wails":   {"Go の `interface`", "サービスとバインディング"},
 			}[tc.preset]
 			for _, want := range ruleWants {
 				if !strings.Contains(rules, want) {
@@ -1076,7 +1106,7 @@ func TestRenderEntryFileHooks(t *testing.T) {
 
 func TestBuiltinPresetsUseCoreLayout(t *testing.T) {
 	presets := Presets{Dir: filepath.Join(t.TempDir(), "presets")}
-	for _, name := range []string{"minimal", "go-cli", "rust-cli", "python-uv", "ts-web", "ts-electron", "kotlin-android"} {
+	for _, name := range []string{"minimal", "go-cli", "go-library", "go-wails", "rust-cli", "python-uv", "ts-web", "ts-electron", "kotlin-android"} {
 		_, cfg, err := presets.Load(name)
 		if err != nil {
 			t.Fatal(err)
@@ -1090,16 +1120,16 @@ func TestBuiltinPresetsUseCoreLayout(t *testing.T) {
 	}
 }
 
-// TestPresetCacheDirs checks T7 of spec 042: only go-cli names the Go caches.
+// TestPresetCacheDirs checks T7 of spec 042: only the Go presets name the Go caches.
 func TestPresetCacheDirs(t *testing.T) {
 	presets := Presets{Dir: filepath.Join(t.TempDir(), "presets")}
-	for _, name := range []string{"go-cli", "minimal", "rust-cli", "python-uv", "ts-web", "ts-electron", "kotlin-android"} {
+	for _, name := range []string{"go-cli", "go-library", "go-wails", "minimal", "rust-cli", "python-uv", "ts-web", "ts-electron", "kotlin-android"} {
 		_, cfg, err := presets.Load(name)
 		if err != nil {
 			t.Fatal(err)
 		}
 		var want []string
-		if name == "go-cli" {
+		if strings.HasPrefix(name, "go-") {
 			want = []string{"GOCACHE", "GOMODCACHE", "GOTMPDIR"}
 		}
 		if !slices.Equal(cfg.Workflow.CacheDirs, want) {
@@ -1122,7 +1152,8 @@ func TestPresetTestSizes(t *testing.T) {
 		sizes     model.TestSizes
 		gateSteps [][]string
 		gateSizes model.TestSizes
-		// oldTests are the test commands verify_steps ran before spec 043.
+		// oldTests are the test commands verify_steps ran before spec 043
+		// (for presets added later, what full must resolve to).
 		oldTests [][]string
 	}{
 		{
@@ -1139,6 +1170,37 @@ func TestPresetTestSizes(t *testing.T) {
 				"medium": {{"go", "test", "./..."}},
 			},
 			oldTests: [][]string{{"go", "test", "./..."}},
+		},
+		{
+			name:   "go-library",
+			verify: [][]string{{"gofmt", "-s", "-w", "."}, {"go", "vet", "./..."}},
+			sizes: model.TestSizes{
+				"small":  {{"go", "test", "-short", "./..."}},
+				"medium": {{"go", "test", "./..."}},
+				"large":  {{"go", "test", "-tags", "large", "./..."}},
+			},
+			gateSteps: [][]string{{"go", "vet", "./..."}},
+			gateSizes: model.TestSizes{
+				"small":  {{"go", "test", "-short", "./..."}},
+				"medium": {{"go", "test", "./..."}},
+			},
+			oldTests: [][]string{{"go", "test", "./..."}},
+		},
+		{
+			name: "go-wails",
+			verify: [][]string{{"npm", "--prefix", "frontend", "run", "build"}, {"npm", "--prefix", "frontend", "run", "typecheck"},
+				{"go", "fmt", "./..."}, {"go", "vet", "./..."}},
+			sizes: model.TestSizes{
+				"small":  {{"go", "test", "-short", "./..."}, {"npm", "--prefix", "frontend", "test"}},
+				"medium": {{"go", "test", "./..."}, {"npm", "--prefix", "frontend", "test"}},
+				"large":  {{"go", "test", "-tags", "large", "./..."}, {"npm", "--prefix", "frontend", "test"}},
+			},
+			gateSteps: [][]string{{"npm", "--prefix", "frontend", "run", "build"}, {"npm", "--prefix", "frontend", "run", "typecheck"}, {"go", "vet", "./..."}},
+			gateSizes: model.TestSizes{
+				"small":  {{"go", "test", "-short", "./..."}, {"npm", "--prefix", "frontend", "test"}},
+				"medium": {{"go", "test", "./..."}, {"npm", "--prefix", "frontend", "test"}},
+			},
+			oldTests: [][]string{{"go", "test", "./..."}, {"npm", "--prefix", "frontend", "test"}},
 		},
 		{
 			name:   "rust-cli",
@@ -1318,9 +1380,11 @@ func checkTestSizeDocs(t *testing.T, name string, files map[string][]byte, guide
 	common := []string{"### テストの大きさ", "**Small**", "**Medium**", "**Large**", "`REIFU_TEST_SIZE`", "`workflow.test_sizes`",
 		"フェーズ計画の最後のフェーズで回る", "`reifu hook verify --size large`", "迷ったら大きい方にする"}
 	specific := map[string][]string{
-		"go-cli":   {"- small — `go test -short ./...`", "`if testing.Short() { t.Skip(", "`//go:build large`"},
-		"rust-cli": {"- small — `cargo test -- --skip medium_`", "`medium_` で始める", "`#[ignore = \"large\"]`", "`#![cfg(feature = \"medium\")]`", "`cargo test --features medium`"},
-		"ts-web":   {"- medium — `npm test`・`npm run test:medium`", "`test:medium`・`test:large` のスクリプト"},
+		"go-cli":     {"- small — `go test -short ./...`", "`if testing.Short() { t.Skip(", "`//go:build large`"},
+		"go-library": {"- small — `go test -short ./...`", "`if testing.Short() { t.Skip(", "`//go:build large`"},
+		"go-wails":   {"- small — `go test -short ./...`・`npm --prefix frontend test`", "`if testing.Short() { t.Skip(", "`//go:build large`", "`frontend/` のテストは Small だけ"},
+		"rust-cli":   {"- small — `cargo test -- --skip medium_`", "`medium_` で始める", "`#[ignore = \"large\"]`", "`#![cfg(feature = \"medium\")]`", "`cargo test --features medium`"},
+		"ts-web":     {"- medium — `npm test`・`npm run test:medium`", "`test:medium`・`test:large` のスクリプト"},
 		"ts-electron": {"- medium — `npm test`・`npm run test:medium`", "`test:medium`・`test:large` のスクリプト",
 			"- small — `npm test`", "- medium — `npm test`・`npm run test:e2e`", "`workflow.gate_test_sizes` の `medium`", "`small` のフェーズでは回らない"},
 		"python-uv":      {"`slow` マーカー", "`-m \"not slow and not medium\"`", "`workflow.test_sizes.large` から `--extra slow` を省く"},
@@ -1345,12 +1409,12 @@ func checkTestSizeDocs(t *testing.T, name string, files map[string][]byte, guide
 }
 
 // TestPresetParallelTestGuidance checks T1 of spec 047: every preset's CORE.md
-// includes the shared test-isolation / parallelism guidance, and go-cli also
-// instructs calling t.Parallel() on independent tests.
+// includes the shared test-isolation / parallelism guidance, and the Go
+// presets also instruct calling t.Parallel() on independent tests.
 func TestPresetParallelTestGuidance(t *testing.T) {
 	t.Parallel()
 	presets := Presets{Dir: filepath.Join(t.TempDir(), "presets")}
-	for _, name := range []string{"go-cli", "rust-cli", "ts-web", "ts-electron", "python-uv", "kotlin-android", "minimal"} {
+	for _, name := range []string{"go-cli", "go-library", "go-wails", "rust-cli", "ts-web", "ts-electron", "python-uv", "kotlin-android", "minimal"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			_, cfg, err := presets.Load(name)
@@ -1367,9 +1431,257 @@ func TestPresetParallelTestGuidance(t *testing.T) {
 				t.Errorf("%s CORE.md missing shared parallel test guidance", name)
 			}
 			hasGoParallel := strings.Contains(core, "`t.Parallel()`")
-			if hasGoParallel != (name == "go-cli") {
-				t.Errorf("%s CORE.md t.Parallel() = %v, want %v", name, hasGoParallel, name == "go-cli")
+			if wantGo := strings.HasPrefix(name, "go-"); hasGoParallel != wantGo {
+				t.Errorf("%s CORE.md t.Parallel() = %v, want %v", name, hasGoParallel, wantGo)
 			}
 		})
+	}
+}
+
+// renderBuiltin loads and renders a builtin preset with docs.
+func renderBuiltin(t *testing.T, name string) (model.ReifuConfig, map[string]string) {
+	t.Helper()
+	_, cfg, err := (Presets{Dir: filepath.Join(t.TempDir(), "presets")}).Load(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Project.Name = "demo"
+	files, err := Render(cfg, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := make(map[string]string, len(files))
+	for path, content := range files {
+		text[path] = string(content)
+	}
+	return cfg, text
+}
+
+// TestGUIPresetVerifyOrder checks T3 of spec 051: the frontend is built before
+// anything compiles the backend, and no step starts a GUI.
+func TestGUIPresetVerifyOrder(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		preset   string
+		build    string   // the frontend build; empty when there is no frontend
+		compiles []string // prefixes of the commands that compile the backend
+	}{
+		{preset: "go-library", compiles: []string{"go vet", "go test"}},
+		{preset: "go-wails", build: "npm --prefix frontend run build", compiles: []string{"go vet", "go test", "go build"}},
+	} {
+		t.Run(tc.preset, func(t *testing.T) {
+			t.Parallel()
+			cfg, _ := renderBuiltin(t, tc.preset)
+			w := cfg.Workflow
+			check := func(label string, steps [][]string) {
+				var lines []string
+				for _, step := range steps {
+					lines = append(lines, strings.Join(step, " "))
+				}
+				first := slices.IndexFunc(lines, func(line string) bool {
+					return slices.ContainsFunc(tc.compiles, func(prefix string) bool { return strings.HasPrefix(line, prefix) })
+				})
+				if first < 0 {
+					t.Errorf("%s never compiles the backend: %q", label, lines)
+				}
+				if build := slices.Index(lines, tc.build); tc.build != "" && (build < 0 || build >= first) {
+					t.Errorf("%s builds the frontend at %d, but compiles at %d: %q", label, build, first, lines)
+				}
+				for _, line := range lines {
+					for _, gui := range []string{"wails3", "go run", "npm run tauri", "cargo run", "cargo tauri", "rune"} {
+						if strings.HasPrefix(line, gui) {
+							t.Errorf("%s may start a GUI or need its CLI: %q", label, line)
+						}
+					}
+				}
+			}
+			for _, size := range []string{"small", "medium", "large"} {
+				check("verify "+size, slices.Concat(w.VerifySteps, w.TestSizes[size]))
+			}
+			for _, size := range []string{"small", "medium"} {
+				check("gate "+size, slices.Concat(w.GateSteps, w.GateTestSizes[size]))
+			}
+		})
+	}
+}
+
+// TestLibraryAndGUIPresetRules checks T4 of spec 051: the workflow values,
+// permissions and rules that only the library and GUI presets have.
+func TestLibraryAndGUIPresetRules(t *testing.T) {
+	t.Parallel()
+	reifuAllow := []string{"reifu version", "reifu status*", "reifu link --check", "reifu hook verify"}
+	const (
+		archPath   = "docs/design/03_architecture.md"
+		rulesPath  = "docs/design/04_architecture_rules.md"
+		phase0Path = "prompts/phase0.md"
+		codexPath  = "docs/agents/codex.md"
+	)
+	goCLICfg, goCLI := renderBuiltin(t, "go-cli")
+	cases := []struct {
+		preset, heading string
+		stack, linter   string
+		requireFiles    []string
+		commands        []string
+		strictAllow     []string // without the shared reifu commands
+		gitignore       []string
+		setupNote       []string
+		files           map[string][]string // phrases each file must have
+		absent          map[string][]string // phrases each file must not have
+		// forbidCommands must not occur in commands, verify_steps, gates or test sizes.
+		forbidCommands []string
+	}{
+		{
+			preset: "go-library", heading: "### Go ライブラリの決まり",
+			stack: "Go 1.23+（ライブラリ）", linter: "gofmt -s -w . / go vet ./...",
+			requireFiles: []string{"go.mod"},
+			commands: []string{"Setup=go mod download", "Format=gofmt -s -w .", "Lint=go vet ./...", "Test=go test ./...",
+				"Docs=go doc -all .", "Build=go build ./..."},
+			strictAllow: []string{"go mod download", "gofmt *", "go vet *", "go doc *", "go test *", "go build *"},
+			gitignore:   []string{"*.exe", "*.test", "*.out", "coverage.out"},
+			setupNote: []string{"`go mod init <公開する module path>`", "公開 API は小さく", "`internal/`", "doc comment", "`Example` テスト",
+				"`/v2`", "後方互換", "`log.Fatal`・`os.Exit`・`panic`"},
+			files: map[string][]string{
+				CorePath: {"§3 の 3 層と `features/` は、このライブラリには求めない", "公開パッケージはルート", "実装は `internal/` に置く",
+					"3 層を求めるほかの記述（`docs/design/`・`prompts/`）よりこの節を優先する"},
+				archPath:   {"公開パッケージをルート", "3 層と `features/` は求めない", "internal/parser/"},
+				rulesPath:  {"**ライブラリの読み替え", "`os.Exit`・`log.Fatal*`・`fmt.Print*`・`os.Stdout`・`os.Stderr` を使っていないこと"},
+				phase0Path: {"公開パッケージと `internal/` の境界（3 層と `features/` は求めない"},
+			},
+			absent: map[string][]string{
+				archPath:   {"機能ごとの縦割りに従う", "features/task/", "Presentation / Core / Infra"},
+				phase0Path: {"機能ごとの縦割りに従う"},
+			},
+			forbidCommands: []string{"go run"},
+		},
+		{
+			preset: "go-wails", heading: "### Wails の決まり",
+			stack:        "Go 1.26+ / Wails v3 / TypeScript",
+			linter:       "go fmt ./... / go vet ./... / tsc --noEmit（npm --prefix frontend run typecheck）",
+			requireFiles: []string{"go.mod", "frontend/package.json"},
+			commands: []string{"Setup=go mod download", "Setup frontend=npm --prefix frontend install", "Run=wails3 dev -config ./build/config.yml",
+				"Bindings=wails3 task common:generate:bindings", "Format=go fmt ./...", "Lint=go vet ./...",
+				"Typecheck=npm --prefix frontend run typecheck", "Test=go test ./...", "Test frontend=npm --prefix frontend test",
+				"Build=wails3 build", "Package=wails3 package"},
+			strictAllow: []string{"go mod download", "go fmt *", "go vet *", "go test *", "go build *",
+				"npm --prefix frontend install", "npm --prefix frontend run build", "npm --prefix frontend run typecheck", "npm --prefix frontend test",
+				"wails3 dev -config ./build/config.yml", "wails3 task common:generate:bindings", "wails3 build", "wails3 package", "wails3 doctor"},
+			gitignore: []string{".task/", "bin/", "frontend/dist/", "frontend/node_modules/", "*.exe", "*.test", "*.out", "coverage.out"},
+			setupNote: []string{"v2 の `wails dev`・`wails.json` は使わない", "`bin/`",
+				"プロジェクトの外の空の一時ディレクトリで `wails3 init -n <name> -t <TypeScript の雛形> -mod <module path>`", "`changeme`",
+				"`.git/` は除く", "ルートに既にあるファイルは上書きせず、`.gitignore` は足りない行だけを足します",
+				"`\"private\": true`", "`tsc --noEmit`", "`vue-tsc --noEmit`", "`svelte-check`", "`vitest run`", "最初のテストを 1 件", "5 系",
+				"直後に `wails3 task common:generate:bindings` でバインディングを 1 回作り、`frontend/bindings` をコミット",
+				"引数なしの `wails3 generate bindings` は JavaScript を出すので使いません", "`//go:embed`", "Wails に依存しない `internal/`",
+				"`ignore ./frontend/node_modules`", "`gofmt -w .` は使いません", "`wails3 doctor`", "GTK / WebKitGTK", "Setup の 2 つを 1 回動かします"},
+			files: map[string][]string{
+				CorePath: {"Setup の直後に `wails3 task common:generate:bindings`", "`frontend/bindings` をコミット", "`gofmt -w .` は",
+					"コードを変えずに不足しているものを報告する", "Setup の 2 つを 1 回動かす", "`frontend/` のテストは Small だけ"},
+				archPath:  {"機能ごとの縦割りに従う"},
+				rulesPath: {"**Wails の配置", "`github.com/wailsapp/wails`"},
+				codexPath: {"GUI の起動はサンドボックスの中で確かめません", "どの形でも GUI を起動しないでください", "`docs/design/03_architecture.md`", "BLOCKED にしない"},
+			},
+			absent: map[string][]string{
+				codexPath: {"確認済み", "確認された", "Electron"},
+			},
+			forbidCommands: []string{"gofmt", "wails3 generate bindings", "go run"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.preset, func(t *testing.T) {
+			t.Parallel()
+			cfg, files := renderBuiltin(t, tc.preset)
+			w := cfg.Workflow
+			if w.Stack != tc.stack || w.Linter != tc.linter {
+				t.Errorf("stack = %q, linter = %q", w.Stack, w.Linter)
+			}
+			var commands, lines []string
+			for _, command := range w.Commands {
+				commands = append(commands, command.Step+"="+command.Run)
+				lines = append(lines, command.Run)
+			}
+			for label, got := range map[string][2][]string{
+				"require_files":         {w.RequireFiles, tc.requireFiles},
+				"commands":              {commands, tc.commands},
+				"gitignore":             {w.Gitignore, tc.gitignore},
+				"strict_allow_commands": {cfg.Permissions.StrictAllowCommands, slices.Concat(tc.strictAllow, reifuAllow)},
+				"deny_commands":         {cfg.Permissions.DenyCommands, goCLICfg.Permissions.DenyCommands},
+				"deny_paths":            {cfg.Permissions.DenyPaths, goCLICfg.Permissions.DenyPaths},
+			} {
+				if !slices.Equal(got[0], got[1]) {
+					t.Errorf("%s = %q, want %q", label, got[0], got[1])
+				}
+			}
+			// A wildcard here would allow publish, exec or any package and task.
+			for _, allowed := range cfg.Permissions.StrictAllowCommands {
+				for _, tool := range []string{"npm", "wails3", "go run", "cargo run"} {
+					if strings.HasPrefix(allowed, tool) && strings.Contains(allowed, "*") {
+						t.Errorf("strict_allow_commands has the wildcard %q", allowed)
+					}
+				}
+			}
+
+			groups := slices.Concat([][][]string{w.VerifySteps, w.GateSteps},
+				slices.Collect(maps.Values(w.TestSizes)), slices.Collect(maps.Values(w.GateTestSizes)))
+			for _, step := range slices.Concat(groups...) {
+				lines = append(lines, strings.Join(step, " "))
+			}
+			for _, line := range lines {
+				for _, bad := range tc.forbidCommands {
+					if strings.Contains(line, bad) {
+						t.Errorf("command %q uses %q", line, bad)
+					}
+				}
+			}
+
+			for _, phrase := range tc.setupNote {
+				if !strings.Contains(w.SetupNote, phrase) {
+					t.Errorf("setup_note lacks %q", phrase)
+				}
+			}
+			if strings.Contains(w.SetupNote, "§") {
+				t.Errorf("setup_note cites a spec section: %s", w.SetupNote)
+			}
+			if !strings.Contains(files[phase0Path], w.SetupNote) {
+				t.Error("phase0.md lacks the setup_note")
+			}
+			section := devCommandsSection(files[CorePath])
+			if strings.Count(section, "\n"+tc.heading+"\n\n初期セットアップは `.reifu.jsonc` の `workflow.setup_note` に従う。\n") != 1 {
+				t.Errorf("CORE.md lacks the subsection %q:\n%s", tc.heading, section)
+			}
+			for path, phrases := range tc.files {
+				for _, phrase := range phrases {
+					if !strings.Contains(files[path], phrase) {
+						t.Errorf("%s lacks %q", path, phrase)
+					}
+				}
+			}
+			for path, phrases := range tc.absent {
+				for _, phrase := range phrases {
+					if strings.Contains(files[path], phrase) {
+						t.Errorf("%s has %q", path, phrase)
+					}
+				}
+			}
+		})
+	}
+
+	// Controls: go-cli keeps the 3-layer text and no other preset gets a new subsection.
+	for path, phrases := range map[string][]string{
+		archPath:   {"3 層（Presentation → Core ← Infra）と機能ごとの縦割りに従う", "features/task/"},
+		phase0Path: {"3 層と機能ごとの縦割りに従う"},
+	} {
+		for _, phrase := range phrases {
+			if !strings.Contains(goCLI[path], phrase) {
+				t.Errorf("go-cli %s lost %q", path, phrase)
+			}
+		}
+	}
+	for _, name := range []string{"minimal", "go-cli", "rust-cli"} {
+		_, files := renderBuiltin(t, name)
+		for _, tc := range cases {
+			if strings.Contains(files[CorePath], tc.heading) {
+				t.Errorf("%s CORE.md has %q", name, tc.heading)
+			}
+		}
 	}
 }

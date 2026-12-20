@@ -822,3 +822,82 @@ func TestPresetApplyTestSizes(t *testing.T) {
 		t.Fatalf("go-cli gate = %s", out)
 	}
 }
+
+// TestPresetApplyLibraryAndGUI checks T8 of spec 051: switching replaces the
+// CORE.md rules and keeps the user's deny_paths and existing Codex overrides.
+func TestPresetApplyLibraryAndGUI(t *testing.T) {
+	const codexPath = "docs/agents/codex.md"
+	for _, tc := range []struct {
+		from, to  string
+		core      []string
+		ignored   string
+		codexDeny string // a deny in the target preset's override; empty when it has none
+		codexRule string // the Codex rule for codexDeny
+		keepCodex bool   // the source preset already has a Codex override
+	}{
+		{from: "go-cli", to: "go-library", ignored: "coverage.out",
+			core: []string{"### Go ライブラリの決まり", "§3 の 3 層と `features/` は、このライブラリには求めない", "よりこの節を優先する"}},
+		{from: "go-cli", to: "go-wails", ignored: "frontend/dist/", codexDeny: "wails3 dev*", codexRule: `pattern = ["wails3", "dev"]`,
+			core: []string{"### Wails の決まり", "`wails3 task common:generate:bindings`"}},
+		{from: "ts-electron", to: "go-wails", ignored: "frontend/dist/", codexDeny: "wails3 dev*", codexRule: `pattern = ["wails3", "dev"]`, keepCodex: true,
+			core: []string{"### Wails の決まり"}},
+	} {
+		t.Run(tc.from+" to "+tc.to, func(t *testing.T) {
+			parent := t.TempDir()
+			s := cliTest{t: t, root: filepath.Join(parent, "project"), workDir: parent, homeDir: parent, presets: t.TempDir()}
+			t.Setenv("CODEX_HOME", t.TempDir())
+			s.run(0, "new", s.root, "--preset", tc.from, "--agents", "codex,claude")
+			s.workDir = s.root
+			custom := presetConfig(t, s.read(presetMasterPath))
+			master := strings.Replace(s.read(presetMasterPath), `"deny_paths": [`, `"deny_paths": ["private/secret.txt",`, 1)
+			s.write(presetMasterPath, master)
+			s.run(0, "sync", "--json")
+			before := presetConfig(t, s.read(presetMasterPath))
+			if len(before.Permissions.DenyPaths) != len(custom.Permissions.DenyPaths)+1 {
+				t.Fatalf("custom deny_paths not written: %q", before.Permissions.DenyPaths)
+			}
+			var codex string
+			if tc.keepCodex {
+				codex = s.read(codexPath)
+			}
+
+			s.run(0, "preset", "apply", tc.to, "--json")
+
+			after := presetConfig(t, s.read(presetMasterPath))
+			if after.Project.Preset != tc.to || !slices.Equal(after.Permissions.DenyPaths, before.Permissions.DenyPaths) {
+				t.Errorf("preset = %q, deny_paths = %q, want %q", after.Project.Preset, after.Permissions.DenyPaths, before.Permissions.DenyPaths)
+			}
+			core := s.read("CORE.md")
+			for _, want := range tc.core {
+				contains(t, core, want)
+			}
+			contains(t, s.read(".gitignore"), tc.ignored)
+
+			override, ok := after.Agents.Overrides[model.AgentCodex]
+			rules := s.read(".codex/rules/reifu.rules")
+			switch {
+			case tc.keepCodex:
+				if !ok || !reflect.DeepEqual(after.Agents.Overrides, before.Agents.Overrides) {
+					t.Errorf("overrides changed: %+v, want %+v", after.Agents.Overrides, before.Agents.Overrides)
+				}
+				if got := s.read(codexPath); got != codex {
+					t.Errorf("%s changed: %q", codexPath, got)
+				}
+				if strings.Contains(rules, tc.codexRule) {
+					t.Errorf("codex rules got %s despite the kept override:\n%s", tc.codexRule, rules)
+				}
+			case tc.codexDeny == "":
+				if ok {
+					t.Errorf("unexpected codex override: %+v", override)
+				}
+				missing(t, filepath.Join(s.root, filepath.FromSlash(codexPath)))
+			default:
+				if !ok || !slices.Contains(override.Permissions.AddDenyCommands, tc.codexDeny) {
+					t.Errorf("codex override lacks %q: %+v", tc.codexDeny, override)
+				}
+				contains(t, s.read(codexPath), "GUI の起動はサンドボックスの中で確かめません")
+				contains(t, rules, tc.codexRule)
+			}
+		})
+	}
+}

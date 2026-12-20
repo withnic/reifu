@@ -1,0 +1,110 @@
+{
+  "version": 1,
+  "project": {
+    "name": "",
+    "preset": "go-library"
+  },
+  "agents": {
+    "targets": [
+      "claude",
+      "codex",
+      "gemini"
+    ],
+    "create_missing": false,
+    "gemini_context_file": "GEMINI.md"
+  },
+  "links": {
+    "mode": "auto",
+    "targets": []
+  },
+  "permissions": {
+    "allow_commands": [
+      "*"
+    ],
+    "strict_allow_commands": [
+      "go mod download",
+      "gofmt *",
+      "go vet *",
+      "go doc *",
+      "go test *",
+      "go build *",
+      "reifu version",
+      "reifu status*",
+      "reifu link --check",
+      "reifu hook verify"
+    ],
+    "deny_commands": [
+      "reifu codex trust*", "reifu trust*", "reifu limits clear*", "reifu gate approve*",
+      "reifu preset apply*",
+      "reifu update*",
+      "git push *",
+      "git push*",
+      "git reset --hard*",
+      "git clean*",
+      "git checkout -- *",
+      "git branch -D*",
+      "rm -rf *",
+      "Remove-Item*-Recurse*",
+      "rd /s*",
+      "rmdir /s*",
+      "del /s*"
+    ],
+    "deny_paths": [
+      ".env",
+      ".env.*",
+      "**/.env",
+      "**/.env.*"
+    ]
+  },
+  "sandbox": {
+    "mode": "workspace-write",
+    "approval_policy": "never",
+    "network_access": true
+  },
+  "hooks": {
+    "verify_command": "reifu hook verify"
+  },
+  "workflow": {
+    "step_timeout": "30m",
+    "stack": "Go 1.23+（ライブラリ）",
+    "linter": "gofmt -s -w . / go vet ./...",
+    "setup_note": "Step 1 または Phase 1 で `go mod init <公開する module path>` を実行して `go.mod` を作成します（利用者が import に書くパスと同じにする）。公開パッケージはルート（必要なら用途別のサブパッケージ）に置き、公開 API は小さく保って、実装の詳細は `internal/` に置きます。公開する識別子には doc comment を書き、使い方は `Example` テストで示します。公開したあとは後方互換を保ち、互換性を壊す変更は v2 以降のメジャーバージョンに分けて module path の末尾に `/v2` を付けます。`log.Fatal`・`os.Exit`・`panic` でプロセスの終了を呼び出し側に押し付けず、エラーを返します。",
+    "require_files": [
+      "go.mod"
+    ],
+    "commands": [
+      { "step": "Setup",  "run": "go mod download" },
+      { "step": "Format", "run": "gofmt -s -w ." },
+      { "step": "Lint",   "run": "go vet ./..." },
+      { "step": "Test",   "run": "go test ./..." },
+      { "step": "Docs",   "run": "go doc -all ." },
+      { "step": "Build",  "run": "go build ./..." }
+    ],
+    "verify_steps": [
+      ["gofmt", "-s", "-w", "."],
+      ["go", "vet", "./..."]
+    ],
+    // コミット前に reifu がサンドボックスの外で回す非破壊リンターとフェーズ別テスト（reifu gate approve の承認対象。仕様 047・048）
+    "gate_steps": [
+      ["go", "vet", "./..."]
+    ],
+    "gate_test_sizes": {
+      "small": [["go", "test", "-short", "./..."]],
+      "medium": [["go", "test", "./..."]]
+    },
+    // hook verify が verify_steps のあとに回すテスト（大きさごとに、その大きさ以下を全部回すコマンド。仕様 043）
+    "test_sizes": {
+      "small": [["go", "test", "-short", "./..."]],
+      "medium": [["go", "test", "./..."]],
+      "large": [["go", "test", "-tags", "large", "./..."]]
+    },
+    "gitignore": [
+      "*.exe",
+      "*.test",
+      "*.out",
+      "coverage.out"
+    ],
+    // Codex の sandbox で書き込みを許す、言語のキャッシュ（仕様 042）。名前は reifu の固定の表から選ぶ
+    "cache_dirs": ["GOCACHE", "GOMODCACHE", "GOTMPDIR"]
+  }
+}
