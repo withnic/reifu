@@ -18,12 +18,12 @@ import (
 )
 
 // SetupFunc can initialize the new worktree and record setup outcomes in result.
-type SetupFunc func(ctx context.Context, path string, trust bool, result *model.WorktreeAddResult) error
+type SetupFunc func(ctx context.Context, path string, trust, approveGate bool, result *model.WorktreeAddResult) error
 
 type AddOptions struct {
 	Dir, Name, Path, Branch, From string
 	DryRun, NoHook, Open          bool
-	Trust                         *bool
+	Trust, ApproveGate            *bool
 	Editor                        string
 	SetupFunc                     SetupFunc
 	StartFunc                     StartFunc
@@ -114,7 +114,13 @@ func Add(ctx context.Context, opts AddOptions) (model.WorktreeAddResult, error) 
 		}
 	}
 	if !opts.NoHook && len(cfg.Worktree.PostCreate) > 0 {
-		result.HookCommand = slices.Clone(cfg.Worktree.PostCreate)
+		result.HookCommands = make([][]string, len(cfg.Worktree.PostCreate))
+		for i, cmd := range cfg.Worktree.PostCreate {
+			result.HookCommands[i] = slices.Clone(cmd)
+		}
+		if len(result.HookCommands) == 1 {
+			result.HookCommand = slices.Clone(result.HookCommands[0])
+		}
 	}
 	var editor []string
 	if opts.Open {
@@ -135,7 +141,8 @@ func Add(ctx context.Context, opts AddOptions) (model.WorktreeAddResult, error) 
 		for _, copy := range copies {
 			result.CopiedFiles = append(result.CopiedFiles, copy.name)
 		}
-		result.Trusted = effectiveTrust(opts.Trust, cfg.Worktree.Trust)
+		result.Trusted = effectiveBool(opts.Trust, cfg.Worktree.Trust)
+		result.GateApproved = effectiveBool(opts.ApproveGate, cfg.Worktree.ApproveGate)
 		statusUpdated, err := syncStatusFile(repo.BareRoot, true, nil, func(s string) (string, bool) {
 			return upsertStatusRow(s, result.Name, result.Branch)
 		})
@@ -178,12 +185,12 @@ func Add(ctx context.Context, opts AddOptions) (model.WorktreeAddResult, error) 
 		}
 	}
 	if opts.SetupFunc != nil {
-		if err := opts.SetupFunc(ctx, result.Path, effectiveTrust(opts.Trust, cfg.Worktree.Trust), &result); err != nil {
+		if err := opts.SetupFunc(ctx, result.Path, effectiveBool(opts.Trust, cfg.Worktree.Trust), effectiveBool(opts.ApproveGate, cfg.Worktree.ApproveGate), &result); err != nil {
 			return result, fmt.Errorf("set up worktree %q: %w", result.Path, err)
 		}
 	}
-	if len(result.HookCommand) > 0 {
-		cmd := exec.CommandContext(ctx, result.HookCommand[0], result.HookCommand[1:]...)
+	for _, argv := range result.HookCommands {
+		cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 		cmd.Dir = result.Path
 		cmd.Env = append(cmd.Environ(),
 			"REIFU_WORKTREE_PATH="+result.Path,
@@ -210,7 +217,7 @@ func Add(ctx context.Context, opts AddOptions) (model.WorktreeAddResult, error) 
 	return result, nil
 }
 
-func effectiveTrust(override *bool, configured bool) bool {
+func effectiveBool(override *bool, configured bool) bool {
 	if override != nil {
 		return *override
 	}

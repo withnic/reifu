@@ -77,6 +77,8 @@ func (c CLI) worktreeAdd(args []string) error {
 	f.StringVar(&opts.Path, "path", "", "override the destination directory")
 	trust := f.Bool("trust", false, "register trust for the new worktree")
 	noTrust := f.Bool("no-trust", false, "skip trust registration")
+	approveGate := f.Bool("approve-gate", false, "approve gate commands for the new worktree")
+	noApproveGate := f.Bool("no-approve-gate", false, "skip gate approval")
 	f.BoolVar(&opts.NoHook, "no-hook", false, "skip post_create")
 	f.BoolVar(&opts.Open, "open", false, "open the new worktree in an editor")
 	f.StringVar(&opts.Editor, "editor", "", "editor command for --open")
@@ -86,13 +88,18 @@ func (c CLI) worktreeAdd(args []string) error {
 	if err != nil {
 		return err
 	}
-	var trustSet, noTrustSet bool
+	var trustSet, noTrustSet, approveGateSet, noApproveGateSet bool
 	f.Visit(func(opt *flag.Flag) {
 		trustSet = trustSet || opt.Name == "trust"
 		noTrustSet = noTrustSet || opt.Name == "no-trust"
+		approveGateSet = approveGateSet || opt.Name == "approve-gate"
+		noApproveGateSet = noApproveGateSet || opt.Name == "no-approve-gate"
 	})
 	if trustSet && noTrustSet {
 		return errors.New("--trust and --no-trust are mutually exclusive")
+	}
+	if approveGateSet && noApproveGateSet {
+		return errors.New("--approve-gate and --no-approve-gate are mutually exclusive")
 	}
 	switch {
 	case trustSet:
@@ -100,6 +107,13 @@ func (c CLI) worktreeAdd(args []string) error {
 	case noTrustSet:
 		enabled := !*noTrust
 		opts.Trust = &enabled
+	}
+	switch {
+	case approveGateSet:
+		opts.ApproveGate = approveGate
+	case noApproveGateSet:
+		enabled := !*noApproveGate
+		opts.ApproveGate = &enabled
 	}
 	opts.Dir, opts.Name = dir, name
 	opts.SetupFunc = c.setupWorktree
@@ -129,13 +143,24 @@ func (c CLI) worktreeAdd(args []string) error {
 			_, err = fmt.Fprintln(c.Stdout, "Updated STATUS.md")
 		}
 	}
-	if err == nil && result.DryRun && len(result.HookCommand) != 0 {
-		_, err = fmt.Fprintf(c.Stdout, "Would run post_create: %q\n", result.HookCommand)
+	if err == nil && result.DryRun && len(result.HookCommands) != 0 {
+		for _, cmd := range result.HookCommands {
+			if _, err = fmt.Fprintf(c.Stdout, "Would run post_create: %q\n", cmd); err != nil {
+				break
+			}
+		}
+	}
+	if err == nil && result.GateApproved {
+		if result.DryRun {
+			_, err = fmt.Fprintln(c.Stdout, "Would approve gate")
+		} else {
+			_, err = fmt.Fprintln(c.Stdout, "Approved gate")
+		}
 	}
 	return err
 }
 
-func (c CLI) setupWorktree(ctx context.Context, root string, trust bool, result *model.WorktreeAddResult) error {
+func (c CLI) setupWorktree(ctx context.Context, root string, trust, approveGate bool, result *model.WorktreeAddResult) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -163,9 +188,22 @@ func (c CLI) setupWorktree(ctx context.Context, root string, trust bool, result 
 		}
 		result.Synced = true
 	}
-	if trust {
-		cfg, err := projectConfig(root, false)
+	var cfg model.ReifuConfig
+	var cfgLoaded bool
+	loadCfg := func() error {
+		if cfgLoaded {
+			return nil
+		}
+		loaded, err := projectConfig(root, false)
 		if err != nil {
+			return err
+		}
+		cfg = loaded
+		cfgLoaded = true
+		return nil
+	}
+	if trust {
+		if err := loadCfg(); err != nil {
 			return err
 		}
 		store := agenttrust.DefaultStore(c.HomeDir)
@@ -183,6 +221,19 @@ func (c CLI) setupWorktree(ctx context.Context, root string, trust bool, result 
 		for _, err := range failed {
 			result.TrustErrors = append(result.TrustErrors, err.Error())
 			fmt.Fprintf(c.Stderr, "warning: trust: %v\n", err)
+		}
+	}
+	if approveGate {
+		if err := loadCfg(); err != nil {
+			result.GateApproveError = err.Error()
+			fmt.Fprintf(c.Stderr, "warning: gate approve: %v\n", err)
+		} else if !cfg.Gate().Empty() {
+			if err := c.approveGate(root, cfg); err != nil {
+				result.GateApproveError = err.Error()
+				fmt.Fprintf(c.Stderr, "warning: gate approve: %v\n", err)
+			} else {
+				result.GateApproved = true
+			}
 		}
 	}
 	return nil

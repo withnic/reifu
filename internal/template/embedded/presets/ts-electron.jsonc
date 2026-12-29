@@ -55,6 +55,8 @@
       "git clean*",
       "git checkout -- *",
       "git branch -D*",
+      "git worktree add*",
+      "git worktree remove*",
       "rm -rf *",
       "Remove-Item*-Recurse*",
       "rd /s*",

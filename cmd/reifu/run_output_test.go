@@ -95,17 +95,20 @@ func runOutputCLI(t *testing.T, withGate bool) (cliTest, string) {
 		t.Fatal(err)
 	}
 	retries := 0
+	emptyAfterRun := model.CommandList{}
 	cfg := model.ReifuConfig{
 		Version: 1,
 		Project: model.ProjectMeta{Preset: "minimal"},
 		Runner: model.RunnerConfig{
 			Agent:         "builder",
 			Reviewer:      "checker",
+			Review:        true,
 			ReviewRetries: &retries,
 			Agents: map[string][]string{
 				"builder": {exe, "-test.run=^TestRunOutputHelperProcess$", "--", "implement"},
 				"checker": {exe, "-test.run=^TestRunOutputHelperProcess$", "--", "review"},
 			},
+			Hooks: &model.RunnerHooksConfig{AfterRun: &emptyAfterRun},
 		},
 	}
 	if withGate {

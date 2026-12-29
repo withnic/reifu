@@ -12,15 +12,16 @@ description: reifu CLI の使い方（機能の設計 reifu feature、フェー�
 | やりたいこと | コマンド |
 | :---- | :---- |
 | 機能を設計してフェーズを作る | `reifu feature --agent <agent> --file <要件.md>`（要件は位置引数でも可） |
-| 作ったフェーズ（未完了のものだけ）を実装・レビューする | `reifu run --agent <agent> --reviewer <agent>`（既定は最終結果のみ。逐次進捗は `--verbose`） |
-| 完了済みのフェーズをやり直す | `reifu run --agent <agent> --reviewer <agent> --phase <name> --force` |
+| 作ったフェーズ（未完了のものだけ）を実装する（既定はレビューなし） | `reifu run --agent <agent>`（レビューするには `--review` または `.reifu.jsonc` の `runner.review: true`。既定は最終結果のみ、逐次進捗は `--verbose`） |
+| 完了済みのフェーズをやり直す | `reifu run --agent <agent> --phase <name> --force`（レビューもするなら `--review --reviewer <agent>`） |
 | 止まったランを続ける | `reifu run --resume`（下の「止まったとき」を見る） |
 | 実行計画だけ見る（エージェントを動かさない） | `--dry-run` を付ける |
 | 実装前に仕様だけレビューする | `reifu spec review --agent <agent> --reviewer <agent>` |
 | フェーズの完了状態を見る | `reifu phase list` |
 | ランの進捗・ログ・レビュー結果を見る | `reifu logs` / `reifu logs --run <id> --phase <name>` / `--review` |
 | 実行中の reifu を見る・止める | `reifu ps` / `reifu cancel <id>` |
-| Git ワークツリーを作成・一覧・削除・開く・親同期する（bare 親の `STATUS.md` / `HANDOFF.md` / `INDEX.md` / `knowledge/` 管理含む） | `reifu worktree <add\|list\|remove\|open\|sync-root>` |
+| レビューの学びを見る・抽出する | `reifu lessons [show\|extract]`（単数形エイリアス `reifu lesson` も可） |
+| Git ワークツリーを作成・一覧・削除・開く・親同期する（bare 親の `STATUS.md` / `HANDOFF.md` / `INDEX.md` / `knowledge/` 管理含む） | `reifu worktree <add\|list\|remove\|open\|sync-root>`（`--trust` / `--approve-gate`・`worktree.post_create` 複数コマンド対応） |
 | 設定（`.reifu.jsonc`）を各エージェントへ反映する | `reifu sync`（事前確認は `reifu sync --dry-run`） |
 | 状態とドリフトを確かめる | `reifu status`（機械向けは `--json`） |
 | 検証（フォーマット・vet・テスト・機密スキャン） | `reifu hook verify` |
@@ -29,6 +30,9 @@ description: reifu CLI の使い方（機能の設計 reifu feature、フェー�
 
 ## 間違えやすい点
 
+* **`reifu run` は既定でレビューなし（`no-review`）**。フェーズごとのレビューを実行するときは `--review` を付けるか `.reifu.jsonc` に `"runner": { "review": true }` を設定する（`--no-review` で一時無効化可。`--resume` とは `--review` / `--no-review` ともに併用不可）。
+* **`reifu run` の前後フック（`runner.hooks`）**: `before_run` / `before_phase` / `after_phase` / `after_run` を `.reifu.jsonc` で設定でき（単一コマンド `["cmd", "arg"]` と複数コマンド `[["cmd1"], ["cmd2"]]` の両方に対応）、`after_run` 未指定時は既定で `reifu lessons extract` を実行する（`"after_run": []` または `--no-hooks` で無効化、`on_failure`: `"stop"` 既定 / `"warn"`）。
+* **`worktree.post_create` / `worktree.approve_gate`**: `worktree.post_create` は単一・複数コマンドの両方を受け付け、`--trust` / `--approve-gate`（または設定の `worktree.trust` / `worktree.approve_gate`）で新規ワークツリーの信頼登録・ゲート承認を自動化できる。
 * **`reifu run` は既定で完了済みフェーズをスキップする**。新しく足したフェーズだけを回すときは素の `reifu run` でよい（`--phase` を並べて順に回さない）。完了済みフェーズを本当に再実行したいときだけ `--force` を付ける。
 * **`--force` と `--resume` は併用できない**。止まったランは `--resume`、完了済みフェーズのやり直しは `--force`。
 * **生成されたファイルを直接書き換えない**。正本を直して `reifu sync` する。

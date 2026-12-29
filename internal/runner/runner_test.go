@@ -369,12 +369,14 @@ func fixtureOptions(t *testing.T, root string, withGit bool) (Options, *bytes.Bu
 		t.Fatal(err)
 	}
 	var progress bytes.Buffer
+	emptyAfterRun := model.CommandList{}
 	return Options{Root: root, Timeout: 5 * time.Second, Progress: &progress, NoCommit: !withGit,
 		Config: model.ReifuConfig{Runner: model.RunnerConfig{
 			Implementer: "builder", Reviewer: "critic", Agents: map[string][]string{
 				"builder": {exe, "-test.run=^TestHelperAgentProcess$", "--", "--env", "REIFU_HELPER_AGENT=1", "implement"},
 				"critic":  {exe, "-test.run=^TestHelperAgentProcess$", "--", "--env", "REIFU_HELPER_AGENT=1", "review"},
 			},
+			Hooks: &model.RunnerHooksConfig{AfterRun: &emptyAfterRun},
 		}},
 	}, &progress
 }

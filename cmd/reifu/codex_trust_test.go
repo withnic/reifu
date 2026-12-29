@@ -195,7 +195,7 @@ func TestCodexTrustRunCLI(t *testing.T) {
 		t.Fatalf("non-Codex run: %s stderr=%q", out, stderr)
 	}
 	s.run(0, "codex", "trust")
-	out, stderr = s.run(0, "run", "--stream-json", "--dry-run", "--force", "--reviewer", "codex", "--implementer", "builder")
+	out, stderr = s.run(0, "run", "--stream-json", "--dry-run", "--force", "--review", "--reviewer", "codex", "--implementer", "builder")
 	events = parseRunEvents(t, out)
 	if events[0].CodexTrust != "trusted" || stderr != "" {
 		t.Fatalf("trusted reviewer: %s stderr=%q", out, stderr)

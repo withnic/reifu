@@ -236,12 +236,14 @@ func phaseCLI(t *testing.T) cliTest {
 	if err != nil {
 		t.Fatal(err)
 	}
+	emptyAfterRun := model.CommandList{}
 	cfg, err := json.Marshal(model.ReifuConfig{Version: 1, Project: model.ProjectMeta{Preset: "minimal"}, Runner: model.RunnerConfig{
-		Implementer: "builder", Reviewer: "checker",
+		Implementer: "builder", Reviewer: "checker", Review: true,
 		Agents: map[string][]string{
 			"builder": {exe, "-test.run=^TestPhaseAgentProcess$", "--", "implement", "agent"},
 			"checker": {exe, "-test.run=^TestPhaseAgentProcess$", "--", "review", "agent"},
 		},
+		Hooks: &model.RunnerHooksConfig{AfterRun: &emptyAfterRun},
 	}})
 	if err != nil {
 		t.Fatal(err)

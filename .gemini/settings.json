@@ -29,7 +29,9 @@
       "run_shell_command(Remove-Item*-Recurse*)",
       "run_shell_command(rd /s*)",
       "run_shell_command(rmdir /s*)",
-      "run_shell_command(del /s*)"
+      "run_shell_command(del /s*)",
+      "run_shell_command(git worktree add*)",
+      "run_shell_command(git worktree remove*)"
     ]
   }
 }

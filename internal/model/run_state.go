@@ -29,6 +29,7 @@ const PromptPlaceholder = "{prompt}"
 
 type RunnerConfig struct {
 	Agent         string              `json:"agent,omitempty"`
+	Review        bool                `json:"review,omitempty"`
 	ReviewFix     bool                `json:"review_fix,omitempty"`
 	ReviewRetries *int                `json:"review_retries,omitempty"`
 	Implementer   string              `json:"implementer,omitempty"`
@@ -36,7 +37,8 @@ type RunnerConfig struct {
 	Agents        map[string][]string `json:"agents,omitempty"`
 	Notify        NotifyMode          `json:"notify,omitempty"`
 	// Tools scopes the built-in agents' tools and MCP servers (spec 041).
-	Tools *RunnerTools `json:"tools,omitempty"`
+	Tools *RunnerTools       `json:"tools,omitempty"`
+	Hooks *RunnerHooksConfig `json:"hooks,omitempty"`
 }
 
 func (c RunnerConfig) EffectiveAgent() string {
@@ -94,6 +96,9 @@ func (c RunnerConfig) Validate() error {
 		}
 	}
 	if err := c.Tools.validate(); err != nil {
+		return err
+	}
+	if err := c.Hooks.Validate(); err != nil {
 		return err
 	}
 	return c.Notify.Validate()
@@ -158,6 +163,7 @@ type RunPlan struct {
 	ReviewFix     bool              `json:"review_fix,omitempty"`
 	ReviewRetries int               `json:"review_retries,omitempty"`
 	Reviewer      *AgentCommand     `json:"reviewer,omitempty"`
+	Hooks         *RunPlanHooks     `json:"hooks,omitempty"`
 	State         RunState          `json:"state"`
 }
 

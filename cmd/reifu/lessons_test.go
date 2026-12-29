@@ -44,6 +44,14 @@ func TestLessonsShowCLI(t *testing.T) {
 	out, _ := s.run(model.ExitOK, "lessons")
 	contains(t, out, runner.CodeLessonsPath+" (missing, 0 items, 0 bytes)")
 	contains(t, out, runner.SpecLessonsPath+" (missing, 0 items, 0 bytes)")
+	aliasOut, _ := s.run(model.ExitOK, "lesson")
+	if aliasOut != out {
+		t.Fatalf("reifu lesson output differs from reifu lessons: %q vs %q", aliasOut, out)
+	}
+	aliasShowOut, _ := s.run(model.ExitOK, "lesson", "show")
+	if aliasShowOut != out {
+		t.Fatalf("reifu lesson show output differs: %q vs %q", aliasShowOut, out)
+	}
 	out, _ = s.run(model.ExitOK, "lessons", "--json")
 	var empty model.LessonsReport
 	parseCLIJSON(t, out, &empty)

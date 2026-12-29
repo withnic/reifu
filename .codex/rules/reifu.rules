@@ -32,6 +32,18 @@ prefix_rule(
 )
 
 prefix_rule(
+    pattern = ["git", "worktree", "add"],
+    decision = "forbidden",
+    justification = "Blocked by reifu deny_commands",
+)
+
+prefix_rule(
+    pattern = ["git", "worktree", "remove"],
+    decision = "forbidden",
+    justification = "Blocked by reifu deny_commands",
+)
+
+prefix_rule(
     pattern = ["rm", "-rf"],
     decision = "forbidden",
     justification = "Blocked by reifu deny_commands",

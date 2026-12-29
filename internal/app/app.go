@@ -50,13 +50,13 @@ Commands:
   subagent       Configure opt-in Antigravity subagent and delegation rules in CORE.md (AGENTS.md in older projects) (init [dir])
   hook           Run cross-platform agent hooks (verify)
   scan [dir]     Check changes or unpushed commits for secrets and personal information
-  run [dir]      Execute and review phases (summary by default; --verbose, --json, --stream-json, --on-finish)
+  run [dir]      Execute phases (no-review by default; --review, --no-hooks, --verbose, --json, --stream-json, --on-finish)
   ps [dir]       List currently running reifu processes (--watch, --interval, --json)
   cancel [id]    Cancel a running reifu process ([id|pid|dir], --all, --force, --wait)
   feature        Design a feature, review its spec, and create implementation phases
   spec           Review specifications and designs for pending phases (review [dir])
   logs [dir]     Show phase run history, logs, and reviews
-  lessons        Show review lessons or extract them from review history (show, extract)
+  lessons        Show review lessons or extract them from review history (show, extract; alias: lesson)
   phase          List project-wide phase status and commits or mark phases completed/pending (list, mark, unmark)
   version        Show version and build commit hash (--check, --json)
   update         Install the latest release (--dry-run, --json)
@@ -144,7 +144,7 @@ func (c CLI) run(args []string) error {
 		return c.spec(args[1:])
 	case "logs":
 		return c.logs(args[1:])
-	case "lessons":
+	case "lessons", "lesson":
 		return c.lessons(args[1:])
 	case "phase":
 		return c.phase(args[1:])

@@ -51,7 +51,9 @@
       "Bash(rd /s*)",
       "Bash(rmdir /s*)",
       "Bash(del /s*)",
-      "Edit(~/AppData/Local/reifu/**)"
+      "Edit(~/AppData/Local/reifu/**)",
+      "Bash(git worktree add*)",
+      "Bash(git worktree remove*)"
     ]
   }
 }

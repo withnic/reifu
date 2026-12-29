@@ -46,6 +46,7 @@ type Options struct {
 	Phase, From                                    string
 	Resume, NoReview, NoCommit, AllowDirty, DryRun bool
 	FinalReview                                    bool
+	NoHooks                                        bool
 	Force                                          bool
 	ReviewFix, ReviewFixSet                        bool
 	ReviewRetries                                  int
@@ -254,7 +255,7 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		if err := e.checkClaudeWorktreeTrust(); err != nil {
 			fmt.Fprintf(e.Diagnostics, "warning: %v\n", err)
 		}
-		plan := &Plan{Agent: e.implementer, ReviewFix: e.run.ReviewFix, ReviewRetries: e.run.ReviewRetries, State: e.run, CodexTrust: e.codexTrust, Trust: e.trust, StepTimeout: e.stepTimeout(), Gate: e.gatePtr()}
+		plan := &Plan{Agent: e.implementer, ReviewFix: e.run.ReviewFix, ReviewRetries: e.run.ReviewRetries, State: e.run, CodexTrust: e.codexTrust, Trust: e.trust, StepTimeout: e.stepTimeout(), Gate: e.gatePtr(), Hooks: e.planHooks()}
 		if e.reviewer.Name != "" {
 			plan.Reviewer = &e.reviewer
 		}
@@ -268,6 +269,7 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		return Result{}, err
 	}
 	var result Result
+	var ranPhases bool
 	err = fsx.WithNamedFileLock(root, runLock, func() error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -294,15 +296,20 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		}
 		result.State = &e.run
 		result.Skipped = e.skipped
+		ranPhases = e.hasPendingPhases() || (e.run.FinalReview && e.run.FinalReviewVerdict != VerdictPass && len(e.run.Phases) > 0)
 		runErr := e.execute(ctx)
-		if opts.OnFinish != nil && !e.finishedAt.IsZero() {
-			var once sync.Once
-			result.finish = func(ctx context.Context, code model.ExitCode) {
-				once.Do(func() { e.finishCommand(ctx, runErr, code) })
-			}
-		}
 		return runErr
 	})
+	if err == nil && !opts.NoHooks && ranPhases {
+		err = e.runAfterRunHook(ctx)
+	}
+	if opts.OnFinish != nil && !e.finishedAt.IsZero() {
+		var once sync.Once
+		finalErr := err
+		result.finish = func(ctx context.Context, code model.ExitCode) {
+			once.Do(func() { e.finishCommand(ctx, finalErr, code) })
+		}
+	}
 	return result, err
 }
 
@@ -909,6 +916,11 @@ func (e *execution) execute(ctx context.Context) (runErr error) {
 	}()
 	if !e.Resume && !e.Force && len(e.run.Phases) == 0 {
 		e.summary()
+	}
+	if !e.NoHooks && e.hasPendingPhases() && e.Config.Runner.Hooks != nil && len(e.Config.Runner.Hooks.BeforeRun) > 0 {
+		if err := e.runHookCommands(ctx, hookBeforeRun, e.Config.Runner.Hooks.BeforeRun, e.run.RunDir+"/"+hookBeforeRun+".log", "", 0); err != nil {
+			return err
+		}
 	}
 	for i := range e.run.Phases {
 		phase := &e.run.Phases[i]

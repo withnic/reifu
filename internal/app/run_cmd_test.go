@@ -178,3 +178,85 @@ func TestFormatRunMetrics(t *testing.T) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
+
+func TestRunDefaultNoReviewAndFlags(t *testing.T) {
+	t.Setenv("REIFU_NO_UPDATE_CHECK", "1")
+	setup := func(t *testing.T, runnerJSON string) string {
+		t.Helper()
+		root := t.TempDir()
+		write := func(rel, body string) {
+			t.Helper()
+			path := filepath.Join(root, filepath.FromSlash(rel))
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		write(".reifu.jsonc", `{"version":1,"project":{"preset":"minimal"},"runner":{`+runnerJSON+`}}`)
+		write("prompts/phases/01_alpha.md", "# Alpha\n")
+		write("prompts/review.md", "# Review\n")
+		return root
+	}
+	runDry := func(t *testing.T, root string, extra ...string) (model.ExitCode, string, string) {
+		t.Helper()
+		var stdout, stderr bytes.Buffer
+		cli := CLI{Stdout: &stdout, Stderr: &stderr, WorkDir: root, HomeDir: t.TempDir(), CacheDir: t.TempDir()}
+		args := append([]string{"run", "--dry-run"}, extra...)
+		args = append(args, root)
+		code := cli.Run(args)
+		return code, stdout.String(), stderr.String()
+	}
+
+	root := setup(t, `"agent":"builder","agents":{"builder":["builder"]}`)
+	code, out, stderr := runDry(t, root, "--json")
+	if code != model.ExitOK {
+		t.Fatalf("default dry-run failed (%d): %s\n%s", code, out, stderr)
+	}
+	if !strings.Contains(out, `"no_review":true`) {
+		t.Fatalf("expected default no_review:true, got:\n%s", out)
+	}
+	if !strings.Contains(out, `"default_lessons":true`) {
+		t.Fatalf("expected default_lessons:true in plan hooks, got:\n%s", out)
+	}
+
+	code, out, stderr = runDry(t, root, "--review", "--json")
+	if code != model.ExitOK || !strings.Contains(out, `"no_review":false`) {
+		t.Fatalf("--review failed (%d): %s\n%s", code, out, stderr)
+	}
+
+	code, out, stderr = runDry(t, root, "--no-hooks", "--json")
+	if code != model.ExitOK || strings.Contains(out, `"default_lessons":true`) {
+		t.Fatalf("--no-hooks should omit plan hooks (%d): %s\n%s", code, out, stderr)
+	}
+
+	code, _, stderr = runDry(t, root, "--review", "--no-review")
+	if code == model.ExitOK || !strings.Contains(stderr, "mutually exclusive") {
+		t.Fatalf("expected mutually exclusive error, got (%d): %s", code, stderr)
+	}
+
+	for _, flagName := range []string{"--review", "--no-review"} {
+		code, _, stderr = runDry(t, root, "--resume", flagName)
+		if code == model.ExitOK || !strings.Contains(stderr, "resume cannot be combined") {
+			t.Fatalf("expected resume conflict for %s, got (%d): %s", flagName, code, stderr)
+		}
+	}
+
+	// runner.review: true enables review by default, and --no-review overrides it.
+	rootReview := setup(t, `"agent":"builder","review":true,"agents":{"builder":["builder"]}`)
+	code, out, stderr = runDry(t, rootReview, "--json")
+	if code != model.ExitOK || !strings.Contains(out, `"no_review":false`) {
+		t.Fatalf("runner.review:true failed (%d): %s\n%s", code, out, stderr)
+	}
+	code, out, stderr = runDry(t, rootReview, "--no-review", "--json")
+	if code != model.ExitOK || !strings.Contains(out, `"no_review":true`) {
+		t.Fatalf("--no-review override failed (%d): %s\n%s", code, out, stderr)
+	}
+
+	// Human dry-run shows default lessons hook.
+	code, out, stderr = runDry(t, root)
+	if code != model.ExitOK || !strings.Contains(out, "Hook (after_run): reifu lessons extract (default)") {
+		t.Fatalf("expected default after_run hook in dry-run output (%d): %s\n%s", code, out, stderr)
+	}
+}

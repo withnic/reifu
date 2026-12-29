@@ -90,7 +90,9 @@ func (c CLI) runPhases(args []string) (runErr error) {
 	f.StringVar(&opts.Reviewer, "reviewer", "", "review agent (defaults to runner.reviewer or the implementation agent)")
 	f.StringVar(&opts.Phase, "phase", "", "execute one named phase")
 	f.StringVar(&opts.From, "from", "", "execute from the named phase onward")
-	f.BoolVar(&opts.NoReview, "no-review", false, "skip review")
+	review := f.Bool("review", false, "enable per-phase review (overrides default no-review)")
+	noReview := f.Bool("no-review", false, "skip per-phase review (default; overrides runner.review)")
+	f.BoolVar(&opts.NoHooks, "no-hooks", false, "skip lifecycle hooks (before_run, before_phase, after_phase, after_run)")
 	f.BoolVar(&opts.FinalReview, "final-review", false, "review committed changes across all phases after implementation")
 	f.BoolVar(&opts.NoCommit, "no-commit", false, "skip automatic Git commits")
 	f.BoolVar(&opts.AllowDirty, "allow-dirty", false, "allow starting with uncommitted changes")
@@ -116,6 +118,12 @@ func (c CLI) runPhases(args []string) (runErr error) {
 	f.Visit(func(flag *flag.Flag) { specified[flag.Name] = true })
 	if specified["agent"] && specified["implementer"] {
 		return errors.New("--agent and --implementer are mutually exclusive")
+	}
+	if specified["review"] && specified["no-review"] {
+		return errors.New("--review and --no-review are mutually exclusive")
+	}
+	if opts.Resume && (specified["review"] || specified["no-review"]) {
+		return errors.New("resume cannot be combined with --review or --no-review")
 	}
 	opts.ReviewFixSet = specified["fix"]
 	opts.ReviewRetriesSet = specified["review-retries"]
@@ -215,6 +223,16 @@ func (c CLI) runPhases(args []string) (runErr error) {
 			return err
 		}
 	}
+	if !opts.Resume {
+		switch {
+		case specified["review"]:
+			opts.NoReview = !*review
+		case specified["no-review"]:
+			opts.NoReview = *noReview
+		default:
+			opts.NoReview = !opts.Config.Runner.Review
+		}
+	}
 	timeoutSet := false
 	f.Visit(func(opt *flag.Flag) { timeoutSet = timeoutSet || opt.Name == "timeout" })
 	if timeout, ok := opts.Config.StepTimeout(); ok && !timeoutSet {
@@ -300,6 +318,9 @@ func (c CLI) runPhases(args []string) (runErr error) {
 			}
 		}
 		if err := printTestSizes(c.Stdout, opts.Config.Workflow, plan.State.Phases); err != nil {
+			return err
+		}
+		if err := printPlanHooks(c.Stdout, plan.Hooks); err != nil {
 			return err
 		}
 		return errors.Join(c.printRunState(root, plan.State), printSkippedPhases(c.Stdout, result.Skipped))
@@ -454,6 +475,33 @@ func printTestSizes(w io.Writer, workflow model.WorkflowModel, phases []model.Ph
 			size += " (last phase)"
 		}
 		if _, err := fmt.Fprintf(w, "Test size: %s: %s\n", p.Name, size); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func printPlanHooks(w io.Writer, hooks *model.RunPlanHooks) error {
+	if hooks == nil {
+		return nil
+	}
+	for _, entry := range []struct {
+		label string
+		cmds  [][]string
+	}{
+		{"before_run", hooks.BeforeRun},
+		{"before_phase", hooks.BeforePhase},
+		{"after_phase", hooks.AfterPhase},
+		{"after_run", hooks.AfterRun},
+	} {
+		for _, cmd := range entry.cmds {
+			if _, err := fmt.Fprintf(w, "Hook (%s): %s\n", entry.label, model.CommandLine(cmd)); err != nil {
+				return err
+			}
+		}
+	}
+	if hooks.DefaultLessons {
+		if _, err := fmt.Fprintln(w, "Hook (after_run): reifu lessons extract (default)"); err != nil {
 			return err
 		}
 	}

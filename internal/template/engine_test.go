@@ -348,7 +348,7 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 			if len(cfg.Permissions.StrictAllowCommands) == 0 {
 				t.Fatalf("%s missing strict_allow_commands", name)
 			}
-			for _, denied := range []string{"git push *", "git reset --hard*", "git clean*", "git branch -D*", "rm -rf *", "Remove-Item*-Recurse*", "rd /s*", "rmdir /s*", "del /s*", "reifu update*", "reifu preset apply*"} {
+			for _, denied := range []string{"git push *", "git reset --hard*", "git clean*", "git branch -D*", "git worktree add*", "git worktree remove*", "rm -rf *", "Remove-Item*-Recurse*", "rd /s*", "rmdir /s*", "del /s*", "reifu update*", "reifu preset apply*"} {
 				if !slices.Contains(cfg.Permissions.DenyCommands, denied) || !slices.Contains(parsed.Permissions.DenyCommands, denied) {
 					t.Errorf("%s missing default deny_commands entry %q", name, denied)
 				}

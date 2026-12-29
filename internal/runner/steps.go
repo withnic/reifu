@@ -48,6 +48,13 @@ func (e *execution) executePhase(ctx context.Context, i int, p *model.PhaseRunRe
 	event := e.phaseEvent(model.EventPhaseStarted, i, p)
 	event.Step = step
 	e.emit(event)
+	if !e.NoHooks && step == implementStep && e.Config.Runner.Hooks != nil && len(e.Config.Runner.Hooks.BeforePhase) > 0 {
+		logRel := e.run.RunDir + "/" + p.Name + "_" + hookBeforePhase + ".log"
+		if err := e.runHookCommands(ctx, hookBeforePhase, e.Config.Runner.Hooks.BeforePhase, logRel, p.Name, i+1); err != nil {
+			p.DurationMS += time.Since(start).Milliseconds()
+			return e.fail(ctx, i, p, err)
+		}
+	}
 	if err := e.runPhase(ctx, i, p, step, start); err != nil {
 		p.DurationMS += time.Since(start).Milliseconds()
 		return e.fail(ctx, i, p, err)
@@ -58,6 +65,12 @@ func (e *execution) executePhase(ctx context.Context, i int, p *model.PhaseRunRe
 	applyLimit(p, nil)
 	if err := e.save(); err != nil {
 		return err
+	}
+	if !e.NoHooks && e.Config.Runner.Hooks != nil && len(e.Config.Runner.Hooks.AfterPhase) > 0 {
+		logRel := e.run.RunDir + "/" + p.Name + "_" + hookAfterPhase + ".log"
+		if err := e.runHookCommands(ctx, hookAfterPhase, e.Config.Runner.Hooks.AfterPhase, logRel, p.Name, i+1); err != nil {
+			return e.fail(ctx, i, p, err)
+		}
 	}
 	event = e.phaseEvent(model.EventPhaseCompleted, i, p)
 	event.Status, event.ElapsedMS = p.Status, p.DurationMS

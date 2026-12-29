@@ -52,7 +52,7 @@ func TestWorktreeCLI(t *testing.T) {
 				t.Fatal(err)
 			}
 			repo := filepath.Join(base, "repo")
-			s := cliTest{t: t, root: repo, workDir: repo, homeDir: t.TempDir()}
+			s := cliTest{t: t, root: repo, workDir: repo, homeDir: t.TempDir(), cacheDir: t.TempDir()}
 			if err := os.MkdirAll(filepath.Join(repo, ".agents", "skills", "example"), 0755); err != nil {
 				t.Fatal(err)
 			}
@@ -62,8 +62,11 @@ func TestWorktreeCLI(t *testing.T) {
 				Links:  model.LinksConfig{Targets: []string{}},
 				Worktree: model.WorktreeConfig{
 					CopyFiles:   []string{".env", ".env.local"},
-					PostCreate:  []string{exe, "-test.run=^TestWorktreeCLIHookProcess$", "--", "worktree-cli-hook"},
+					PostCreate:  model.CommandList{{exe, "-test.run=^TestWorktreeCLIHookProcess$", "--", "worktree-cli-hook"}},
 					OpenCommand: []string{"test-editor", "-n"},
+				},
+				Workflow: model.WorkflowModel{
+					GateSteps: [][]string{{"echo", "gate"}},
 				},
 			}
 			data, err := json.Marshal(cfg)
@@ -112,19 +115,21 @@ func TestWorktreeCLI(t *testing.T) {
 			}
 			_, stderr := s.run(1, "worktree", "add", "topic", "--trust", "--no-trust")
 			contains(t, stderr, "mutually exclusive")
+			_, stderr = s.run(1, "worktree", "add", "topic", "--approve-gate", "--no-approve-gate")
+			contains(t, stderr, "mutually exclusive")
 			missing(t, dest)
 
-			out, stderr = s.run(0, "worktree", "add", "topic", "-b", "feat/topic", "--trust", "--json")
+			out, stderr = s.run(0, "worktree", "add", "topic", "-b", "feat/topic", "--trust", "--approve-gate", "--json")
 			var added model.WorktreeAddResult
 			parseCLIJSON(t, out, &added)
 			contains(t, stderr, "worktree hook stdout")
 			contains(t, stderr, "worktree hook stderr")
 			if added.Path != dest || added.Branch != "feat/topic" || !added.CreatedBranch ||
-				!added.Linked || !added.Synced || !added.Trusted || !added.HookRan ||
+				!added.Linked || !added.Synced || !added.Trusted || !added.GateApproved || !added.HookRan ||
 				!slices.Equal(added.CopiedFiles, []string{".env"}) || !slices.Equal(added.SkippedFiles, []string{".env.local"}) {
 				t.Fatalf("unexpected add result: %+v", added)
 			}
-			child := cliTest{t: t, root: dest, workDir: dest, homeDir: s.homeDir}
+			child := cliTest{t: t, root: dest, workDir: dest, homeDir: s.homeDir, cacheDir: s.cacheDir}
 			contains(t, child.read(".env"), "EXAMPLE=local")
 			contains(t, child.read(".reifu.state.json"), "version")
 			contains(t, child.read(".claude/skills/example/SKILL.md"), "example skill")

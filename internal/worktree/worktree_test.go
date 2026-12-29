@@ -143,10 +143,10 @@ func TestAddBareCopiesAndSetup(t *testing.T) {
 	put(t, f.hub, "tracked.txt", "override")
 
 	var setups int
-	setup := func(_ context.Context, path string, trust bool, result *model.WorktreeAddResult) error {
+	setup := func(_ context.Context, path string, trust, approveGate bool, result *model.WorktreeAddResult) error {
 		setups++
-		if !trust || read(t, path, "shared.txt") != "hub\r\n" {
-			t.Fatal("setup ran before copying or lost trust")
+		if !trust || approveGate || read(t, path, "shared.txt") != "hub\r\n" {
+			t.Fatal("setup ran before copying or lost trust/approveGate")
 		}
 		result.Linked, result.Synced, result.Trusted = true, true, true
 		return nil
@@ -252,10 +252,10 @@ func TestPostCreate(t *testing.T) {
 		t.Fatal(err)
 	}
 	command := []string{exe, "-test.run=^TestWorktreeHookProcess$", "--", "reifu-test-hook-child"}
-	configure(t, f, model.WorktreeConfig{PostCreate: command})
+	configure(t, f, model.WorktreeConfig{PostCreate: model.CommandList{command}})
 	opts := AddOptions{Dir: f.hub, Name: "hook-check", Branch: "feat/hook", From: "main", DryRun: true, HookOutput: io.Discard}
 	result, err := Add(context.Background(), opts)
-	if err != nil || result.HookRan || !slices.Equal(result.HookCommand, command) {
+	if err != nil || result.HookRan || !slices.Equal(result.HookCommand, command) || len(result.HookCommands) != 1 || !slices.Equal(result.HookCommands[0], command) {
 		t.Fatalf("dry run=%+v, err=%v", result, err)
 	}
 	absent(t, result.Path)
@@ -268,7 +268,7 @@ func TestPostCreate(t *testing.T) {
 		t.Fatalf("hook env %q, want %q", got, want)
 	}
 	result, err = Add(context.Background(), AddOptions{Dir: f.main, Name: "no-hook", NoHook: true})
-	if err != nil || result.HookRan || len(result.HookCommand) != 0 {
+	if err != nil || result.HookRan || len(result.HookCommand) != 0 || len(result.HookCommands) != 0 {
 		t.Fatalf("no-hook=%+v, err=%v", result, err)
 	}
 	absent(t, filepath.Join(result.Path, "hook-result"))
@@ -277,6 +277,16 @@ func TestPostCreate(t *testing.T) {
 		t.Fatalf("failed hook=%+v, err=%v", result, err)
 	}
 	if _, err := os.Stat(result.Path); err != nil {
+		t.Fatal(err)
+	}
+	// Multiple post_create commands run sequentially and stop on first failure.
+	cmd2 := []string{exe, "-test.run=^TestWorktreeHookProcess$", "--", "reifu-test-hook-child"}
+	configure(t, f, model.WorktreeConfig{PostCreate: model.CommandList{command, cmd2}})
+	multiRes, err := Add(context.Background(), AddOptions{Dir: f.hub, Name: "multi-hook", Branch: "feat/multi-hook", From: "main", HookOutput: io.Discard})
+	if err != nil || !multiRes.HookRan || len(multiRes.HookCommands) != 2 || len(multiRes.HookCommand) != 0 {
+		t.Fatalf("multi-hook=%+v, err=%v", multiRes, err)
+	}
+	if _, err := os.Stat(filepath.Join(multiRes.Path, "hook-result")); err != nil {
 		t.Fatal(err)
 	}
 }
