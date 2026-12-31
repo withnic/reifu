@@ -1,0 +1,156 @@
+<#
+Launch build artifacts for '[[ psQuote .ProjectName ]]' inside Windows Sandbox.
+
+  pwsh ./scripts/sandbox/launch.ps1
+  pwsh ./scripts/sandbox/launch.ps1 -ArtifactDir dist
+  pwsh ./scripts/sandbox/launch.ps1 -EnableNetwork
+  pwsh ./scripts/sandbox/launch.ps1 -DryRun -OutputPath .\sandbox.wsb
+
+Messages are in English because Windows PowerShell 5.1 reads BOM-less UTF-8
+scripts as ANSI.
+#>
+param(
+    [string]$ArtifactDir = '',
+
+    [switch]$EnableNetwork,
+
+    [ValidateRange(1024, 65536)]
+    [int]$MemoryInMB = 4096,
+
+    [switch]$DryRun,
+
+    [string]$OutputPath = ''
+)
+
+$ErrorActionPreference = 'Stop'
+
+$projectName = '[[ psQuote .ProjectName ]]'
+$projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
+$templatePath = Join-Path $PSScriptRoot 'sandbox.wsb.tmpl'
+$candidateDirs = @(
+[[ range .SandboxArtifactDirs ]]    '[[ psQuote . ]]'
+[[ end ]])
+
+if (-not (Test-Path -LiteralPath $templatePath -PathType Leaf)) {
+    Write-Error "Sandbox template not found: $templatePath"
+    exit 1
+}
+
+$resolvedArtifactDir = ''
+if ($ArtifactDir -ne '') {
+    if ([System.IO.Path]::IsPathRooted($ArtifactDir)) {
+        $resolvedArtifactDir = $ArtifactDir
+    }
+    else {
+        $resolvedArtifactDir = Join-Path $projectRoot $ArtifactDir
+    }
+    if (-not (Test-Path -LiteralPath $resolvedArtifactDir -PathType Container)) {
+        Write-Host "Artifact directory not found: $resolvedArtifactDir"
+        Write-Host "Build the project first or pass an existing directory with -ArtifactDir <path>."
+        exit 1
+    }
+}
+else {
+    foreach ($candidate in $candidateDirs) {
+        $fullCandidate = Join-Path $projectRoot $candidate
+        if (Test-Path -LiteralPath $fullCandidate -PathType Container) {
+            $resolvedArtifactDir = $fullCandidate
+            break
+        }
+    }
+    if ($resolvedArtifactDir -eq '') {
+        Write-Host "No artifact directory found for '$projectName'."
+        Write-Host "Checked candidates:"
+        foreach ($candidate in $candidateDirs) {
+            Write-Host "  - $(Join-Path $projectRoot $candidate)"
+        }
+        Write-Host "Build the project first or specify a path with -ArtifactDir <path>."
+        exit 1
+    }
+}
+
+$hostFolder = (Resolve-Path -LiteralPath $resolvedArtifactDir).Path
+$escapedHostFolder = [System.Security.SecurityElement]::Escape($hostFolder)
+$networking = if ($EnableNetwork) { 'Enable' } else { 'Disable' }
+
+$templateContent = [System.IO.File]::ReadAllText($templatePath, [System.Text.UTF8Encoding]::new($false))
+$xmlContent = $templateContent.Replace('{{HOST_FOLDER}}', $escapedHostFolder).Replace('{{NETWORKING}}', $networking).Replace('{{MEMORY_IN_MB}}', [string]$MemoryInMB)
+
+try {
+    [void][xml]$xmlContent
+}
+catch {
+    Write-Error "Generated .wsb XML is invalid: $($_.Exception.Message)"
+    exit 1
+}
+
+$utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+
+if ($DryRun) {
+    if ($OutputPath -ne '') {
+        $outDir = Split-Path -Parent $OutputPath
+        if ($outDir -and -not (Test-Path -LiteralPath $outDir -PathType Container)) {
+            New-Item -ItemType Directory -Path $outDir -Force | Out-Null
+        }
+        [System.IO.File]::WriteAllText($OutputPath, $xmlContent, $utf8NoBom)
+    }
+    else {
+        Write-Output $xmlContent
+    }
+    exit 0
+}
+
+$sandboxExe = Get-Command WindowsSandbox.exe -ErrorAction SilentlyContinue
+if ($null -eq $sandboxExe) {
+    Write-Host 'Windows Sandbox (WindowsSandbox.exe) is not available on this host.'
+    Write-Host 'Prerequisites: Windows 11 Pro/Enterprise (or higher) with hardware virtualization enabled.'
+    Write-Host 'To enable it, run the following command in an elevated PowerShell window and reboot:'
+    Write-Host '  Enable-WindowsOptionalFeature -FeatureName "Containers-DisposableClientVM" -All -Online'
+    exit 0
+}
+
+$isTempFile = $false
+if ($OutputPath -ne '') {
+    $outDir = Split-Path -Parent $OutputPath
+    if ($outDir -and -not (Test-Path -LiteralPath $outDir -PathType Container)) {
+        New-Item -ItemType Directory -Path $outDir -Force | Out-Null
+    }
+    $wsbPath = [System.IO.Path]::GetFullPath($OutputPath)
+}
+else {
+    $wsbPath = Join-Path ([System.IO.Path]::GetTempPath()) ("reifu-project-sandbox-" + [System.Guid]::NewGuid().ToString('N') + ".wsb")
+    $isTempFile = $true
+}
+
+$sessionProcessNames = @('WindowsSandboxRemoteSession', 'WindowsSandboxClient')
+$existingSessionIds = @(Get-Process -Name $sessionProcessNames -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id)
+
+try {
+    [System.IO.File]::WriteAllText($wsbPath, $xmlContent, $utf8NoBom)
+    Write-Host "Launching Windows Sandbox for '$projectName' (Networking=$networking, ReadOnly=true, HostFolder=$hostFolder)..."
+    $launchStart = [System.DateTime]::UtcNow
+    Start-Process -FilePath $sandboxExe.Source -ArgumentList ('"' + $wsbPath + '"') -Wait
+
+    # On Windows 11 24H2+, WindowsSandbox.exe is a thin launcher that spawns
+    # WindowsSandboxRemoteSession and exits immediately, which would delete
+    # the temporary .wsb file before the session reads it.
+    if (([System.DateTime]::UtcNow - $launchStart).TotalSeconds -lt 5) {
+        $newSessionIds = @()
+        for ($i = 0; $i -lt 30; $i++) {
+            Start-Sleep -Milliseconds 500
+            $currentIds = @(Get-Process -Name $sessionProcessNames -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id)
+            $newSessionIds = @($currentIds | Where-Object { $existingSessionIds -notcontains $_ })
+            if ($newSessionIds.Count -gt 0) {
+                break
+            }
+        }
+        if ($newSessionIds.Count -gt 0) {
+            Wait-Process -Id $newSessionIds -ErrorAction SilentlyContinue
+        }
+    }
+}
+finally {
+    if ($isTempFile -and (Test-Path -LiteralPath $wsbPath -PathType Leaf)) {
+        Remove-Item -LiteralPath $wsbPath -Force -ErrorAction SilentlyContinue
+    }
+}

@@ -376,11 +376,14 @@ func TestPresetsLoadAndRenderBuiltins(t *testing.T) {
 				}
 			}
 			if slices.Contains([]string{"ts-electron", "go-wails", "rust-tauri", "rust-rune"}, name) {
-				// docs/agents/codex.md
-				want = 9
+				// docs/agents/codex.md + scripts/sandbox/{sandbox.wsb.tmpl,launch.ps1}
+				want = 11
 				if _, ok := noDocs["docs/agents/codex.md"]; !ok {
 					t.Fatalf("%s should render docs/agents/codex.md", name)
 				}
+			} else if slices.Contains([]string{"go-cli", "rust-cli"}, name) {
+				// scripts/sandbox/{sandbox.wsb.tmpl,launch.ps1}
+				want = 10
 			}
 			if len(noDocs) != want {
 				t.Fatalf("expected %d files with docs=false, got %d", want, len(noDocs))

@@ -303,7 +303,7 @@ func switchPresetConfig(raw []byte, current, preset model.ReifuConfig) ([]byte, 
 }
 
 func (c CLI) planPresetFiles(root string, current, updated model.ReifuConfig) (map[string][]byte, []string, error) {
-	reserved := append(append(slices.Clone(protectedLinkPaths), presetPrompts...), template.SubagentPath)
+	reserved := append(append(slices.Clone(protectedLinkPaths), presetPrompts...), template.SubagentPath, template.SandboxTemplatePath, template.SandboxLauncherPath)
 	if err := fsx.ValidateLinkPaths(root, reserved, current.Links.Targets); err != nil {
 		return nil, nil, err
 	}
@@ -381,6 +381,21 @@ func (c CLI) planPresetFiles(root string, current, updated model.ReifuConfig) (m
 		if current == nil {
 			writes[file] = data
 		} else if !bytes.Equal(current, data) {
+			skipped = append(skipped, file)
+		}
+	}
+	for _, file := range []string{template.SandboxTemplatePath, template.SandboxLauncherPath} {
+		data, ok := next[file]
+		if !ok {
+			continue
+		}
+		existing, err := readRegular(root, file)
+		if err != nil {
+			return nil, nil, err
+		}
+		if existing == nil {
+			writes[file] = data
+		} else if !bytes.Equal(existing, data) {
 			skipped = append(skipped, file)
 		}
 	}

@@ -1,0 +1,20 @@
+<Configuration>
+  <VGpu>Enable</VGpu>
+  <Networking>{{NETWORKING}}</Networking>
+  <AudioInput>Disable</AudioInput>
+  <VideoInput>Disable</VideoInput>
+  <ProtectedClient>Enable</ProtectedClient>
+  <PrinterRedirection>Disable</PrinterRedirection>
+  <ClipboardRedirection>Disable</ClipboardRedirection>
+  <MemoryInMB>{{MEMORY_IN_MB}}</MemoryInMB>
+  <MappedFolders>
+    <MappedFolder>
+      <HostFolder>{{HOST_FOLDER}}</HostFolder>
+      <SandboxFolder>[[ .SandboxFolder ]]</SandboxFolder>
+      <ReadOnly>true</ReadOnly>
+    </MappedFolder>
+  </MappedFolders>
+  <LogonCommand>
+    <Command>[[ .SandboxLogonCommand ]]</Command>
+  </LogonCommand>
+</Configuration>

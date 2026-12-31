@@ -907,3 +907,25 @@ func TestPresetApplyLibraryAndGUI(t *testing.T) {
 		})
 	}
 }
+
+func TestPresetApplySandboxFiles(t *testing.T) {
+	parent := t.TempDir()
+	s := cliTest{t: t, root: filepath.Join(parent, "project"), workDir: parent, homeDir: parent, presets: t.TempDir()}
+	s.run(0, "new", s.root, "--preset", "minimal", "--agents", "claude")
+	s.workDir = s.root
+	missing(t, filepath.Join(s.root, filepath.FromSlash(template.SandboxTemplatePath)))
+	missing(t, filepath.Join(s.root, filepath.FromSlash(template.SandboxLauncherPath)))
+
+	// Switching minimal -> go-cli creates both sandbox files.
+	s.run(0, "preset", "apply", "go-cli", "--json")
+	contains(t, s.read(template.SandboxTemplatePath), "<ReadOnly>true</ReadOnly>")
+	contains(t, s.read(template.SandboxLauncherPath), "Enable-WindowsOptionalFeature")
+
+	// User edits to launch.ps1 are preserved when switching to another target preset.
+	const customLauncher = "# custom sandbox launcher\n"
+	s.write(template.SandboxLauncherPath, customLauncher)
+	s.run(0, "preset", "apply", "rust-cli", "--json")
+	if got := s.read(template.SandboxLauncherPath); got != customLauncher {
+		t.Fatalf("customized %s was overwritten: %q", template.SandboxLauncherPath, got)
+	}
+}

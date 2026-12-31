@@ -758,6 +758,58 @@ Go コードの変更や再ビルドなしで、JSONC ファイルを 1 個置�
 
 ---
 
+### Windows Sandbox で成果物を隔離検証する
+
+Windows Sandbox を利用すると、ビルドしたバイナリやアプリをホスト環境から隔離された一時 VM 上で検証できます。リポジトリには個人環境の絶対パスをハードコードせず、起動スクリプトが実行時にパスを解決して一時 `.wsb` ファイルを生成し、終了後に削除します。
+
+**前提条件**
+* Windows 11 Pro / Enterprise 以上
+* BIOS / UEFI および Windows でハードウェア仮想化が有効
+* Windows Sandbox 機能が有効（未有効の場合は管理者 PowerShell で以下を実行して再起動）
+
+```powershell
+Enable-WindowsOptionalFeature -FeatureName "Containers-DisposableClientVM" -All -Online
+```
+
+**セキュリティ既定値**
+* `<Networking>Disable</Networking>`（`-EnableNetwork` 指定時のみ `Enable`）
+* `<ClipboardRedirection>Disable</ClipboardRedirection>` / `<AudioInput>Disable</AudioInput>` / `<VideoInput>Disable</VideoInput>` / `<PrinterRedirection>Disable</PrinterRedirection>`
+* `<ProtectedClient>Enable</ProtectedClient>` / `<VGpu>Enable</VGpu>` / `<MemoryInMB>4096</MemoryInMB>`
+* 成果物ディレクトリのみ `<ReadOnly>true</ReadOnly>` でマウント（プロジェクトルート全体はマウントしない）
+
+**reifu 本体の検証**
+
+```powershell
+pwsh ./scripts/sandbox/launch.ps1 -Build                    # dist/reifu.exe をビルドして起動
+pwsh ./scripts/sandbox/launch.ps1 -ArtifactDir dist         # ビルド済みディレクトリを指定して起動
+pwsh ./scripts/sandbox/launch.ps1 -Build -EnableNetwork     # ネットワークを有効化して起動
+pwsh ./scripts/sandbox/launch.ps1 -MemoryInMB 8192 -DryRun  # メモリ指定・生成 XML の確認のみ
+pwsh ./scripts/sandbox/launch.ps1 -OutputPath .\tmp.wsb     # 生成した .wsb を指定パスへ保存
+```
+
+**生成プロジェクトでの利用**
+
+以下の 6 プリセットでは、`reifu new` / `reifu init`（および `minimal` 等からの `reifu preset apply`）で `scripts/sandbox/sandbox.wsb.tmpl` と `scripts/sandbox/launch.ps1` が生成されます。`-ArtifactDir` を省略すると、プリセット別の既定候補ディレクトリを順に探して最初に見つかったディレクトリをマウントします。
+
+| プリセット | 既定の成果物ディレクトリ候補 |
+| :--- | :--- |
+| `ts-electron` | `release` → `dist` |
+| `go-wails` | `bin` |
+| `rust-tauri` | `target\release\bundle` → `target\release` |
+| `rust-rune` | `target\release` |
+| `go-cli` | `dist` → `bin` |
+| `rust-cli` | `target\release` |
+
+```powershell
+pwsh ./scripts/sandbox/launch.ps1
+pwsh ./scripts/sandbox/launch.ps1 -ArtifactDir custom\out -EnableNetwork
+pwsh ./scripts/sandbox/launch.ps1 -DryRun
+```
+
+ホストに `WindowsSandbox.exe` が見つからない場合、スクリプトはエラー終了せず有効化コマンドを案内して正常終了します。
+
+---
+
 ## reifu 本体の更新
 
 1. `reifu version --check` で GitHub の最新正式版を確認します。

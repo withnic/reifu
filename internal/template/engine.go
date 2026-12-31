@@ -29,6 +29,10 @@ type TemplateData struct {
 	// Hooks reports that the generated verification hook runs on every OS,
 	// so the agent entry files can say verification is automatic.
 	Hooks bool
+	// Windows Sandbox template fields populated for presets in SandboxArtifactDirs.
+	SandboxArtifactDirs []string
+	SandboxFolder       string
+	SandboxLogonCommand string
 }
 
 type RenderOptions struct {
@@ -41,9 +45,38 @@ type RenderOptions struct {
 
 // Agent entry files rendered for every project (spec 032).
 const (
-	CorePath       = "CORE.md"
-	AgyInstruction = "docs/agents/agy.md"
+	CorePath            = "CORE.md"
+	AgyInstruction      = "docs/agents/agy.md"
+	SandboxTemplatePath = "scripts/sandbox/sandbox.wsb.tmpl"
+	SandboxLauncherPath = "scripts/sandbox/launch.ps1"
 )
+
+const (
+	defaultSandboxFolder       = `C:\Users\WDAGUtilityAccount\Desktop\app-dist`
+	defaultSandboxLogonCommand = `powershell.exe -NoProfile -WindowStyle Hidden -Command "Start-Process powershell.exe -ArgumentList '-NoProfile','-NoExit','-Command','Set-Location C:\Users\WDAGUtilityAccount\Desktop\app-dist; Get-ChildItem'"`
+)
+
+// SandboxArtifactDirs returns the ordered candidate artifact directories
+// mounted read-only into Windows Sandbox for presets that produce Windows
+// runnable binaries or applications.
+func SandboxArtifactDirs(preset string) []string {
+	switch preset {
+	case "ts-electron":
+		return []string{"release", "dist"}
+	case "go-wails":
+		return []string{"bin"}
+	case "rust-tauri":
+		return []string{`target\release\bundle`, `target\release`}
+	case "rust-rune":
+		return []string{`target\release`}
+	case "go-cli":
+		return []string{"dist", "bin"}
+	case "rust-cli":
+		return []string{`target\release`}
+	default:
+		return nil
+	}
+}
 
 // EntryFiles are the agent instruction files reifu generates; links.targets
 // must not contain them.
@@ -71,15 +104,19 @@ func RenderWithOptions(cfg model.ReifuConfig, opts RenderOptions) (map[string][]
 	if cfg.Permissions.DenyPaths == nil {
 		cfg.Permissions.DenyPaths = []string{}
 	}
+	sandboxDirs := SandboxArtifactDirs(cfg.Project.Preset)
 	data := TemplateData{
-		ProjectName:   cfg.Project.Name,
-		Preset:        cfg.Project.Preset,
-		Year:          time.Now().Year(),
-		Config:        cfg,
-		Commands:      cfg.Workflow.Commands,
-		Gitignore:     cfg.Workflow.Gitignore,
-		HasSourceSpec: opts.HasSourceSpec,
-		Hooks:         HooksEnabled(cfg.Hooks, opts.NoHooks),
+		ProjectName:         cfg.Project.Name,
+		Preset:              cfg.Project.Preset,
+		Year:                time.Now().Year(),
+		Config:              cfg,
+		Commands:            cfg.Workflow.Commands,
+		Gitignore:           cfg.Workflow.Gitignore,
+		HasSourceSpec:       opts.HasSourceSpec,
+		Hooks:               HooksEnabled(cfg.Hooks, opts.NoHooks),
+		SandboxArtifactDirs: sandboxDirs,
+		SandboxFolder:       defaultSandboxFolder,
+		SandboxLogonCommand: defaultSandboxLogonCommand,
 	}
 	files := map[string]string{
 		CorePath:         "common/CORE.md.tmpl",
@@ -90,6 +127,10 @@ func RenderWithOptions(cfg model.ReifuConfig, opts RenderOptions) (map[string][]
 		".gitattributes": "common/gitattributes.tmpl",
 		".gitignore":     "common/gitignore.tmpl",
 		".reifu.jsonc":   "common/reifu.jsonc.tmpl",
+	}
+	if len(sandboxDirs) > 0 {
+		files[SandboxTemplatePath] = "sandbox/sandbox.wsb.tmpl"
+		files[SandboxLauncherPath] = "sandbox/launch.ps1.tmpl"
 	}
 	// Preset-specific additions for one agent (docs/agents/<agent>.md).
 	if agentEntries, err := fs.ReadDir(embedded, "embedded/agents/"+cfg.Project.Preset); err == nil {
@@ -237,6 +278,7 @@ func renderEmbedded(source string, data TemplateData) ([]byte, error) {
 		"join":     strings.Join,
 		"hasAgent": hasAgent,
 		"sized":    sizedSteps,
+		"psQuote":  psQuote,
 	}).Parse(string(raw))
 	if err != nil {
 		return nil, fmt.Errorf("parse template %s: %w", source, err)
@@ -275,6 +317,10 @@ func sizedSteps(sizes model.TestSizes) []sizedStep {
 
 func hasAgent(targets []model.AgentName, agent string) bool {
 	return slices.Contains(targets, model.AgentName(agent))
+}
+
+func psQuote(value string) string {
+	return strings.ReplaceAll(value, "'", "''")
 }
 
 func jsonText(value any) (string, error) {

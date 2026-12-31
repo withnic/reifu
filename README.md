@@ -85,9 +85,12 @@ reifu run --agent codex --reviewer claude
 
 # 7. .reifu.jsonc を編集したら各エージェント設定へ反映
 reifu sync
+
+# 8. （Windows 11 Pro 以上 / Windows 向け 6 プリセット）ビルド成果物を Windows Sandbox で隔離検証
+pwsh ./scripts/sandbox/launch.ps1
 ```
 
-既存リポジトリへの導入（`reifu init`）、仕様書取り込み（`--spec`）、ドリフト逆取り込み（`reifu sync --import`）、`git clone` 後のスキルのリンク修復（`reifu link --force`）、古い構成からの移行、`reifu run` / `reifu logs` の詳細、カスタムプリセット作成は **[HOWTO.md](HOWTO.md)** を参照してください。
+既存リポジトリへの導入（`reifu init`）、仕様書取り込み（`--spec`）、ドリフト逆取り込み（`reifu sync --import`）、`git clone` 後のスキルのリンク修復（`reifu link --force`）、古い構成からの移行、`reifu run` / `reifu logs` の詳細、Windows Sandbox での隔離検証（[概要](#windows-sandbox-での隔離検証)）、カスタムプリセット作成は **[HOWTO.md](HOWTO.md)** を参照してください。
 
 ---
 
@@ -250,6 +253,26 @@ gofmt -s -w . && go vet ./...
 go test ./...
 CGO_ENABLED=0 go build ./cmd/reifu
 ```
+
+### Windows Sandbox での隔離検証
+
+Windows 11 Pro / Enterprise 以上で仮想化が有効な環境では、`reifu` 本体や生成プロジェクトの成果物をホスト環境から隔離して検証できます（既定はネットワーク・クリップボード・オーディオ・カメラ・プリンター無効、`ProtectedClient=Enable`、`ReadOnly=true`、成果物ディレクトリのみマウント）。
+
+```powershell
+# 初回のみ（管理者 PowerShell で実行し再起動）
+Enable-WindowsOptionalFeature -FeatureName "Containers-DisposableClientVM" -All -Online
+
+# reifu 本体をビルドして隔離検証
+pwsh ./scripts/sandbox/launch.ps1 -Build
+
+# ネットワークが必要な場合のみ明示的に有効化
+pwsh ./scripts/sandbox/launch.ps1 -Build -EnableNetwork
+
+# 起動せず生成される .wsb XML のみ確認
+pwsh ./scripts/sandbox/launch.ps1 -Build -DryRun
+```
+
+Windows 向けの実行可能バイナリ／アプリを生成する 6 プリセット（`ts-electron` / `go-wails` / `rust-tauri` / `rust-rune` / `go-cli` / `rust-cli`）には、同じ方針の `scripts/sandbox/sandbox.wsb.tmpl` と `scripts/sandbox/launch.ps1` が自動で生成されます。詳細は [HOWTO](HOWTO.md#windows-sandbox-で成果物を隔離検証する) を参照してください。
 
 ### リリース
 
